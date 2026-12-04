@@ -92,8 +92,11 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       select: {
         id: true,
         studentNo: true,
+        studentNoNormalized: true,
         fullName: true,
         department: true,
+        position: true,
+        phone: true,
         permissions: true,
       },
     });
@@ -107,7 +110,11 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       role: 'SINH_VIEN',
       permissions: (student.permissions as Record<string, boolean>) || {},
       fullName: student.fullName,
+      staffCode: student.studentNo,
+      position: student.position || null,
       department: student.department,
+      email: `${student.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
+      phone: student.phone || null,
       mustChangePassword: false,
       isDelegatedStudent: true,
     };

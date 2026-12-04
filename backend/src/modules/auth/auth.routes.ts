@@ -179,6 +179,47 @@ router.patch('/profile', requireAdmin, async (req, res) => {
   }
 
   const d = parsed.data;
+  if (req.admin!.isDelegatedStudent) {
+    const updatedStudent = await prisma.student.update({
+      where: { id: req.admin!.id },
+      data: {
+        fullName: d.fullName.trim(),
+        position: d.position?.trim() || null,
+        department: d.department?.trim() || null,
+        phone: d.phone?.trim() || null,
+      },
+      select: {
+        id: true,
+        studentNo: true,
+        studentNoNormalized: true,
+        fullName: true,
+        position: true,
+        department: true,
+        phone: true,
+        permissions: true,
+      },
+    });
+    res.json({
+      success: true,
+      message: 'Đã cập nhật thông tin tài khoản',
+      admin: {
+        id: updatedStudent.id,
+        username: updatedStudent.studentNo,
+        role: 'SINH_VIEN',
+        permissions: updatedStudent.permissions || {},
+        fullName: updatedStudent.fullName,
+        staffCode: updatedStudent.studentNo,
+        position: updatedStudent.position,
+        department: updatedStudent.department,
+        email: `${updatedStudent.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
+        phone: updatedStudent.phone,
+        mustChangePassword: false,
+        isDelegatedStudent: true,
+      },
+    });
+    return;
+  }
+
   const updated = await prisma.admin.update({
     where: { id: req.admin!.id },
     data: {

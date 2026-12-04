@@ -86,6 +86,9 @@ model Student {
   fullNameNormalized  String    @map("full_name_normalized")
   department          String?
   cohort              String?
+  position            String?
+  email               String?
+  phone               String?
   rfid                String?   @unique
   qrBarcode           String?   @map("qr_barcode")
   passwordHash        String?   @map("password_hash")
