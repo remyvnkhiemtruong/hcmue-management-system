@@ -215,28 +215,12 @@ export default function VolunteerPortalPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setCameraOn((c) => !c)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5" /> {cameraOn ? 'Tắt Camera' : 'Quét QR'}
-                </button>
-                <button
-                  type="button"
                   onClick={handleNfc}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <Nfc className="w-3.5 h-3.5" /> Chạm thẻ NFC
                 </button>
               </div>
-              {cameraOn && (
-                <div className="max-w-sm">
-                  <QrCameraScanner
-                    onScan={(decoded) => lookupMyRegs({ qr: decoded })}
-                    onClose={() => setCameraOn(false)}
-                    continuous={false}
-                  />
-                </div>
-              )}
             </div>
 
             {myData && (

@@ -25,8 +25,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -91,13 +89,6 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
     private var countOk = 0
     private var countDup = 0
     private var countErr = 0
-
-    private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
-        val contents = result.contents?.trim()
-        if (!contents.isNullOrBlank()) {
-            sendScan("QR", contents)
-        }
-    }
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -260,26 +251,6 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         inputRow.addView(inputCode)
         inputRow.addView(btnScan)
         sessCard.addView(inputRow)
-
-        val btnCameraQr = Button(this).apply {
-            text = "Quét mã QR bằng Camera"
-            setTextColor(Color.WHITE)
-            background = cardBg("#0F766E", "#0F766E", 8)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-            setOnClickListener {
-                val opts = ScanOptions().apply {
-                    setPrompt("Đưa mã QR / Barcode trên thẻ sinh viên vào khung quét")
-                    setBeepEnabled(true)
-                    setOrientationLocked(true)
-                }
-                qrLauncher.launch(opts)
-            }
-        }
-        sessCard.addView(btnCameraQr)
         root.addView(sessCard)
 
         // Result Card

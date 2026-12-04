@@ -118,30 +118,15 @@ export default function VolunteerLookupPage() {
             </button>
           </form>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={handleNfcLookup}
-              className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50"
+              className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <Nfc className="w-4 h-4 text-[#1e3a5f]" /> Chạm thẻ NFC
             </button>
-            <button
-              type="button"
-              onClick={toggleQr}
-              className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50"
-            >
-              <Camera className="w-4 h-4 text-[#1e3a5f]" /> {cameraOn ? 'Tắt Camera' : 'Quét mã QR'}
-            </button>
           </div>
-
-          {cameraOn && (
-            <QrCameraScanner
-              onScan={(decoded) => doLookup({ qr: decoded })}
-              onClose={() => setCameraOn(false)}
-              continuous={false}
-            />
-          )}
         </div>
 
         {data && (
