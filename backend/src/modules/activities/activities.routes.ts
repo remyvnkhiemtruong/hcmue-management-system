@@ -7,6 +7,7 @@ import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../..
 import { recordAuditLog } from '../../services/audit.service';
 import { ScanService } from '../scan/scan.service';
 import { parseQrContent } from '../../services/qr.service';
+import { syncDueAttendanceSessions } from '../../services/session-scheduler.service';
 
 const router = Router();
 
@@ -333,12 +334,27 @@ router.post('/', requireAdmin, async (req, res) => {
     return;
   }
   const d = parsed.data;
+  const trimmedName = d.name.trim();
+
+  // Prevent accidental double-submit creating duplicate activities within 10 seconds
+  const recentDup = await prisma.activity.findFirst({
+    where: {
+      name: trimmedName,
+      createdBy: req.admin!.id,
+      createdAt: { gte: new Date(Date.now() - 10_000) },
+    },
+  });
+  if (recentDup) {
+    res.status(409).json({ success: false, message: 'Hoạt động này vừa được tạo, vui lòng không bấm lặp lại' });
+    return;
+  }
+
   const startDt = d.startDate ? new Date(d.startDate) : d.activityDate ? new Date(d.activityDate) : null;
   const endDt = d.endDate ? new Date(d.endDate) : startDt;
 
   const activity = await prisma.activity.create({
     data: {
-      name: d.name.trim(),
+      name: trimmedName,
       description: d.description || null,
       location: d.location || null,
       organizer: d.organizer || null,
@@ -379,7 +395,6 @@ router.post('/', requireAdmin, async (req, res) => {
         continue;
       }
       const dayLabel = daysVN[cur.getDay()];
-      const dateText = `${String(cur.getDate()).padStart(2, '0')}/${String(cur.getMonth() + 1).padStart(2, '0')}/${cur.getFullYear()}`;
       for (const sess of sessionsList) {
         await prisma.activityShift.create({
           data: {
@@ -392,29 +407,11 @@ router.post('/', requireAdmin, async (req, res) => {
           },
         });
         createdShiftsCount++;
-
-        await prisma.attendanceSession.create({
-          data: {
-            activityId: activity.id,
-            name: `${activity.name} — ${dayLabel} (${dateText}) - Ca ${sess}`,
-            location: activity.location,
-            sessionType: 'CHECK_IN_OUT',
-            requireRegistration: activity.requireRegistration,
-            status: 'OPEN',
-            openedAt: new Date(),
-            createdBy: req.admin!.id,
-            rounds: {
-              create: [
-                { roundNumber: 1, roundName: 'Điểm danh đầu ca (Check-in)', roundType: 'CHECK_IN', status: 'OPEN', startTime: new Date() },
-                { roundNumber: 2, roundName: 'Điểm danh cuối ca (Check-out)', roundType: 'CHECK_OUT', status: 'OPEN', startTime: new Date() },
-              ],
-            },
-          },
-        });
-        createdAttendanceCount++;
       }
       cur.setDate(cur.getDate() + 1);
     }
+    // Only auto-create attendance sessions for shifts that are already due today (Sáng 05:00, Chiều 12:00, Tối 17:00)
+    createdAttendanceCount = await syncDueAttendanceSessions();
   } else {
     // Always auto-create 1 attendance session with Đầu ca & Cuối ca for this activity
     await prisma.attendanceSession.create({

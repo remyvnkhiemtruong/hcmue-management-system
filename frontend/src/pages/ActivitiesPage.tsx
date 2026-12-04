@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 export default function ActivitiesPage() {
   const [activities, setActivities] = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
@@ -48,6 +49,8 @@ export default function ActivitiesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
+    setCreating(true);
     try {
       const res = await api.post('/activities', {
         name,
@@ -65,7 +68,7 @@ export default function ActivitiesPage() {
         status,
       });
       toast.success(
-        `Đã tạo hoạt động + ${res.createdShiftsCount || 0} ca + ${res.createdAttendanceCount || 1} buổi điểm danh (Đầu ca & Cuối ca)!`
+        `Đã tạo hoạt động (${res.createdShiftsCount || 0} ca). Buổi điểm danh sẽ tự mở đúng ngày (Sáng 05:00, Chiều 12:00, Tối 17:00).`
       );
       setShowCreate(false);
       setName('');
@@ -75,6 +78,8 @@ export default function ActivitiesPage() {
       load();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi khi tạo hoạt động');
+    } finally {
+      setCreating(false);
     }
   };
 
