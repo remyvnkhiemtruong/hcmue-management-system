@@ -1,0 +1,775 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Printer,
+  RefreshCw,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  XCircle,
+  Building2,
+  DoorOpen,
+  CalendarDays,
+  Search,
+  MapPin,
+} from 'lucide-react';
+import { api } from '../services/api';
+import { formatDateVN, vnLabel } from '../utils/format';
+import { toast } from 'sonner';
+
+interface RoomItem {
+  id: string;
+  campusId: string;
+  name: string;
+  capacity: number;
+  isActive: boolean;
+}
+
+interface CampusItem {
+  id: string;
+  name: string;
+  address?: string | null;
+  rooms: RoomItem[];
+}
+
+const TIME_SLOTS = [
+  '06g30 - 09g00',
+  '09g00 - 11g30',
+  '06g30 - 11g00',
+  '12g30 - 15g00',
+  '15g00 - 17g00',
+  '12g30 - 17g00',
+  '17g40 - 21g00',
+  '06g30 - 17g00',
+];
+
+const UNITS = [
+  'Đoàn TNCS Hồ Chí Minh',
+  'Hội Sinh viên Việt Nam',
+  'Phòng Công tác chính trị và Học sinh, sinh viên',
+  'Khoa Công nghệ Thông tin',
+  'Khoa Toán - Tin học',
+  'Khoa Vật lý',
+  'Khoa Hóa học',
+  'Khoa Sinh học',
+  'Khoa Ngữ văn',
+  'Khoa Lịch sử',
+  'Khoa Địa lý',
+  'Khoa Tiếng Anh',
+  'Khoa Tiếng Pháp',
+  'Khoa Tiếng Trung',
+  'Khoa Tiếng Nhật',
+  'Khoa Tiếng Hàn Quốc',
+  'Khoa Tâm lý học',
+  'Khoa Khoa học Giáo dục',
+  'Khoa Giáo dục Tiểu học',
+  'Khoa Giáo dục Mầm non',
+  'Khoa Giáo dục Đặc biệt',
+  'Khoa Giáo dục Thể chất',
+];
+
+const INPUT_CLS =
+  'w-full px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs outline-none focus:border-[#1e3a5f] transition';
+
+export default function RoomBookingPage() {
+  const [tab, setTab] = useState<'BOOK' | 'LOOKUP' | 'MINE' | 'MANAGE'>('BOOK');
+  const [bookings, setBookings] = useState<any[]>([]);
+  const [campuses, setCampuses] = useState<CampusItem[]>([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
+
+  // Manage campus & room
+  const [newCampusName, setNewCampusName] = useState('');
+  const [newCampusAddr, setNewCampusAddr] = useState('');
+  const [newRoomCampusId, setNewRoomCampusId] = useState('');
+  const [newRoomName, setNewRoomName] = useState('');
+  const [newRoomCap, setNewRoomCap] = useState('50');
+
+  // Book form
+  const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0]);
+  const [selectedCampusId, setSelectedCampusId] = useState('');
+  const [attendeeCount, setAttendeeCount] = useState('30');
+  const [roomName, setRoomName] = useState('');
+  const [unitName, setUnitName] = useState(UNITS[0]);
+  const [requester, setRequester] = useState('');
+  const [phone, setPhone] = useState('');
+  const [studentNo, setStudentNo] = useState('');
+  const [purpose, setPurpose] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Lookup filters
+  const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState('');
+  const [filterCampus, setFilterCampus] = useState('');
+  const [filterUnit, setFilterUnit] = useState('');
+  const [myMssv, setMyMssv] = useState('');
+
+  const selectedCampus = useMemo(
+    () => campuses.find((c) => c.id === selectedCampusId) || campuses[0] || null,
+    [campuses, selectedCampusId]
+  );
+
+  const eligibleRooms = useMemo(() => {
+    const rooms = selectedCampus?.rooms || [];
+    const cap = Number(attendeeCount || 0);
+    if (!cap) return rooms;
+    return rooms.filter((r) => r.capacity >= cap);
+  }, [selectedCampus, attendeeCount]);
+
+  useEffect(() => {
+    if (eligibleRooms.length > 0) {
+      if (!eligibleRooms.some((r) => r.name === roomName)) {
+        setRoomName(eligibleRooms[0].name);
+      }
+    } else if ((selectedCampus?.rooms?.length || 0) > 0) {
+      setRoomName('');
+    }
+  }, [selectedCampus?.id, attendeeCount, eligibleRooms.length]);
+
+  const loadBookings = async (override?: Record<string, string>) => {
+    setLoadingBookings(true);
+    try {
+      const qs = new URLSearchParams({
+        ...(fromDate ? { fromDate } : {}),
+        ...(toDate ? { toDate } : {}),
+        ...(filterCampus ? { campus: filterCampus } : {}),
+        ...(filterUnit ? { unitName: filterUnit } : {}),
+        ...override,
+      });
+      const res = await api.get(`/rooms?${qs}`);
+      setBookings(res.data || []);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không tải được lịch mượn phòng');
+    } finally {
+      setLoadingBookings(false);
+    }
+  };
+
+  const loadCatalog = async () => {
+    try {
+      const res = await api.get('/rooms/catalog');
+      const list: CampusItem[] = res.data || [];
+      setCampuses(list);
+      if (list.length > 0) {
+        setSelectedCampusId((prev) => (list.some((c) => c.id === prev) ? prev : list[0].id));
+        setNewRoomCampusId((prev) => (list.some((c) => c.id === prev) ? prev : list[0].id));
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không tải được danh sách cơ sở');
+    }
+  };
+
+  useEffect(() => {
+    loadCatalog();
+    loadBookings();
+  }, []);
+
+  const handleBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCampus) {
+      toast.error('Vui lòng chọn cơ sở');
+      return;
+    }
+    const finalRoom = roomName.trim();
+    if (!finalRoom) {
+      toast.error('Vui lòng chọn hoặc nhập tên phòng');
+      return;
+    }
+    const [startTime, endTime] = timeSlot.split(' - ');
+    setSubmitting(true);
+    try {
+      await api.post('/rooms', {
+        campus: selectedCampus.name,
+        roomName: finalRoom,
+        bookingDate,
+        startTime: startTime || timeSlot,
+        endTime: endTime || timeSlot,
+        unitName,
+        requester: phone ? `${requester.trim()} (${phone.trim()})` : requester.trim(),
+        studentNo: studentNo.trim() || undefined,
+        purpose: attendeeCount ? `[${attendeeCount} người] ${purpose.trim()}` : purpose.trim(),
+      });
+      toast.success('Đã gửi đăng ký mượn phòng thành công');
+      setPurpose('');
+      loadBookings();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi gửi đăng ký mượn phòng');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateStatus = async (id: string, status: 'APPROVED' | 'REJECTED') => {
+    try {
+      await api.patch(`/rooms/${id}/status`, { status });
+      toast.success(status === 'APPROVED' ? 'Đã duyệt lịch mượn phòng' : 'Đã từ chối lịch mượn phòng');
+      loadBookings();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi cập nhật trạng thái');
+    }
+  };
+
+  const handleDeleteBooking = async (id: string) => {
+    if (!window.confirm('Xóa lịch đăng ký mượn phòng này?')) return;
+    try {
+      await api.delete(`/rooms/${id}`);
+      toast.success('Đã xóa lịch mượn phòng');
+      loadBookings();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi xóa lịch');
+    }
+  };
+
+  const handleAddCampus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/rooms/campuses', { name: newCampusName.trim(), address: newCampusAddr.trim() || null });
+      toast.success('Đã thêm cơ sở mới');
+      setNewCampusName('');
+      setNewCampusAddr('');
+      loadCatalog();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi thêm cơ sở');
+    }
+  };
+
+  const handleDeleteCampus = async (c: CampusItem) => {
+    if (!window.confirm(`Xóa "${c.name}" và toàn bộ phòng trực thuộc?`)) return;
+    try {
+      await api.delete(`/rooms/campuses/${c.id}`);
+      toast.success('Đã xóa cơ sở');
+      loadCatalog();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi xóa cơ sở');
+    }
+  };
+
+  const handleAddRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/rooms/catalog', {
+        campusId: newRoomCampusId,
+        name: newRoomName.trim(),
+        capacity: Number(newRoomCap || 50),
+      });
+      toast.success('Đã thêm phòng mới');
+      setNewRoomName('');
+      loadCatalog();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi thêm phòng');
+    }
+  };
+
+  const handleDeleteRoom = async (room: RoomItem) => {
+    try {
+      await api.delete(`/rooms/catalog/${room.id}`);
+      toast.success(`Đã xóa phòng ${room.name}`);
+      loadCatalog();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi xóa phòng');
+    }
+  };
+
+  const statusBadge = (status: string) => {
+    if (status === 'APPROVED') {
+      return 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+    }
+    if (status === 'REJECTED') {
+      return 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+    }
+    return 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+  };
+
+  const totalRooms = campuses.reduce((acc, c) => acc + (c.rooms?.length || 0), 0);
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Đăng ký & Quản lý mượn phòng</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {campuses.length} cơ sở / phân hiệu • {totalRooms} phòng hiện có
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            loadCatalog();
+            loadBookings();
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+        >
+          <RefreshCw className="w-3.5 h-3.5" /> Làm mới
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">
+        {(
+          [
+            ['BOOK', 'Đăng ký mượn phòng'],
+            ['LOOKUP', 'Tra cứu lịch mượn'],
+            ['MINE', 'Đăng ký của tôi'],
+            ['MANAGE', 'Quản lý Cơ sở & Phòng'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition ${
+              tab === id
+                ? 'bg-[#1e3a5f] text-white border-[#1e3a5f] shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: BOOK */}
+      {tab === 'BOOK' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+          <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <CalendarDays className="w-4 h-4 text-[#1e3a5f] dark:text-sky-400" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Thông tin đăng ký mượn phòng</h2>
+          </div>
+
+          <form onSubmit={handleBook} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Ngày sử dụng *</label>
+              <input type="date" required value={bookingDate} onChange={(e) => setBookingDate(e.target.value)} className={INPUT_CLS} />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Khung giờ *</label>
+              <select value={timeSlot} onChange={(e) => setTimeSlot(e.target.value)} className={INPUT_CLS}>
+                {TIME_SLOTS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Cơ sở / Phân hiệu *</label>
+              <select
+                required
+                value={selectedCampus?.id || ''}
+                onChange={(e) => setSelectedCampusId(e.target.value)}
+                className={INPUT_CLS}
+              >
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              {selectedCampus?.address && (
+                <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                  <MapPin className="w-3 h-3 shrink-0" /> {selectedCampus.address}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Số lượng người *</label>
+              <input
+                type="number"
+                min="1"
+                required
+                value={attendeeCount}
+                onChange={(e) => setAttendeeCount(e.target.value)}
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Phòng đề xuất *</label>
+              {eligibleRooms.length > 0 ? (
+                <>
+                  <select required value={roomName} onChange={(e) => setRoomName(e.target.value)} className={INPUT_CLS}>
+                    {eligibleRooms.map((r) => (
+                      <option key={r.id} value={r.name}>
+                        {r.name} — Sức chứa {r.capacity} người
+                      </option>
+                    ))}
+                  </select>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    Có {eligibleRooms.length} phòng phù hợp sức chứa tại {selectedCampus?.name}.
+                  </div>
+                </>
+              ) : (
+                <>
+                  <input
+                    required
+                    value={roomName}
+                    onChange={(e) => setRoomName(e.target.value)}
+                    placeholder="Nhập tên phòng đề xuất"
+                    className={INPUT_CLS}
+                  />
+                  <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    {selectedCampus?.rooms?.length
+                      ? `Không có phòng nào đủ sức chứa ${attendeeCount} người tại ${selectedCampus.name} — bạn có thể nhập trực tiếp tên phòng.`
+                      : `${selectedCampus?.name || 'Cơ sở này'} chưa có phòng trong danh mục — bạn có thể nhập tên phòng hoặc thêm tại tab Quản lý Cơ sở & Phòng.`}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Đơn vị *</label>
+              <select value={unitName} onChange={(e) => setUnitName(e.target.value)} className={INPUT_CLS}>
+                {UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Người phụ trách *</label>
+              <input required value={requester} onChange={(e) => setRequester(e.target.value)} className={INPUT_CLS} />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Số điện thoại *</label>
+              <input required value={phone} onChange={(e) => setPhone(e.target.value)} className={INPUT_CLS} />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">MSSV / Mã cán bộ</label>
+              <input value={studentNo} onChange={(e) => setStudentNo(e.target.value)} className={INPUT_CLS} />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Mục đích sử dụng *</label>
+              <textarea
+                required
+                rows={3}
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+                className={INPUT_CLS}
+              />
+            </div>
+
+            <div className="sm:col-span-2 flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-6 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold text-xs transition disabled:opacity-50"
+              >
+                {submitting ? 'Đang gửi...' : 'Gửi đăng ký mượn phòng'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 2: LOOKUP */}
+      {tab === 'LOOKUP' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 text-xs print:hidden">
+            <div>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Từ ngày</label>
+              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={INPUT_CLS} />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Đến ngày</label>
+              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={INPUT_CLS} />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Cơ sở</label>
+              <select value={filterCampus} onChange={(e) => setFilterCampus(e.target.value)} className={INPUT_CLS}>
+                <option value="">Tất cả cơ sở</option>
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Đơn vị</label>
+              <input value={filterUnit} onChange={(e) => setFilterUnit(e.target.value)} placeholder="Lọc theo đơn vị" className={INPUT_CLS} />
+            </div>
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                onClick={() => loadBookings()}
+                className="flex-1 py-2.5 px-3 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <Search className="w-3.5 h-3.5" /> Lọc
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="py-2.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title="In lịch"
+              >
+                <Printer className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-y border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-2.5 px-3 font-semibold">Ngày & Giờ</th>
+                  <th className="py-2.5 px-3 font-semibold">Cơ sở & Phòng</th>
+                  <th className="py-2.5 px-3 font-semibold">Đơn vị / Người phụ trách</th>
+                  <th className="py-2.5 px-3 font-semibold">Mục đích</th>
+                  <th className="py-2.5 px-3 font-semibold">Trạng thái</th>
+                  <th className="py-2.5 px-3 font-semibold text-right print:hidden">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {loadingBookings ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      Đang tải dữ liệu...
+                    </td>
+                  </tr>
+                ) : bookings.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      Chưa có lịch đăng ký mượn phòng nào.
+                    </td>
+                  </tr>
+                ) : (
+                  bookings.map((b) => (
+                    <tr key={b.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="font-semibold text-slate-900 dark:text-white">{formatDateVN(b.bookingDate)}</div>
+                        <div className="text-slate-500">
+                          {b.startTime} - {b.endTime}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{b.roomName}</div>
+                        <div className="text-slate-500">{b.campus}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-900 dark:text-white">{b.requester}</div>
+                        <div className="text-slate-500">{b.unitName || '—'}</div>
+                      </td>
+                      <td className="py-3 px-3 max-w-xs text-slate-700 dark:text-slate-300">{b.purpose}</td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className={`px-2.5 py-0.5 rounded-full border font-semibold text-[11px] ${statusBadge(b.status)}`}>
+                          {vnLabel(b.status)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap print:hidden">
+                        <div className="inline-flex items-center gap-1">
+                          {b.status !== 'APPROVED' && (
+                            <button
+                              onClick={() => handleUpdateStatus(b.id, 'APPROVED')}
+                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                              title="Duyệt"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {b.status !== 'REJECTED' && (
+                            <button
+                              onClick={() => handleUpdateStatus(b.id, 'REJECTED')}
+                              className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50"
+                              title="Từ chối"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDeleteBooking(b.id)}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                            title="Xóa"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: MINE */}
+      {tab === 'MINE' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-xs">
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={myMssv}
+              onChange={(e) => setMyMssv(e.target.value)}
+              placeholder="Nhập MSSV / Mã cán bộ để tra cứu..."
+              className={`${INPUT_CLS} max-w-sm`}
+            />
+            <button
+              type="button"
+              onClick={() => loadBookings({ studentNo: myMssv.trim(), fromDate: '', toDate: '', campus: '', unitName: '' })}
+              className="px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold"
+            >
+              Tra cứu
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {bookings.length === 0 ? (
+              <div className="py-6 text-center text-slate-400">Không có đăng ký nào khớp.</div>
+            ) : (
+              bookings.map((b) => (
+                <div key={b.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      {b.roomName} — {b.campus}
+                    </div>
+                    <div className="text-slate-500 mt-0.5">
+                      {formatDateVN(b.bookingDate)} ({b.startTime} - {b.endTime}) • {b.purpose}
+                    </div>
+                  </div>
+                  <span className={`px-2.5 py-0.5 rounded-full border font-semibold text-[11px] ${statusBadge(b.status)}`}>
+                    {vnLabel(b.status)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: MANAGE CAMPUSES & ROOMS */}
+      {tab === 'MANAGE' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+          {/* Add Campus & Add Room forms */}
+          <div className="space-y-4">
+            <form
+              onSubmit={handleAddCampus}
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[#1e3a5f] dark:text-sky-400" /> Thêm cơ sở / phân hiệu mới
+              </h3>
+              <input
+                required
+                value={newCampusName}
+                onChange={(e) => setNewCampusName(e.target.value)}
+                placeholder="Tên cơ sở / phân hiệu"
+                className={INPUT_CLS}
+              />
+              <input
+                value={newCampusAddr}
+                onChange={(e) => setNewCampusAddr(e.target.value)}
+                placeholder="Địa chỉ"
+                className={INPUT_CLS}
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" /> Thêm cơ sở
+              </button>
+            </form>
+
+            <form
+              onSubmit={handleAddRoom}
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <DoorOpen className="w-4 h-4 text-[#1e3a5f] dark:text-sky-400" /> Thêm phòng vào cơ sở
+              </h3>
+              <select
+                required
+                value={newRoomCampusId}
+                onChange={(e) => setNewRoomCampusId(e.target.value)}
+                className={INPUT_CLS}
+              >
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  required
+                  value={newRoomName}
+                  onChange={(e) => setNewRoomName(e.target.value)}
+                  placeholder="Tên phòng"
+                  className={`${INPUT_CLS} col-span-2`}
+                />
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={newRoomCap}
+                  onChange={(e) => setNewRoomCap(e.target.value)}
+                  placeholder="Sức chứa"
+                  className={INPUT_CLS}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={campuses.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" /> Thêm phòng
+              </button>
+            </form>
+          </div>
+
+          {/* Campus & Room Directory */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Danh sách cơ sở & phòng ({campuses.length} cơ sở • {totalRooms} phòng)
+            </h3>
+            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+              {campuses.map((c) => (
+                <div key={c.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">{c.name}</div>
+                      {c.address && <div className="text-[11px] text-slate-500 mt-0.5">{c.address}</div>}
+                    </div>
+                    <button
+                      onClick={() => handleDeleteCampus(c)}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 shrink-0"
+                      title="Xóa cơ sở"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {c.rooms.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 italic">Chưa có phòng nào</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {c.rooms.map((r) => (
+                        <span
+                          key={r.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-medium"
+                        >
+                          {r.name} ({r.capacity})
+                          <button
+                            onClick={() => handleDeleteRoom(r)}
+                            className="text-slate-400 hover:text-rose-600"
+                            title="Xóa phòng"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

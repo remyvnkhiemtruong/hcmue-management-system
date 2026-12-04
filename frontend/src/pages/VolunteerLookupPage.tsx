@@ -1,0 +1,202 @@
+import React, { useState } from 'react';
+import { Search, Nfc, Camera, Calendar, CheckCircle2, Printer } from 'lucide-react';
+import QrCameraScanner from '../components/QrCameraScanner';
+import PublicLayout from '../layouts/PublicLayout';
+import { api } from '../services/api';
+import { formatDateVN, normalizeWebNfcUid } from '../utils/format';
+import { toast } from 'sonner';
+
+export default function VolunteerLookupPage() {
+  const [studentNo, setStudentNo] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<any>(null);
+  const [cameraOn, setCameraOn] = useState(false);
+
+  const doLookup = async (payload: Record<string, string>) => {
+    setLoading(true);
+    try {
+      const res = await api.post('/volunteer/lookup', {
+        ...payload,
+        ...(fromDate ? { fromDate } : {}),
+        ...(toDate ? { toDate } : {}),
+      });
+      setData(res);
+      toast.success('Tra cứu thành công');
+    } catch (err: any) {
+      setData(null);
+      toast.error(err?.message || 'Không tìm thấy thông tin phù hợp');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    doLookup({ studentNo: studentNo.trim(), fullName: fullName.trim() });
+  };
+
+  const handleNfcLookup = async () => {
+    if (!('NDEFReader' in window)) {
+      toast.error('Trình duyệt không hỗ trợ Web NFC. Vui lòng nhập MSSV + Họ tên hoặc quét QR.');
+      return;
+    }
+    try {
+      const ndef = new (window as any).NDEFReader();
+      await ndef.scan();
+      toast.info('Đưa thẻ sinh viên vào mặt sau điện thoại...');
+      ndef.onreading = (ev: any) => {
+        if (ev.serialNumber) doLookup({ uid: normalizeWebNfcUid(ev.serialNumber) });
+      };
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể bật NFC');
+    }
+  };
+
+  const toggleQr = () => {
+    setCameraOn((prev) => !prev);
+  };
+
+  return (
+    <PublicLayout
+      title="Tra cứu ngày tình nguyện"
+      subtitle="Trường Đại học Sư phạm Thành phố Hồ Chí Minh — Nhập MSSV kèm Họ tên hoặc quét thẻ NFC / mã QR"
+    >
+      <div className="space-y-6">
+        <div className="bg-slate-50/60 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 print:hidden">
+          <form onSubmit={handleSubmit} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">MSSV</label>
+                <input
+                  type="text"
+                  required
+                  value={studentNo}
+                  onChange={(e) => setStudentNo(e.target.value)}
+                  placeholder="Nhập MSSV"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Họ và tên (xác minh)</label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Nhập họ và tên"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Từ ngày (tùy chọn)</label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Đến ngày (tùy chọn)</label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Search className="w-4 h-4" /> {loading ? 'Đang tra cứu...' : 'Tra cứu ngày tình nguyện'}
+            </button>
+          </form>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={handleNfcLookup}
+              className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50"
+            >
+              <Nfc className="w-4 h-4 text-[#1e3a5f]" /> Chạm thẻ NFC
+            </button>
+            <button
+              type="button"
+              onClick={toggleQr}
+              className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50"
+            >
+              <Camera className="w-4 h-4 text-[#1e3a5f]" /> {cameraOn ? 'Tắt Camera' : 'Quét mã QR'}
+            </button>
+          </div>
+
+          {cameraOn && (
+            <QrCameraScanner
+              onScan={(decoded) => doLookup({ qr: decoded })}
+              onClose={() => setCameraOn(false)}
+              continuous={false}
+            />
+          )}
+        </div>
+
+        {data && (
+          <div className="space-y-4">
+            <div className="bg-[#1e3a5f] text-white rounded-2xl p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-xs text-sky-200">Hồ sơ sinh viên</div>
+                <div className="text-xl font-bold mt-0.5">{data.student.fullName}</div>
+                <div className="text-xs text-sky-100 mt-1">
+                  MSSV: <span className="font-mono font-bold">{data.student.studentNo}</span> • {data.student.department || '—'}
+                </div>
+              </div>
+              <div className="bg-white/15 rounded-2xl px-5 py-3 text-center">
+                <div className="text-[11px] text-sky-100">Tổng số ngày tình nguyện</div>
+                <div className="text-3xl font-bold">{data.totalVolunteerDays}</div>
+                <div className="text-[11px] text-sky-200">{data.totalActivities} hoạt động</div>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 font-bold text-sm flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Lịch sử hoạt động đã được công nhận
+                </span>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1e3a5f] text-white text-xs font-semibold print:hidden"
+                >
+                  <Printer className="w-3.5 h-3.5" /> In / Lưu PDF
+                </button>
+              </div>
+              {data.records.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">Chưa có hoạt động tình nguyện nào được ghi nhận</div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {data.records.map((r: any) => (
+                    <div key={r.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-semibold text-slate-900 dark:text-white">{r.activityName}</div>
+                        <div className="text-slate-500 mt-1 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5" /> {formatDateVN(r.activityDate)}
+                        </div>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold shrink-0">
+                        +{r.volunteerDays} ngày
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </PublicLayout>
+  );
+}

@@ -1,0 +1,138 @@
+import React, { useEffect, useState } from 'react';
+import { Upload, FileSpreadsheet, Download } from 'lucide-react';
+import { api } from '../services/api';
+import { formatDateTimeVN } from '../utils/format';
+import { toast } from 'sonner';
+
+export default function ImportPage() {
+  const [type, setType] = useState<'RFID' | 'VOLUNTEER'>('RFID');
+  const [dryRun, setDryRun] = useState(true);
+  const [file, setFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [history, setHistory] = useState<any[]>([]);
+
+  const loadHistory = async () => {
+    const res = await api.get('/import/history');
+    setHistory(res.data || []);
+  };
+
+  useEffect(() => {
+    loadHistory();
+  }, []);
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('type', type);
+      fd.append('dryRun', String(dryRun));
+      const res = await api.post('/import/excel', fd);
+      setResult(res);
+      toast.success(dryRun ? 'Đã kiểm thử Dry Run thành công' : 'Đã import dữ liệu thành công');
+      if (!dryRun) loadHistory();
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi import file');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Import dữ liệu Excel</h1>
+        <p className="text-xs text-slate-500">Hỗ trợ nhập file Excel Danh sách Sinh viên & RFID hoặc Kết quả tình nguyện (không ghi đè RFID mới hơn)</p>
+      </div>
+
+      <form onSubmit={handleUpload} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold mb-1.5">Loại dữ liệu</label>
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value as any)}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
+            >
+              <option value="RFID">Danh sách Sinh viên & RFID</option>
+              <option value="VOLUNTEER">Kết quả hoạt động tình nguyện</option>
+            </select>
+          </div>
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold mb-1.5">Chọn file Excel (.xlsx)</label>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+              className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#1e3a5f] file:text-white file:text-xs file:font-semibold"
+            />
+          </div>
+          <div className="md:col-span-4 flex flex-wrap items-center justify-end gap-2">
+            <label className="flex items-center gap-1.5 text-xs font-medium mr-1 cursor-pointer">
+              <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
+              Chạy thử
+            </label>
+            <button
+              type="button"
+              onClick={() => window.open(`/api/import/template?type=${type}`, '_blank')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-semibold"
+            >
+              <Download className="w-4 h-4" /> File mẫu
+            </button>
+            <button
+              type="submit"
+              disabled={!file || uploading}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold disabled:opacity-50"
+            >
+              <Upload className="w-4 h-4" /> {uploading ? 'Đang xử lý...' : dryRun ? 'Kiểm tra' : 'Nhập dữ liệu'}
+            </button>
+          </div>
+        </div>
+
+        {result?.summary && (
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs grid grid-cols-2 sm:grid-cols-6 gap-3">
+            <div>Tổng dòng: <strong>{result.summary.totalRows}</strong></div>
+            <div className="text-emerald-700">Thêm mới: <strong>{result.summary.insertedRows}</strong></div>
+            <div>Cập nhật: <strong>{result.summary.updatedRows}</strong></div>
+            <div className="text-amber-700">Xung đột: <strong>{result.summary.conflictRows}</strong></div>
+            <div className="text-rose-700">Lỗi: <strong>{result.summary.failedRows}</strong></div>
+            <div>Bỏ qua: <strong>{result.summary.skippedRows}</strong></div>
+          </div>
+        )}
+      </form>
+
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <div className="px-5 py-3.5 border-b font-bold text-sm flex items-center gap-2">
+          <FileSpreadsheet className="w-4 h-4 text-[#1e3a5f]" /> Lịch sử Import
+        </div>
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-slate-500">
+              <th className="py-2.5 px-4">Thời gian</th>
+              <th className="py-2.5 px-4">File</th>
+              <th className="py-2.5 px-4">Tổng</th>
+              <th className="py-2.5 px-4">Thêm mới</th>
+              <th className="py-2.5 px-4">Xung đột</th>
+              <th className="py-2.5 px-4">Bỏ qua</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {history.map((h) => (
+              <tr key={h.id}>
+                <td className="py-2.5 px-4 text-slate-500">{formatDateTimeVN(h.createdAt)}</td>
+                <td className="py-2.5 px-4 font-medium">{h.fileName}</td>
+                <td className="py-2.5 px-4">{h.totalRows}</td>
+                <td className="py-2.5 px-4 text-emerald-700 font-semibold">{h.insertedRows}</td>
+                <td className="py-2.5 px-4 text-amber-700">{h.conflictRows}</td>
+                <td className="py-2.5 px-4">{h.skippedRows}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

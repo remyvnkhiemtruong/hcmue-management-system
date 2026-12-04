@@ -1,0 +1,125 @@
+services:
+  hcmue-postgres:
+    image: postgres:16-alpine
+    container_name: hcmue-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hcmue_management}
+      POSTGRES_USER: ${POSTGRES_USER:-hcmue_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - hcmue_postgres_data:/var/lib/postgresql/data
+      - ./backups:/backups
+    networks:
+      - hcmue-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hcmue_app} -d ${POSTGRES_DB:-hcmue_management}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  hcmue-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: hcmue-backend
+    restart: unless-stopped
+    depends_on:
+      hcmue-postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      APP_URL: ${APP_URL:-https://160.191.242.238:8443}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hcmue_app}:${POSTGRES_PASSWORD}@hcmue-postgres:5432/${POSTGRES_DB:-hcmue_management}?schema=public
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+      DEVICE_TOKEN_SECRET: ${DEVICE_TOKEN_SECRET:?DEVICE_TOKEN_SECRET is required}
+      AUTO_REGISTER_RFID: ${AUTO_REGISTER_RFID:-true}
+      AUTO_REPLACE_RFID: ${AUTO_REPLACE_RFID:-true}
+      SCAN_DEBOUNCE_MS: ${SCAN_DEBOUNCE_MS:-3000}
+      RESULT_DISPLAY_MS: ${RESULT_DISPLAY_MS:-5000}
+      GOOGLE_RFID_SPREADSHEET_ID: ${GOOGLE_RFID_SPREADSHEET_ID:-1nFp_yQ2FTpj0cROyywAAM0FnJP0uZWaujs45qxjtGEs}
+      GOOGLE_RFID_SHEET_NAME: ${GOOGLE_RFID_SHEET_NAME:-Danhsach}
+      GOOGLE_VOLUNTEER_SPREADSHEET_ID: ${GOOGLE_VOLUNTEER_SPREADSHEET_ID:-1t0cB30rrncARJDqMxByf-OQKsTRQWcWbzlygY05ixlY}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
+      VINAID_NFC_API: ${VINAID_NFC_API:-https://api.vinaid.vn:1443/public/getInternalCodeByCardNumber}
+      VINAID_QR_API: ${VINAID_QR_API:-https://api.vinaid.vn:1443/public/getInternalCodeByQrLink}
+      VINAID_TIMEOUT_MS: ${VINAID_TIMEOUT_MS:-8000}
+      VINAID_MAX_RETRIES: ${VINAID_MAX_RETRIES:-2}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://160.191.242.238:8443}
+    volumes:
+      - ./data:/app/data:ro
+      - hcmue_uploads:/app/uploads
+    networks:
+      - hcmue-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  hcmue-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hcmue-frontend
+    restart: unless-stopped
+    networks:
+      - hcmue-internal
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  hcmue-nginx:
+    image: nginx:1.27-alpine
+    container_name: hcmue-nginx
+    restart: unless-stopped
+    depends_on:
+      hcmue-backend:
+        condition: service_healthy
+      hcmue-frontend:
+        condition: service_started
+    ports:
+      - "${PUBLIC_PORT:-8443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    networks:
+      - hcmue-internal
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  hcmue_postgres_data:
+    name: hcmue_postgres_data
+  hcmue_uploads:
+    name: hcmue_uploads
+
+networks:
+  hcmue-internal:
+    driver: bridge

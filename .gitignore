@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+**/node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+**/dist/
+**/build/
+*.tsbuildinfo
+*.exe
+*.spec
+
+# Environment & Secrets
+.env
+**/.env
+.env.local
+.env.production
+.env.*.local
+ssl/
+*.pem
+*.key
+*.crt
+credentials*.json
+service-account*.json
+
+# Data & Logs (Never commit student PII or logs)
+data/
+logs/
+*.log
+*.xlsx
+npm-debug.log*
+cronlog.txt
+nohup.out
+backups/
+*.sql
+*.sql.gz
+*.dump
+
+# Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,110 @@
+export function formatDateTimeVN(date: string | Date | null | undefined): string {
+  if (!date) return '—';
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (Number.isNaN(d.getTime())) return '—';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const g = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  return `${g('day')}/${g('month')}/${g('year')} ${g('hour')}:${g('minute')}:${g('second')}`;
+}
+
+export function formatDateVN(date: string | Date | null | undefined): string {
+  if (!date) return '—';
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (Number.isNaN(d.getTime())) return '—';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(d);
+  const g = (t: string) => parts.find((p) => p.type === t)?.value || '00';
+  return `${g('day')}/${g('month')}/${g('year')}`;
+}
+
+export function playBeep(type: 'success' | 'warning' | 'error' = 'success') {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = 'sine';
+    osc.frequency.value = type === 'success' ? 880 : type === 'warning' ? 520 : 280;
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.18);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+export function normalizeWebNfcUid(serialNumber: string): string {
+  return serialNumber.replace(/[:\s-]/g, '').toUpperCase();
+}
+
+const VN_LABELS: Record<string, string> = {
+  // RFID Update Types
+  AUTO_REGISTER: 'Tự động bổ sung',
+  AUTO_REPLACE: 'Tự động thay thế',
+  ADMIN_UPDATE: 'Quản trị cập nhật',
+  ADMIN_REPLACE: 'Quản trị thay thế',
+  ADMIN_REMOVE: 'Quản trị gỡ thẻ',
+  ADMIN_RESTORE: 'Khôi phục thẻ',
+  GOOGLE_SHEETS_IMPORT: 'Đồng bộ Google Sheets',
+  EXCEL_IMPORT: 'Nhập từ Excel',
+  // Activity & Session Status
+  DRAFT: 'Nháp',
+  REGISTRATION_OPEN: 'Đang mở đăng ký',
+  REGISTRATION_CLOSED: 'Đã đóng đăng ký',
+  IN_PROGRESS: 'Đang diễn ra',
+  PENDING_APPROVAL: 'Chờ xét duyệt',
+  COMPLETED: 'Hoàn thành',
+  CANCELLED: 'Đã hủy',
+  ARCHIVED: 'Đã lưu trữ',
+  OPEN: 'Đang mở',
+  PAUSED: 'Tạm dừng',
+  CLOSED: 'Đã kết thúc',
+  // Approval & Scan Status
+  PENDING: 'Chờ duyệt',
+  APPROVED: 'Đã duyệt',
+  REJECTED: 'Từ chối',
+  REVOKED: 'Đã thu hồi',
+  SUCCESS: 'Thành công',
+  CONFLICT: 'Xung đột',
+  RFID_REGISTERED: 'Đã bổ sung thẻ',
+  RFID_REPLACED: 'Đã thay thế thẻ',
+  RFID_CONFLICT: 'Xung đột thẻ',
+  NOT_FOUND: 'Không tìm thấy',
+  RECORDED: 'Đã điểm danh',
+  DUPLICATE: 'Đã điểm danh trước đó',
+  MANUAL: 'Thủ công',
+  REGISTERED: 'Đã đăng ký',
+  // Sources
+  DATABASE: 'Cơ sở dữ liệu',
+  VINAID_API: 'Hệ thống VinaID',
+  ADMIN_PANEL: 'Trang quản trị',
+  EXCEL_DATA: 'Dữ liệu Excel',
+  EXCEL_SHEET2: 'Dữ liệu Excel',
+  ACTIVITY_APPROVAL: 'Xét duyệt hoạt động',
+  ADMIN_MANUAL: 'Quản trị thêm',
+  QR_DIRECT: 'Mã QR',
+  QR_BASE64: 'Mã QR',
+  QR_FIXED: 'Mã QR cố định',
+};
+
+export function vnLabel(code: string | null | undefined): string {
+  if (!code) return '—';
+  return VN_LABELS[code] || code;
+}

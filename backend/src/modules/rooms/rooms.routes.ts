@@ -1,0 +1,142 @@
+import { Router } from 'express';
+import { prisma } from '../../utils/prisma';
+import { requireAdmin } from '../../middleware/auth.middleware';
+
+const router = Router();
+
+async function ensureInitialCatalog() {
+  const count = await prisma.campus.count();
+  if (count > 0) return;
+
+  await prisma.campus.createMany({
+    data: [
+      { name: 'Cơ sở An Dương Vương', address: '280 An Dương Vương, phường Chợ Quán, Thành phố Hồ Chí Minh' },
+      { name: 'Cơ sở Lê Văn Sỹ', address: '222 Lê Văn Sỹ, phường Nhiêu Lộc, Thành phố Hồ Chí Minh' },
+      { name: 'Cơ sở Nơ Trang Long', address: 'A1 Nơ Trang Long, phường Bình Lợi Trung, Thành phố Hồ Chí Minh' },
+      { name: 'Cơ sở Lạc Long Quân (Ký túc xá)', address: '351A Lạc Long Quân, phường Hòa Bình, Thành phố Hồ Chí Minh' },
+      { name: 'Cơ sở Hai Bà Trưng (Viện Nghiên cứu Giáo dục)', address: '115 Hai Bà Trưng, phường Sài Gòn, Thành phố Hồ Chí Minh' },
+      { name: 'Cơ sở Thuận An (Trung tâm Giáo dục trẻ khuyết tật Thuận An)', address: 'B43, khu phố Bình Đức, phường Lái Thiêu, Thành phố Hồ Chí Minh' },
+      { name: 'Cơ sở Nguyễn Tri Phương (Trung tâm Ngoại ngữ - Chi nhánh 3)', address: '223 Nguyễn Tri Phương, phường An Đông, Thành phố Hồ Chí Minh' },
+      { name: 'Phân hiệu Long An', address: '934 Quốc lộ 1A, phường Khánh Hậu, tỉnh Tây Ninh' },
+      { name: 'Phân hiệu Gia Lai', address: '126 Lê Thánh Tôn, phường Diên Hồng, tỉnh Gia Lai' },
+    ],
+    skipDuplicates: true,
+  });
+}
+
+router.get('/catalog', requireAdmin, async (_req, res) => {
+  await ensureInitialCatalog();
+  const campuses = await prisma.campus.findMany({
+    orderBy: { name: 'asc' },
+    include: { rooms: { orderBy: { name: 'asc' } } },
+  });
+  res.json({ success: true, data: campuses });
+});
+
+router.post('/campuses', requireAdmin, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const address = req.body?.address ? String(req.body.address).trim() : null;
+  if (!name) {
+    res.status(400).json({ success: false, message: 'Vui lòng nhập tên cơ sở' });
+    return;
+  }
+  const created = await prisma.campus.create({ data: { name, address } });
+  res.status(201).json({ success: true, data: created });
+});
+
+router.delete('/campuses/:id', requireAdmin, async (req, res) => {
+  await prisma.campus.delete({ where: { id: String(req.params.id) } });
+  res.json({ success: true, message: 'Đã xóa cơ sở' });
+});
+
+router.post('/catalog', requireAdmin, async (req, res) => {
+  const { campusId, name, capacity } = req.body || {};
+  if (!campusId || !name) {
+    res.status(400).json({ success: false, message: 'Vui lòng chọn cơ sở và nhập tên phòng' });
+    return;
+  }
+  const created = await prisma.room.create({
+    data: { campusId: String(campusId), name: String(name).trim(), capacity: Number(capacity || 50) },
+  });
+  res.status(201).json({ success: true, data: created });
+});
+
+router.delete('/catalog/:id', requireAdmin, async (req, res) => {
+  await prisma.room.delete({ where: { id: String(req.params.id) } });
+  res.json({ success: true, message: 'Đã xóa phòng' });
+});
+
+router.get('/', requireAdmin, async (req, res) => {
+  const campus = String(req.query.campus || '').trim();
+  const unitName = String(req.query.unitName || '').trim();
+  const fromDate = String(req.query.fromDate || '').trim();
+  const toDate = String(req.query.toDate || '').trim();
+  const studentNo = String(req.query.studentNo || '').trim();
+
+  const dateFilter: { gte?: Date; lte?: Date } = {};
+  if (fromDate) {
+    const d = new Date(fromDate);
+    if (!Number.isNaN(d.getTime())) dateFilter.gte = d;
+  }
+  if (toDate) {
+    const d = new Date(toDate);
+    if (!Number.isNaN(d.getTime())) {
+      d.setHours(23, 59, 59, 999);
+      dateFilter.lte = d;
+    }
+  }
+
+  const bookings = await prisma.roomBooking.findMany({
+    where: {
+      ...(campus ? { campus } : {}),
+      ...(unitName ? { unitName: { contains: unitName, mode: 'insensitive' } } : {}),
+      ...(studentNo ? { studentNo: { contains: studentNo, mode: 'insensitive' } } : {}),
+      ...(Object.keys(dateFilter).length > 0 ? { bookingDate: dateFilter } : {}),
+    },
+    orderBy: [{ bookingDate: 'asc' }, { startTime: 'asc' }],
+    take: 200,
+  });
+
+  res.json({ success: true, data: bookings });
+});
+
+router.post('/', requireAdmin, async (req, res) => {
+  const { campus, roomName, bookingDate, startTime, endTime, unitName, requester, studentNo, purpose } = req.body || {};
+  if (!campus || !roomName || !bookingDate || !startTime || !endTime || !requester || !purpose) {
+    res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ thông tin đăng ký mượn phòng' });
+    return;
+  }
+
+  const created = await prisma.roomBooking.create({
+    data: {
+      campus: String(campus).trim(),
+      roomName: String(roomName).trim(),
+      bookingDate: new Date(bookingDate),
+      startTime: String(startTime).trim(),
+      endTime: String(endTime).trim(),
+      unitName: unitName ? String(unitName).trim() : null,
+      requester: String(requester).trim(),
+      studentNo: studentNo ? String(studentNo).trim() : null,
+      purpose: String(purpose).trim(),
+      status: 'PENDING',
+    },
+  });
+
+  res.status(201).json({ success: true, message: 'Đã gửi đăng ký mượn phòng thành công', data: created });
+});
+
+router.patch('/:id/status', requireAdmin, async (req, res) => {
+  const status = String(req.body?.status || 'APPROVED');
+  const updated = await prisma.roomBooking.update({
+    where: { id: String(req.params.id) },
+    data: { status },
+  });
+  res.json({ success: true, data: updated });
+});
+
+router.delete('/:id', requireAdmin, async (req, res) => {
+  await prisma.roomBooking.delete({ where: { id: String(req.params.id) } });
+  res.json({ success: true, message: 'Đã xóa lịch mượn phòng' });
+});
+
+export default router;

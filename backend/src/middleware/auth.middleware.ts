@@ -1,0 +1,210 @@
+import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
+import { prisma } from '../utils/prisma';
+import { sha256 } from '../utils/normalize';
+
+export interface AuthAdmin {
+  id: string;
+  username: string;
+  role: string;
+  permissions?: Record<string, boolean> | null;
+  fullName: string;
+  staffCode?: string | null;
+  position?: string | null;
+  department?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  mustChangePassword: boolean;
+  isDelegatedStudent?: boolean;
+}
+
+export function hasAnyDelegatedPermission(perms: unknown): boolean {
+  if (!perms || typeof perms !== 'object') return false;
+  return Object.values(perms as Record<string, unknown>).some((v) => v === true);
+}
+
+export interface AuthDevice {
+  id: string;
+  name: string;
+  deviceType: string;
+  platform: string | null;
+  canUpdateRfid: boolean;
+  currentSessionId: string | null;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      admin?: AuthAdmin;
+      device?: AuthDevice;
+    }
+  }
+}
+
+export const SESSION_COOKIE_NAME = 'hcmue_session';
+
+export function getSessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || secret.length < 16) {
+    return 'dev-insecure-session-secret-change-in-production';
+  }
+  return secret;
+}
+
+export function signAdminToken(admin: { id: string; username: string; role?: string }): string {
+  const tokenRole = admin.role === 'DELEGATED_STUDENT' ? 'DELEGATED_STUDENT' : 'ADMIN';
+  return jwt.sign({ sub: admin.id, username: admin.username, role: tokenRole }, getSessionSecret(), {
+    expiresIn: '12h',
+  });
+}
+
+export function verifyAdminToken(token: string): { sub: string; username: string; role: string } | null {
+  try {
+    const payload = jwt.verify(token, getSessionSecret()) as { sub: string; username: string; role: string };
+    if (payload && (payload.role === 'ADMIN' || payload.role === 'DELEGATED_STUDENT') && payload.sub) {
+      return payload;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const token =
+    req.cookies?.[SESSION_COOKIE_NAME] ||
+    (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined);
+
+  if (!token) {
+    res.status(401).json({ success: false, message: 'Chưa đăng nhập quản trị viên' });
+    return;
+  }
+
+  const payload = verifyAdminToken(token);
+  if (!payload) {
+    res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
+    return;
+  }
+
+  if (payload.role === 'DELEGATED_STUDENT') {
+    const student = await prisma.student.findUnique({
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        studentNo: true,
+        fullName: true,
+        department: true,
+        permissions: true,
+      },
+    });
+    if (!student || !hasAnyDelegatedPermission(student.permissions)) {
+      res.status(403).json({ success: false, message: 'Tài khoản chưa được cấp quyền truy cập quản trị' });
+      return;
+    }
+    req.admin = {
+      id: student.id,
+      username: student.studentNo,
+      role: 'SINH_VIEN',
+      permissions: (student.permissions as Record<string, boolean>) || {},
+      fullName: student.fullName,
+      department: student.department,
+      mustChangePassword: false,
+      isDelegatedStudent: true,
+    };
+    next();
+    return;
+  }
+
+  const admin = await prisma.admin.findUnique({
+    where: { id: payload.sub },
+    select: {
+      id: true,
+      username: true,
+      role: true,
+      permissions: true,
+      fullName: true,
+      staffCode: true,
+      position: true,
+      department: true,
+      email: true,
+      phone: true,
+      isActive: true,
+      mustChangePassword: true,
+    },
+  });
+
+  if (!admin || !admin.isActive) {
+    res.status(401).json({ success: false, message: 'Tài khoản quản trị không hoạt động' });
+    return;
+  }
+
+  req.admin = {
+    id: admin.id,
+    username: admin.username,
+    role: admin.role || 'ADMIN',
+    permissions: (admin.permissions as Record<string, boolean> | null) || null,
+    fullName: admin.fullName,
+    staffCode: admin.staffCode,
+    position: admin.position,
+    department: admin.department,
+    email: admin.email,
+    phone: admin.phone,
+    mustChangePassword: admin.mustChangePassword,
+  };
+  next();
+}
+
+export function requireSuperAdmin(req: Request, res: Response, next: NextFunction): void {
+  const admin = req.admin;
+  if (!admin) {
+    res.status(401).json({ success: false, message: 'Chưa đăng nhập quản trị viên' });
+    return;
+  }
+  const role = (admin.role || '').toUpperCase();
+  if (admin.username !== 'admin' && role !== 'ADMIN' && role !== 'SUPER_ADMIN') {
+    res.status(403).json({ success: false, message: 'Chỉ Quản trị viên cấp cao mới có quyền thực hiện thao tác này' });
+    return;
+  }
+  next();
+}
+
+export async function requireAdminOrDevice(req: Request, res: Response, next: NextFunction): Promise<void> {
+  // 1. Check Device Token header
+  const deviceToken = req.headers['x-device-token'] as string | undefined;
+  if (deviceToken) {
+    const tokenHash = sha256(deviceToken.trim());
+    const device = await prisma.device.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        name: true,
+        deviceType: true,
+        platform: true,
+        canUpdateRfid: true,
+        currentSessionId: true,
+        isActive: true,
+      },
+    });
+    if (!device || !device.isActive) {
+      res.status(401).json({ success: false, message: 'Thiết bị chưa được cấp quyền hoặc đã bị thu hồi' });
+      return;
+    }
+    req.device = {
+      id: device.id,
+      name: device.name,
+      deviceType: device.deviceType,
+      platform: device.platform,
+      canUpdateRfid: device.canUpdateRfid,
+      currentSessionId: device.currentSessionId,
+    };
+    await prisma.device.update({
+      where: { id: device.id },
+      data: { lastSeen: new Date() },
+    });
+    next();
+    return;
+  }
+
+  // 2. Fallback to Admin session
+  await requireAdmin(req, res, next);
+}

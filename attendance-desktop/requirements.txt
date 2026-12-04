@@ -1,0 +1,4 @@
+PyQt6>=6.6.0
+requests>=2.31.0
+pyscard>=2.0.7
+pyinstaller>=6.0.0

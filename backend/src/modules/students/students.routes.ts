@@ -1,0 +1,433 @@
+import { Router } from 'express';
+import { Prisma, RfidUpdateType } from '@prisma/client';
+import { z } from 'zod';
+import { prisma } from '../../utils/prisma';
+import { requireAdmin } from '../../middleware/auth.middleware';
+import {
+  isValidRfidUid,
+  normalizeRfidUid,
+  normalizeStudentNo,
+  normalizeVietnamese,
+} from '../../utils/normalize';
+import { recordAuditLog } from '../../services/audit.service';
+
+const router = Router();
+
+router.get('/', requireAdmin, async (req, res) => {
+  const page = Math.max(1, Number(req.query.page || 1));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+  const search = String(req.query.search || '').trim();
+  const department = String(req.query.department || '').trim();
+  const cohort = String(req.query.cohort || '').trim();
+  const hasRfid = String(req.query.hasRfid || '').trim();
+  const sortBy = String(req.query.sortBy || 'stt');
+  const sortOrder = String(req.query.sortOrder || 'asc') === 'desc' ? 'desc' : 'asc';
+
+  const where: Prisma.StudentWhereInput = {};
+  if (search) {
+    const normName = normalizeVietnamese(search);
+    const normMssv = normalizeStudentNo(search);
+    const normRfid = normalizeRfidUid(search);
+    where.OR = [
+      { studentNo: { contains: search, mode: 'insensitive' } },
+      { studentNoNormalized: { contains: normMssv } },
+      { fullNameNormalized: { contains: normName } },
+      { rfid: { contains: normRfid } },
+    ];
+  }
+  if (department) where.department = department;
+  if (cohort) where.cohort = cohort;
+  if (hasRfid === 'true') where.rfid = { not: null };
+  if (hasRfid === 'false') where.rfid = null;
+
+  const allowedSort: Record<string, Prisma.StudentOrderByWithRelationInput> = {
+    stt: { stt: sortOrder },
+    studentNo: { studentNo: sortOrder },
+    fullName: { fullName: sortOrder },
+    department: { department: sortOrder },
+    cohort: { cohort: sortOrder },
+    rfidUpdatedAt: { rfidUpdatedAt: sortOrder },
+  };
+
+  const [total, students] = await Promise.all([
+    prisma.student.count({ where }),
+    prisma.student.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: allowedSort[sortBy] || { stt: 'asc' },
+      include: {
+        volunteerRecords: {
+          where: { status: 'APPROVED' },
+          select: { volunteerDays: true },
+        },
+      },
+    }),
+  ]);
+
+  const data = students.map((s) => {
+    const totalVolunteerDays = s.volunteerRecords.reduce((acc, r) => acc + Number(r.volunteerDays), 0);
+    return {
+      id: s.id,
+      stt: s.stt,
+      studentNo: s.studentNo,
+      fullName: s.fullName,
+      department: s.department,
+      cohort: s.cohort,
+      rfid: s.rfid,
+      qrBarcode: s.qrBarcode,
+      rfidUpdatedAt: s.rfidUpdatedAt,
+      totalVolunteerDays: Number(totalVolunteerDays.toFixed(2)),
+    };
+  });
+
+  res.json({
+    success: true,
+    data,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  });
+});
+
+const createStudentSchema = z.object({
+  studentNo: z.string().min(2, 'Vui lòng nhập MSSV / Mã cán bộ').max(40),
+  fullName: z.string().min(1, 'Vui lòng nhập họ và tên').max(150),
+  department: z.string().nullable().optional(),
+  cohort: z.string().nullable().optional(),
+  rfid: z.string().nullable().optional(),
+});
+
+router.post('/', requireAdmin, async (req, res) => {
+  const parsed = createStudentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
+    return;
+  }
+
+  const d = parsed.data;
+  const studentNo = d.studentNo.trim();
+  const normMssv = normalizeStudentNo(studentNo);
+
+  const existing = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
+  if (existing) {
+    res.status(409).json({ success: false, message: `Mã "${studentNo}" đã tồn tại trong hệ thống` });
+    return;
+  }
+
+  let rfid: string | null = null;
+  if (d.rfid && d.rfid.trim() !== '') {
+    rfid = normalizeRfidUid(d.rfid);
+    if (!isValidRfidUid(rfid)) {
+      res.status(400).json({ success: false, message: 'UID RFID không hợp lệ' });
+      return;
+    }
+    const rfidConflict = await prisma.student.findUnique({ where: { rfid } });
+    if (rfidConflict) {
+      res.status(409).json({ success: false, message: `RFID ${rfid} đã thuộc về ${rfidConflict.studentNo}` });
+      return;
+    }
+  }
+
+  const created = await prisma.student.create({
+    data: {
+      studentNo,
+      studentNoNormalized: normMssv,
+      fullName: d.fullName.trim(),
+      fullNameNormalized: normalizeVietnamese(d.fullName),
+      department: d.department?.trim() || null,
+      cohort: d.cohort?.trim() || null,
+      rfid,
+      ...(rfid ? { rfidUpdatedAt: new Date() } : {}),
+    },
+  });
+
+  if (rfid) {
+    await prisma.nfcCard.create({
+      data: { uid: rfid, studentId: created.id, status: 'ACTIVE' },
+    });
+  }
+
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'STUDENT_CREATE',
+    targetType: 'STUDENT',
+    targetId: created.id,
+    newValue: { studentNo: created.studentNo, fullName: created.fullName, department: created.department, cohort: created.cohort },
+  });
+
+  res.status(201).json({ success: true, message: 'Đã thêm hồ sơ mới thành công', data: created });
+});
+
+router.get('/filters', requireAdmin, async (_req, res) => {
+  const [departments, cohorts] = await Promise.all([
+    prisma.student.findMany({
+      where: { department: { not: null } },
+      distinct: ['department'],
+      select: { department: true },
+      orderBy: { department: 'asc' },
+    }),
+    prisma.student.findMany({
+      where: { cohort: { not: null } },
+      distinct: ['cohort'],
+      select: { cohort: true },
+      orderBy: { cohort: 'asc' },
+    }),
+  ]);
+  res.json({
+    success: true,
+    departments: departments.map((d) => d.department).filter(Boolean),
+    cohorts: cohorts.map((c) => c.cohort).filter(Boolean),
+  });
+});
+
+router.get('/:studentNo', requireAdmin, async (req, res) => {
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalized },
+    include: {
+      nfcCards: { orderBy: { registeredAt: 'desc' } },
+      _count: {
+        select: {
+          attendanceRecords: true,
+          registrations: true,
+          volunteerRecords: true,
+        },
+      },
+    },
+  });
+
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+
+  const [volunteerSum, pendingApprovals] = await Promise.all([
+    prisma.volunteerRecord.aggregate({
+      where: { studentId: student.id, status: 'APPROVED' },
+      _sum: { volunteerDays: true },
+    }),
+    prisma.activityApproval.count({
+      where: { studentId: student.id, status: 'PENDING' },
+    }),
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      ...student,
+      totalVolunteerDays: Number(volunteerSum._sum.volunteerDays || 0),
+      pendingApprovals,
+    },
+  });
+});
+
+const updateStudentSchema = z.object({
+  fullName: z.string().min(1).optional(),
+  department: z.string().nullable().optional(),
+  cohort: z.string().nullable().optional(),
+  qrBarcode: z.string().nullable().optional(),
+});
+
+router.patch('/:studentNo', requireAdmin, async (req, res) => {
+  const parsed = updateStudentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: 'Dữ liệu không hợp lệ' });
+    return;
+  }
+
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+
+  const updated = await prisma.student.update({
+    where: { id: student.id },
+    data: {
+      ...(parsed.data.fullName
+        ? { fullName: parsed.data.fullName.trim(), fullNameNormalized: normalizeVietnamese(parsed.data.fullName) }
+        : {}),
+      ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
+      ...(parsed.data.cohort !== undefined ? { cohort: parsed.data.cohort } : {}),
+      ...(parsed.data.qrBarcode !== undefined ? { qrBarcode: parsed.data.qrBarcode } : {}),
+    },
+  });
+
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'STUDENT_UPDATE',
+    targetType: 'STUDENT',
+    targetId: student.id,
+    oldValue: { fullName: student.fullName, department: student.department, cohort: student.cohort },
+    newValue: parsed.data,
+  });
+
+  res.json({ success: true, data: updated });
+});
+
+router.patch('/:studentNo/rfid', requireAdmin, async (req, res) => {
+  const rawUid = String(req.body?.rfid || '');
+  const reason = String(req.body?.reason || 'Admin cập nhật thủ công');
+  const uid = normalizeRfidUid(rawUid);
+
+  if (!isValidRfidUid(uid)) {
+    res.status(400).json({ success: false, message: 'UID RFID không hợp lệ (cần chuỗi hex)' });
+    return;
+  }
+
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+
+  const conflict = await prisma.student.findFirst({
+    where: { rfid: uid, id: { not: student.id } },
+  });
+  if (conflict) {
+    res.status(409).json({
+      success: false,
+      message: `RFID ${uid} đang được gán cho sinh viên ${conflict.studentNo} (${conflict.fullName})`,
+    });
+    return;
+  }
+
+  const oldRfid = student.rfid;
+  await prisma.$transaction(async (tx) => {
+    if (oldRfid) {
+      await tx.nfcCard.updateMany({
+        where: { studentId: student.id, status: 'ACTIVE' },
+        data: { status: 'REPLACED', revokedAt: new Date(), replacedBy: uid },
+      });
+    }
+    await tx.nfcCard.create({
+      data: { uid, studentId: student.id, status: 'ACTIVE' },
+    });
+    await tx.student.update({
+      where: { id: student.id },
+      data: { rfid: uid, rfidUpdatedAt: new Date() },
+    });
+    await tx.rfidUpdateLog.create({
+      data: {
+        studentId: student.id,
+        studentNo: student.studentNo,
+        oldRfid,
+        newRfid: uid,
+        updateType: oldRfid ? RfidUpdateType.ADMIN_REPLACE : RfidUpdateType.ADMIN_UPDATE,
+        source: 'ADMIN_PANEL',
+        updatedBy: req.admin!.id,
+        reason,
+        status: 'SUCCESS',
+      },
+    });
+  });
+
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'ADMIN_RFID_UPDATE',
+    targetType: 'STUDENT',
+    targetId: student.id,
+    oldValue: { rfid: oldRfid },
+    newValue: { rfid: uid, reason },
+  });
+
+  res.json({ success: true, message: 'Cập nhật RFID thành công', rfid: uid });
+});
+
+router.delete('/:studentNo/rfid', requireAdmin, async (req, res) => {
+  const reason = String(req.body?.reason || 'Admin gỡ liên kết RFID');
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+
+  const oldRfid = student.rfid;
+  if (!oldRfid) {
+    res.status(400).json({ success: false, message: 'Sinh viên chưa có RFID' });
+    return;
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.nfcCard.updateMany({
+      where: { studentId: student.id, status: 'ACTIVE' },
+      data: { status: 'REVOKED', revokedAt: new Date() },
+    });
+    await tx.student.update({
+      where: { id: student.id },
+      data: { rfid: null, rfidUpdatedAt: new Date() },
+    });
+    await tx.rfidUpdateLog.create({
+      data: {
+        studentId: student.id,
+        studentNo: student.studentNo,
+        oldRfid,
+        newRfid: null,
+        updateType: RfidUpdateType.ADMIN_REMOVE,
+        source: 'ADMIN_PANEL',
+        updatedBy: req.admin!.id,
+        reason,
+        status: 'SUCCESS',
+      },
+    });
+  });
+
+  res.json({ success: true, message: 'Đã gỡ liên kết RFID' });
+});
+
+router.get('/:studentNo/volunteer', requireAdmin, async (req, res) => {
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
+  });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+  const records = await prisma.volunteerRecord.findMany({
+    where: { studentId: student.id },
+    orderBy: [{ activityDate: 'desc' }, { createdAt: 'desc' }],
+  });
+  res.json({ success: true, data: records });
+});
+
+router.get('/:studentNo/attendance', requireAdmin, async (req, res) => {
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
+  });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+  const records = await prisma.attendanceRecord.findMany({
+    where: { studentId: student.id },
+    include: {
+      session: { select: { id: true, name: true, location: true } },
+      round: { select: { roundNumber: true, roundName: true } },
+    },
+    orderBy: { attendanceTime: 'desc' },
+  });
+  res.json({ success: true, data: records });
+});
+
+router.get('/:studentNo/rfid-history', requireAdmin, async (req, res) => {
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
+  });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+  const logs = await prisma.rfidUpdateLog.findMany({
+    where: { studentId: student.id },
+    include: {
+      device: { select: { id: true, name: true } },
+      admin: { select: { id: true, username: true, fullName: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.json({ success: true, data: logs });
+});
+
+export default router;

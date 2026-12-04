@@ -1,0 +1,553 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum NfcCardStatus {
+  ACTIVE
+  REPLACED
+  REVOKED
+  CONFLICT
+}
+
+enum QrCardStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum ActivityStatus {
+  DRAFT
+  REGISTRATION_OPEN
+  REGISTRATION_CLOSED
+  IN_PROGRESS
+  PENDING_APPROVAL
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
+enum RegistrationStatus {
+  REGISTERED
+  APPROVED
+  REJECTED
+  CANCELLED
+  WAITLISTED
+}
+
+enum SessionStatus {
+  DRAFT
+  OPEN
+  PAUSED
+  CLOSED
+  ARCHIVED
+}
+
+enum RoundStatus {
+  PENDING
+  OPEN
+  CLOSED
+}
+
+enum AttendanceStatus {
+  RECORDED
+  DUPLICATE
+  MANUAL
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+enum RfidUpdateType {
+  AUTO_REGISTER
+  AUTO_REPLACE
+  ADMIN_UPDATE
+  ADMIN_REPLACE
+  ADMIN_REMOVE
+  ADMIN_RESTORE
+  GOOGLE_SHEETS_IMPORT
+  EXCEL_IMPORT
+}
+
+model Student {
+  id                  String    @id @default(cuid())
+  stt                 Int?
+  studentNo           String    @unique @map("student_no")
+  studentNoNormalized String    @unique @map("student_no_normalized")
+  fullName            String    @map("full_name")
+  fullNameNormalized  String    @map("full_name_normalized")
+  department          String?
+  cohort              String?
+  rfid                String?   @unique
+  qrBarcode           String?   @map("qr_barcode")
+  passwordHash        String?   @map("password_hash")
+  permissions         Json?
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  rfidUpdatedAt       DateTime? @map("rfid_updated_at")
+
+  nfcCards          NfcCard[]
+  qrCards           QrCard[]
+  registrations      ActivityRegistration[]
+  shiftRegistrations ActivityShiftRegistration[]
+  attendanceRecords  AttendanceRecord[]
+  approvals         ActivityApproval[]
+  volunteerRecords  VolunteerRecord[]
+  scanLogs          ScanLog[]
+  rfidUpdateLogs    RfidUpdateLog[]
+
+  @@index([fullNameNormalized])
+  @@index([department])
+  @@index([cohort])
+  @@index([rfid])
+  @@map("students")
+}
+
+model Admin {
+  id                 String    @id @default(cuid())
+  username           String    @unique
+  passwordHash       String    @map("password_hash")
+  role               String    @default("ADMIN")
+  permissions        Json?
+  fullName           String    @map("full_name")
+  staffCode          String?   @map("staff_code")
+  position           String?
+  department         String?
+  email              String?
+  phone              String?
+  isActive           Boolean   @default(true) @map("is_active")
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  lastLoginAt        DateTime? @map("last_login_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  auditLogs      AuditLog[]
+  importLogs     ImportLog[]
+  rfidUpdateLogs RfidUpdateLog[]
+
+  @@map("admins")
+}
+
+model NfcCard {
+  id            String        @id @default(cuid())
+  uid           String
+  studentId     String        @map("student_id")
+  status        NfcCardStatus @default(ACTIVE)
+  registeredAt  DateTime      @default(now()) @map("registered_at")
+  lastScannedAt DateTime?     @map("last_scanned_at")
+  revokedAt     DateTime?     @map("revoked_at")
+  replacedBy    String?       @map("replaced_by")
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([uid, status])
+  @@index([studentId, status])
+  @@map("nfc_cards")
+}
+
+model QrCard {
+  id        String       @id @default(cuid())
+  qrHash    String       @unique @map("qr_hash")
+  studentId String       @map("student_id")
+  status    QrCardStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@map("qr_cards")
+}
+
+model Activity {
+  id                       String         @id @default(cuid())
+  externalId               String?        @unique @map("external_id")
+  name                     String
+  description              String?
+  location                 String?
+  organizer                String?
+  notes                    String?
+  activityDate             DateTime?      @map("activity_date")
+  startTime                DateTime?      @map("start_time")
+  endTime                  DateTime?      @map("end_time")
+  volunteerDays            Decimal        @default(1.0) @map("volunteer_days") @db.Decimal(6, 2)
+  mode                     String         @default("SINGLE_ROUND")
+  requireRegistration      Boolean        @default(false) @map("require_registration")
+  requireApproval          Boolean        @default(true) @map("require_approval")
+  requiredAttendanceRounds Int            @default(1) @map("required_attendance_rounds")
+  capacity                 Int?
+  status                   ActivityStatus @default(DRAFT)
+  createdBy                String?        @map("created_by")
+  createdAt                DateTime       @default(now()) @map("created_at")
+  updatedAt                DateTime       @updatedAt @map("updated_at")
+
+  registrations      ActivityRegistration[]
+  shifts             ActivityShift[]
+  shiftRegistrations ActivityShiftRegistration[]
+  sessions           AttendanceSession[]
+  attendanceRecords AttendanceRecord[]
+  approvals         ActivityApproval[]
+  volunteerRecords  VolunteerRecord[]
+
+  @@index([status])
+  @@index([activityDate])
+  @@map("activities")
+}
+
+model ActivityRegistration {
+  id               String             @id @default(cuid())
+  activityId       String             @map("activity_id")
+  studentId        String             @map("student_id")
+  registrationTime DateTime           @default(now()) @map("registration_time")
+  status           RegistrationStatus @default(REGISTERED)
+  approvedBy       String?            @map("approved_by")
+  createdAt        DateTime           @default(now()) @map("created_at")
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, studentId])
+  @@index([studentId])
+  @@map("activity_registrations")
+}
+
+model ActivityShift {
+  id           String   @id @default(cuid())
+  activityId   String   @map("activity_id")
+  shiftDate    DateTime @map("shift_date")
+  dayOfWeek    String?  @map("day_of_week")
+  sessionLabel String   @map("session_label") // Sáng, Chiều, Tối
+  timeRange    String?  @map("time_range")    // VD: 07:30 - 11:30
+  location     String?
+  capacity     Int?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  activity      Activity                    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  registrations ActivityShiftRegistration[]
+
+  @@index([activityId, shiftDate])
+  @@map("activity_shifts")
+}
+
+model ActivityShiftRegistration {
+  id           String   @id @default(cuid())
+  shiftId      String   @map("shift_id")
+  activityId   String   @map("activity_id")
+  studentId    String   @map("student_id")
+  registeredAt DateTime @default(now()) @map("registered_at")
+
+  shift    ActivityShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  activity Activity      @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student  Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, studentId])
+  @@index([activityId])
+  @@index([studentId])
+  @@map("activity_shift_registrations")
+}
+
+model AttendanceSession {
+  id                  String        @id @default(cuid())
+  activityId          String?       @map("activity_id")
+  name                String
+  description         String?
+  location            String?
+  sessionType         String        @default("FREE") @map("session_type")
+  requireRegistration Boolean       @default(false) @map("require_registration")
+  status              SessionStatus @default(OPEN)
+  createdBy           String?       @map("created_by")
+  openedAt            DateTime?     @default(now()) @map("opened_at")
+  closedAt            DateTime?     @map("closed_at")
+  archivedAt          DateTime?     @map("archived_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  activity          Activity?          @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  rounds            AttendanceRound[]
+  attendanceRecords AttendanceRecord[]
+  scanLogs          ScanLog[]
+  devices           Device[]
+
+  @@index([status])
+  @@index([activityId])
+  @@index([createdAt])
+  @@map("attendance_sessions")
+}
+
+model AttendanceRound {
+  id          String      @id @default(cuid())
+  sessionId   String      @map("session_id")
+  roundNumber Int         @map("round_number")
+  roundName   String      @map("round_name")
+  roundType   String      @default("STANDARD") @map("round_type")
+  startTime   DateTime?   @map("start_time")
+  endTime     DateTime?   @map("end_time")
+  status      RoundStatus @default(OPEN)
+
+  session           AttendanceSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  attendanceRecords AttendanceRecord[]
+  scanLogs          ScanLog[]
+
+  @@unique([sessionId, roundNumber])
+  @@map("attendance_rounds")
+}
+
+model AttendanceRecord {
+  id             String           @id @default(cuid())
+  sessionId      String           @map("session_id")
+  roundId        String           @map("round_id")
+  activityId     String?          @map("activity_id")
+  studentId      String           @map("student_id")
+  scanType       String           @map("scan_type")
+  scanSource     String           @map("scan_source")
+  deviceId       String?          @map("device_id")
+  attendanceTime DateTime         @default(now()) @map("attendance_time")
+  status         AttendanceStatus @default(RECORDED)
+  note           String?
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  session  AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  round    AttendanceRound   @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  activity Activity?         @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  student  Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  device   Device?           @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@unique([sessionId, roundId, studentId])
+  @@index([studentId])
+  @@index([attendanceTime])
+  @@map("attendance_records")
+}
+
+model ActivityApproval {
+  id           String         @id @default(cuid())
+  activityId   String         @map("activity_id")
+  studentId    String         @map("student_id")
+  status       ApprovalStatus @default(PENDING)
+  approvedDays Decimal        @default(0.0) @map("approved_days") @db.Decimal(6, 2)
+  approvedBy   String?        @map("approved_by")
+  approvedAt   DateTime?      @map("approved_at")
+  reason       String?
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  activity         Activity          @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student          Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  volunteerRecords VolunteerRecord[]
+
+  @@unique([activityId, studentId])
+  @@index([status])
+  @@map("activity_approvals")
+}
+
+model VolunteerRecord {
+  id                String    @id @default(cuid())
+  studentId         String    @map("student_id")
+  activityId        String?   @map("activity_id")
+  activityName      String    @map("activity_name")
+  activityDate      DateTime? @map("activity_date")
+  volunteerDays     Decimal   @map("volunteer_days") @db.Decimal(6, 2)
+  source            String
+  externalRecordKey String?   @unique @map("external_record_key")
+  approvalId        String?   @map("approval_id")
+  status            String    @default("APPROVED")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  student  Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  activity Activity?         @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  approval ActivityApproval? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@index([activityDate])
+  @@index([status])
+  @@map("volunteer_records")
+}
+
+model ScanLog {
+  id               String   @id @default(cuid())
+  requestId        String?  @unique @map("request_id")
+  studentId        String?  @map("student_id")
+  sessionId        String?  @map("session_id")
+  roundId          String?  @map("round_id")
+  scanType         String   @map("scan_type")
+  maskedIdentifier String   @map("masked_identifier")
+  deviceId         String?  @map("device_id")
+  platform         String?
+  source           String
+  status           String
+  responseTime     Int?     @map("response_time")
+  message          String?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  student Student?           @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  session AttendanceSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  round   AttendanceRound?   @relation(fields: [roundId], references: [id], onDelete: SetNull)
+  device  Device?            @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([studentId])
+  @@map("scan_logs")
+}
+
+model RfidUpdateLog {
+  id         String         @id @default(cuid())
+  studentId  String         @map("student_id")
+  studentNo  String         @map("student_no")
+  oldRfid    String?        @map("old_rfid")
+  newRfid    String?        @map("new_rfid")
+  updateType RfidUpdateType @map("update_type")
+  source     String
+  deviceId   String?        @map("device_id")
+  updatedBy  String?        @map("updated_by")
+  reason     String?
+  status     String         @default("SUCCESS")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  device  Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  admin   Admin?  @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@index([studentNo])
+  @@index([updateType])
+  @@index([createdAt])
+  @@map("rfid_update_logs")
+}
+
+model Device {
+  id               String    @id @default(cuid())
+  name             String
+  deviceType       String    @map("device_type")
+  platform         String?
+  capabilities     Json?
+  bridgeVersion    String?   @map("bridge_version")
+  tokenHash        String    @unique @map("token_hash")
+  canUpdateRfid    Boolean   @default(true) @map("can_update_rfid")
+  currentSessionId String?   @map("current_session_id")
+  isActive         Boolean   @default(true) @map("is_active")
+  lastSeen         DateTime? @map("last_seen")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  currentSession    AttendanceSession? @relation(fields: [currentSessionId], references: [id], onDelete: SetNull)
+  attendanceRecords AttendanceRecord[]
+  scanLogs          ScanLog[]
+  rfidUpdateLogs    RfidUpdateLog[]
+
+  @@index([isActive])
+  @@map("devices")
+}
+
+model DevicePairingCode {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  deviceName String?  @map("device_name")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdBy String?   @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("device_pairing_codes")
+}
+
+model ImportLog {
+  id            String   @id @default(cuid())
+  fileName      String?  @map("file_name")
+  spreadsheetId String?  @map("spreadsheet_id")
+  sheetName     String?  @map("sheet_name")
+  source        String
+  totalRows     Int      @default(0) @map("total_rows")
+  insertedRows  Int      @default(0) @map("inserted_rows")
+  updatedRows   Int      @default(0) @map("updated_rows")
+  conflictRows  Int      @default(0) @map("conflict_rows")
+  failedRows    Int      @default(0) @map("failed_rows")
+  skippedRows   Int      @default(0) @map("skipped_rows")
+  importedBy    String?  @map("imported_by")
+  status        String   @default("COMPLETED")
+  details       Json?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  admin Admin? @relation(fields: [importedBy], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("import_logs")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  adminId    String?  @map("admin_id")
+  action     String
+  targetType String   @map("target_type")
+  targetId   String?  @map("target_id")
+  oldValue   Json?    @map("old_value")
+  newValue   Json?    @map("new_value")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  admin Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+model Campus {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  address   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  rooms Room[]
+
+  @@map("campuses")
+}
+
+model Room {
+  id        String   @id @default(cuid())
+  campusId  String   @map("campus_id")
+  name      String
+  capacity  Int      @default(50)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  campus Campus @relation(fields: [campusId], references: [id], onDelete: Cascade)
+
+  @@unique([campusId, name])
+  @@map("rooms")
+}
+
+model RoomBooking {
+  id          String   @id @default(cuid())
+  campus      String   // An Dương Vương | Lê Văn Sỹ | Lạc Long Quân
+  roomName    String   @map("room_name")
+  bookingDate DateTime @map("booking_date")
+  startTime   String   @map("start_time")
+  endTime     String   @map("end_time")
+  unitName    String?  @map("unit_name")
+  requester   String
+  studentNo   String?  @map("student_no")
+  purpose     String
+  status      String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([bookingDate])
+  @@index([campus])
+  @@map("room_bookings")
+}
