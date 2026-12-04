@@ -9,6 +9,19 @@ interface Props {
 
 export default function PublicLayout({ title, subtitle, children }: Props) {
   const { pathname } = useLocation();
+
+  if (pathname.startsWith('/admin')) {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">{title}</h1>
+          {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
+        </div>
+        {children}
+      </div>
+    );
+  }
+
   const nav = [
     { label: 'Hoạt động tình nguyện', path: '/portal' },
     { label: 'Tra cứu ngày TN', path: '/volunteer-lookup' },
