@@ -386,36 +386,18 @@ export default function RoomBookingPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Phòng đề xuất *</label>
-              {eligibleRooms.length > 0 ? (
-                <>
-                  <select required value={roomName} onChange={(e) => setRoomName(e.target.value)} className={INPUT_CLS}>
-                    {eligibleRooms.map((r) => (
-                      <option key={r.id} value={r.name}>
-                        {r.name} — Sức chứa {r.capacity} người
-                      </option>
-                    ))}
-                  </select>
-                  <div className="text-[11px] text-slate-400 mt-1">
-                    Có {eligibleRooms.length} phòng phù hợp sức chứa tại {selectedCampus?.name}.
-                  </div>
-                </>
-              ) : (
-                <>
-                  <input
-                    required
-                    value={roomName}
-                    onChange={(e) => setRoomName(e.target.value)}
-                    placeholder="Nhập tên phòng đề xuất"
-                    className={INPUT_CLS}
-                  />
-                  <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
-                    {selectedCampus?.rooms?.length
-                      ? `Không có phòng nào đủ sức chứa ${attendeeCount} người tại ${selectedCampus.name} — bạn có thể nhập trực tiếp tên phòng.`
-                      : `${selectedCampus?.name || 'Cơ sở này'} chưa có phòng trong danh mục — bạn có thể nhập tên phòng hoặc thêm tại tab Quản lý Cơ sở & Phòng.`}
-                  </div>
-                </>
-              )}
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Phòng *</label>
+              <select required value={roomName} onChange={(e) => setRoomName(e.target.value)} className={INPUT_CLS}>
+                {eligibleRooms.length === 0 ? (
+                  <option value="">— Chưa có phòng phù hợp tại cơ sở này —</option>
+                ) : (
+                  eligibleRooms.map((r) => (
+                    <option key={r.id} value={r.name}>
+                      {r.name} — Sức chứa {r.capacity} người
+                    </option>
+                  ))
+                )}
+              </select>
             </div>
 
             <div>
