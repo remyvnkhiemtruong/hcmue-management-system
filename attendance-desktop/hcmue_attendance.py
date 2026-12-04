@@ -303,6 +303,11 @@ class AuthDialog(QDialog):
         tabs.addTab(pair_tab, "Ghép nối Thiết bị")
         layout.addWidget(tabs)
 
+        lbl_copy = QLabel("© Copyright by Truong Minh Khiem")
+        lbl_copy.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_copy.setStyleSheet("color: #94a3b8; font-size: 11px; background: transparent; border: none; padding-top: 4px;")
+        layout.addWidget(lbl_copy)
+
         self.password_input.returnPressed.connect(self._do_admin_login)
 
     def _do_admin_login(self):
@@ -634,6 +639,11 @@ class AttendanceWindow(QMainWindow):
 
         body.addWidget(table_card, 1)
         root.addLayout(body, 1)
+
+        footer = QLabel("© Copyright by Truong Minh Khiem")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setStyleSheet("color: #94a3b8; font-size: 11px; background: transparent; border: none;")
+        root.addWidget(footer)
 
     def _load_sessions(self):
         if getattr(self, "_sess_worker", None) and self._sess_worker.isRunning():
