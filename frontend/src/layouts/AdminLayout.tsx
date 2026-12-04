@@ -67,8 +67,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Hoạt động tình nguyện', path: '/admin/activities', icon: HeartHandshake, requiredPerms: ['canCreateActivity', 'canManageVolunteer'] },
       { label: 'Kết quả & Ngày tình nguyện', path: '/admin/volunteer', icon: Award, requiredPerms: ['canManageVolunteer'] },
-      { label: 'Cổng đăng ký tình nguyện', path: '/portal', icon: CheckSquare },
-      { label: 'Tra cứu ngày tình nguyện', path: '/volunteer-lookup', icon: Search },
+      { label: 'Cổng đăng ký tình nguyện', path: '/admin/portal', icon: CheckSquare },
+      { label: 'Tra cứu ngày tình nguyện', path: '/admin/volunteer-lookup', icon: Search },
       { label: 'Đăng ký mượn phòng', path: '/admin/rooms', icon: CalendarCheck, requiredPerms: ['canBookRoom', 'canManageRooms'] },
     ],
   },

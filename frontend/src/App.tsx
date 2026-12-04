@@ -51,6 +51,8 @@ export default function App() {
           <Route path="activities" element={<ActivitiesPage />} />
           <Route path="activities/:id" element={<ActivityDetailPage />} />
           <Route path="volunteer" element={<VolunteerPage />} />
+          <Route path="portal" element={<VolunteerPortalPage />} />
+          <Route path="volunteer-lookup" element={<VolunteerLookupPage />} />
           <Route path="rooms" element={<RoomBookingPage />} />
           <Route path="devices" element={<DevicesPage />} />
           <Route path="import" element={<ImportPage />} />
