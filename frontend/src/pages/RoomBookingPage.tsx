@@ -42,12 +42,9 @@ const TIME_SLOTS = [
   '06g30 - 17g00',
 ];
 
-const UNITS = [
-  'Đoàn TNCS Hồ Chí Minh',
-  'Hội Sinh viên Việt Nam',
-  'Phòng Công tác chính trị và Học sinh, sinh viên',
-  'Khoa Công nghệ Thông tin',
+const FACULTIES = [
   'Khoa Toán - Tin học',
+  'Khoa Công nghệ Thông tin',
   'Khoa Vật lý',
   'Khoa Hóa học',
   'Khoa Sinh học',
@@ -56,16 +53,98 @@ const UNITS = [
   'Khoa Địa lý',
   'Khoa Tiếng Anh',
   'Khoa Tiếng Pháp',
+  'Khoa Tiếng Nga',
   'Khoa Tiếng Trung',
   'Khoa Tiếng Nhật',
   'Khoa Tiếng Hàn Quốc',
+  'Khoa Giáo dục Chính trị',
   'Khoa Tâm lý học',
   'Khoa Khoa học Giáo dục',
   'Khoa Giáo dục Tiểu học',
   'Khoa Giáo dục Mầm non',
+  'Khoa Giáo dục Quốc phòng',
   'Khoa Giáo dục Đặc biệt',
   'Khoa Giáo dục Thể chất',
 ];
+
+const UNIT_GROUPS: Array<{ label: string; items: string[] }> = [
+  {
+    label: 'Đảng ủy / Đoàn thể & Hội đồng',
+    items: [
+      'Đoàn TNCS Hồ Chí Minh Trường',
+      'Hội Sinh viên Việt Nam Trường',
+      'Đảng ủy',
+      'Công đoàn',
+      'Hội Cựu Chiến binh',
+      'Hội Cựu Giáo chức',
+      'Hội Cựu Người học',
+      'Hội đồng Trường',
+      'Ban Giám hiệu',
+      'Hội đồng Khoa học và Đào tạo',
+      'Hội đồng Thi đua khen thưởng',
+    ],
+  },
+  {
+    label: 'Phòng chức năng',
+    items: [
+      'Phòng Tổ chức - Hành chính',
+      'Phòng Đào tạo',
+      'Phòng Sau đại học',
+      'Phòng Khảo thí và Đảm bảo chất lượng',
+      'Phòng Khoa học Công nghệ và Môi trường - Tạp chí khoa học',
+      'Phòng Hợp tác Quốc tế',
+      'Phòng Công tác chính trị và Học sinh, sinh viên',
+      'Phòng Quản trị - Thiết bị',
+      'Phòng Kế hoạch - Tài chính',
+      'Phòng Công nghệ Thông tin',
+      'Phòng Thanh tra Đào tạo',
+      'Trạm Y tế',
+      'Thư viện',
+      'Ký túc xá',
+    ],
+  },
+  {
+    label: 'Khoa, Tổ trực thuộc',
+    items: [...FACULTIES, 'Tổ Giáo dục Nữ công'],
+  },
+  {
+    label: 'Đoàn TNCS Hồ Chí Minh các Khoa',
+    items: FACULTIES.map((f) => `Đoàn TNCS Hồ Chí Minh ${f}`),
+  },
+  {
+    label: 'Trường, Trung tâm, Viện',
+    items: [
+      'Trường Trung học Thực hành',
+      'Viện Nghiên cứu Giáo dục',
+      'Trung tâm Giáo dục trẻ khuyết tật Thuận An',
+      'Trung tâm Tiếng Pháp Châu Á - Thái Bình Dương',
+      'Trung tâm Ngoại ngữ',
+      'Trung tâm Tin học',
+      'Trung tâm Bồi dưỡng văn hóa và Luyện thi đại học',
+      'Trung tâm Hàn Quốc học',
+      'Trung tâm Hợp tác và trao đổi văn hóa Việt - Nhật',
+      'Trung tâm Phát triển Kỹ năng sư phạm',
+      'Trung tâm Ứng dụng - Bồi dưỡng Tâm lý giáo dục',
+      'Trung tâm Khảo thí',
+      'Trung tâm Nghiên cứu và Ứng dụng Giáo dục STEM',
+      'Trung tâm Nghiên cứu và Phát triển học liệu giáo dục',
+      'Trung tâm Hỗ trợ Sinh viên và Phát triển khởi nghiệp',
+      'Nhà xuất bản Đại học Sư phạm Thành phố Hồ Chí Minh',
+      'Trung tâm Thể thao và giải trí',
+    ],
+  },
+  {
+    label: 'Phân hiệu & Đoàn Phân hiệu',
+    items: [
+      'Phân hiệu Long An',
+      'Đoàn TNCS Hồ Chí Minh Phân hiệu Long An',
+      'Phân hiệu Gia Lai',
+      'Đoàn TNCS Hồ Chí Minh Phân hiệu Gia Lai',
+    ],
+  },
+];
+
+const DEFAULT_UNIT = UNIT_GROUPS[0].items[0];
 
 const INPUT_CLS =
   'w-full px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs outline-none focus:border-[#1e3a5f] transition';
@@ -89,7 +168,7 @@ export default function RoomBookingPage() {
   const [selectedCampusId, setSelectedCampusId] = useState('');
   const [attendeeCount, setAttendeeCount] = useState('30');
   const [roomName, setRoomName] = useState('');
-  const [unitName, setUnitName] = useState(UNITS[0]);
+  const [unitName, setUnitName] = useState(DEFAULT_UNIT);
   const [requester, setRequester] = useState('');
   const [phone, setPhone] = useState('');
   const [studentNo, setStudentNo] = useState('');
@@ -403,10 +482,14 @@ export default function RoomBookingPage() {
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Đơn vị *</label>
               <select value={unitName} onChange={(e) => setUnitName(e.target.value)} className={INPUT_CLS}>
-                {UNITS.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
+                {UNIT_GROUPS.map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.items.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
