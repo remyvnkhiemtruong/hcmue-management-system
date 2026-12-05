@@ -211,7 +211,6 @@ export default function SettingsPage() {
               >
                 <option value="CHECK_IN_OUT">Đầu ca & Cuối ca (2 lượt)</option>
                 <option value="SINGLE_ROUND">Điểm danh 1 lượt</option>
-                <option value="MULTI_ROUND">Nhiều lượt tùy chỉnh</option>
               </select>
             </div>
             <div>

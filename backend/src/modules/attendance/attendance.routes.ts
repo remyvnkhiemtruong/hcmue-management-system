@@ -14,18 +14,17 @@ const createSessionSchema = z.object({
   description: z.string().optional(),
   location: z.string().optional(),
   activityId: z.string().nullable().optional(),
-  sessionType: z.string().default('CHECK_IN_OUT'),
+  sessionType: z.enum(['SINGLE_ROUND', 'CHECK_IN_OUT', 'FREE']).default('CHECK_IN_OUT'),
   requireRegistration: z.boolean().default(false),
-  rounds: z
-    .array(
-      z.object({
-        roundNumber: z.number().int().positive(),
-        roundName: z.string().min(1),
-        roundType: z.string().default('STANDARD'),
-      })
-    )
-    .optional(),
 });
+
+function normalizeSessionMode(sessionType: string | null | undefined, roundsCount?: number): 'SINGLE_ROUND' | 'CHECK_IN_OUT' {
+  const t = (sessionType || '').toUpperCase();
+  if (t === 'SINGLE_ROUND' || t === 'FREE') return 'SINGLE_ROUND';
+  if (t === 'CHECK_IN_OUT') return 'CHECK_IN_OUT';
+  if (roundsCount !== undefined && roundsCount <= 1) return 'SINGLE_ROUND';
+  return 'CHECK_IN_OUT';
+}
 
 router.get('/sessions', requireAdminOrDevice, async (req, res) => {
   const search = String(req.query.search || '').trim();
@@ -49,23 +48,30 @@ router.get('/sessions', requireAdminOrDevice, async (req, res) => {
 });
 
 router.post('/sessions', requireAdmin, async (req, res) => {
+  if (String(req.body?.sessionType || '').toUpperCase() === 'MULTI_ROUND') {
+    res.status(400).json({
+      success: false,
+      message: 'Chế độ nhiều lượt đã bị loại bỏ. Vui lòng chọn Điểm danh 1 lượt hoặc Đầu ca & Cuối ca.',
+    });
+    return;
+  }
   const parsed = createSessionSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
     return;
   }
 
-  const { name, description, location, activityId, sessionType, requireRegistration, rounds } = parsed.data;
-  const effectiveType = activityId ? 'CHECK_IN_OUT' : sessionType;
+  const { name, description, location, activityId, sessionType, requireRegistration } = parsed.data;
+  const effectiveType: 'SINGLE_ROUND' | 'CHECK_IN_OUT' = activityId
+    ? 'CHECK_IN_OUT'
+    : normalizeSessionMode(sessionType);
   const defaultRounds =
-    rounds && rounds.length > 0
-      ? rounds
-      : effectiveType === 'CHECK_IN_OUT'
+    effectiveType === 'CHECK_IN_OUT'
       ? [
           { roundNumber: 1, roundName: 'Điểm danh đầu ca (Check-in)', roundType: 'CHECK_IN' },
           { roundNumber: 2, roundName: 'Điểm danh cuối ca (Check-out)', roundType: 'CHECK_OUT' },
         ]
-      : [{ roundNumber: 1, roundName: 'Lượt 1', roundType: 'STANDARD' }];
+      : [{ roundNumber: 1, roundName: 'Điểm danh (1 lượt)', roundType: 'SINGLE' }];
 
   const session = await prisma.attendanceSession.create({
     data: {
@@ -79,12 +85,12 @@ router.post('/sessions', requireAdmin, async (req, res) => {
       openedAt: new Date(),
       createdBy: req.admin!.id,
       rounds: {
-        create: defaultRounds.map((r, idx) => ({
+        create: defaultRounds.map((r) => ({
           roundNumber: r.roundNumber,
           roundName: r.roundName,
           roundType: r.roundType,
-          status: effectiveType === 'CHECK_IN_OUT' || idx === 0 ? 'OPEN' : 'PENDING',
-          startTime: effectiveType === 'CHECK_IN_OUT' || idx === 0 ? new Date() : null,
+          status: 'OPEN',
+          startTime: new Date(),
         })),
       },
     },
@@ -290,9 +296,13 @@ router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
     },
   });
 
+  const sessionMode = normalizeSessionMode(session.sessionType, session.rounds.length);
+  const isSingle = sessionMode === 'SINGLE_ROUND';
+
   const isCheckIn = (r: { roundType?: string | null; roundNumber: number; roundName: string }) => {
+    if (isSingle) return true;
     const rt = (r.roundType || '').toUpperCase();
-    if (rt === 'CHECK_IN') return true;
+    if (rt === 'CHECK_IN' || rt === 'SINGLE') return true;
     if (rt === 'CHECK_OUT') return false;
     const n = r.roundName.toLowerCase();
     if (n.includes('cuối ca') || n.includes('check-out') || n.includes('(ra)')) return false;
@@ -300,9 +310,10 @@ router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
   };
 
   const isCheckOut = (r: { roundType?: string | null; roundNumber: number; roundName: string }) => {
+    if (isSingle) return false;
     const rt = (r.roundType || '').toUpperCase();
     if (rt === 'CHECK_OUT') return true;
-    if (rt === 'CHECK_IN') return false;
+    if (rt === 'CHECK_IN' || rt === 'SINGLE') return false;
     const n = r.roundName.toLowerCase();
     return r.roundNumber === 2 || n.includes('cuối ca') || n.includes('check-out') || n.includes('(ra)');
   };
@@ -379,18 +390,26 @@ router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
   const rows = Array.from(map.values()).map((row) => {
     const hasIn = Boolean(row.checkInTime);
     const hasOut = Boolean(row.checkOutTime);
-    if (hasIn) checkedInCount++;
-    if (hasOut) checkedOutCount++;
-    if (hasIn && hasOut) {
-      row.status = 'COMPLETED';
-      completedCount++;
-      const diffMs = new Date(row.checkOutTime!).getTime() - new Date(row.checkInTime!).getTime();
-      row.durationMinutes = Math.max(0, Math.round(diffMs / 60000));
-    } else if (hasIn) {
-      row.status = 'MISSING_CHECK_OUT';
-      missingCheckOutCount++;
+    if (isSingle) {
+      if (hasIn) {
+        checkedInCount++;
+        completedCount++;
+        row.status = 'COMPLETED';
+      }
     } else {
-      row.status = 'MISSING_CHECK_IN';
+      if (hasIn) checkedInCount++;
+      if (hasOut) checkedOutCount++;
+      if (hasIn && hasOut) {
+        row.status = 'COMPLETED';
+        completedCount++;
+        const diffMs = new Date(row.checkOutTime!).getTime() - new Date(row.checkInTime!).getTime();
+        row.durationMinutes = Math.max(0, Math.round(diffMs / 60000));
+      } else if (hasIn) {
+        row.status = 'MISSING_CHECK_OUT';
+        missingCheckOutCount++;
+      } else {
+        row.status = 'MISSING_CHECK_IN';
+      }
     }
     row.approvedVolunteer = approvedSet.has(row.studentId);
     return row;
@@ -407,7 +426,9 @@ router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
 
   res.json({
     success: true,
+    sessionMode,
     stats: {
+      sessionMode,
       totalStudents: rows.length,
       checkedInCount,
       checkedOutCount,
@@ -559,24 +580,11 @@ router.get('/sessions/:id/rounds', requireAdminOrDevice, async (req, res) => {
   res.json({ success: true, data: rounds });
 });
 
-router.post('/sessions/:id/rounds', requireAdmin, async (req, res) => {
-  const existing = await prisma.attendanceRound.findMany({
-    where: { sessionId: String(req.params.id) },
-    orderBy: { roundNumber: 'desc' },
-    take: 1,
+router.post('/sessions/:id/rounds', requireAdmin, async (_req, res) => {
+  res.status(400).json({
+    success: false,
+    message: 'Chế độ điểm danh nhiều lượt đã bị loại bỏ. Hệ thống chỉ hỗ trợ chế độ 1 lượt hoặc Đầu ca & Cuối ca.',
   });
-  const nextNumber = (existing[0]?.roundNumber || 0) + 1;
-  const round = await prisma.attendanceRound.create({
-    data: {
-      sessionId: String(req.params.id),
-      roundNumber: nextNumber,
-      roundName: String(req.body?.roundName || `Lượt ${nextNumber}`),
-      roundType: String(req.body?.roundType || 'STANDARD'),
-      status: 'OPEN',
-      startTime: new Date(),
-    },
-  });
-  res.status(201).json({ success: true, data: round });
 });
 
 router.post('/rounds/:id/open', requireAdmin, async (req, res) => {

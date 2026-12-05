@@ -13,6 +13,7 @@ interface Props {
 interface SessionItem {
   id: string;
   name: string;
+  sessionType?: string;
   status: string;
   createdAt: string;
   _count: { attendanceRecords: number };
@@ -113,9 +114,8 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
               onChange={(e) => setSessionType(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
             >
-              <option value="FREE">Điểm danh 1 lượt (Tự do)</option>
-              <option value="CHECK_IN_OUT">Check-in / Check-out (2 lượt)</option>
-              <option value="MULTI_ROUND">Điểm danh nhiều lượt</option>
+              <option value="CHECK_IN_OUT">Đầu ca &amp; Cuối ca (2 lượt)</option>
+              <option value="SINGLE_ROUND">Điểm danh 1 lượt</option>
             </select>
             <div className="flex items-center gap-2">
               <button
@@ -157,8 +157,17 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
                   className="group flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1e3a5f] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition"
                 >
                   <div className="min-w-0 pr-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">{s.name}</span>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                          s.sessionType === 'SINGLE_ROUND' || s.sessionType === 'FREE'
+                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
+                            : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
+                        }`}
+                      >
+                        {s.sessionType === 'SINGLE_ROUND' || s.sessionType === 'FREE' ? '1 lượt' : 'Đầu / Cuối ca'}
+                      </span>
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                           s.status === 'OPEN'

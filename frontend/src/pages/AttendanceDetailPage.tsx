@@ -129,7 +129,12 @@ export default function AttendanceDetailPage() {
     };
   }, [id]);
 
-  const activeRound = session?.rounds?.find((r: any) => r.id === selectedRoundId) || null;
+  const isSingleRound =
+    session?.sessionType === 'SINGLE_ROUND' ||
+    session?.sessionType === 'FREE' ||
+    (session?.rounds?.length ?? 0) <= 1;
+
+  const activeRound = session?.rounds?.find((r: any) => r.id === selectedRoundId) || session?.rounds?.[0] || null;
   const isRoundCheckOut = (r: any) => {
     if (!r) return false;
     const rt = (r.roundType || '').toUpperCase();
@@ -250,24 +255,35 @@ export default function AttendanceDetailPage() {
       {/* Top Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-xs text-slate-400">Điểm danh / Đầu ca &amp; Cuối ca</div>
+          <div className="text-xs text-slate-400">
+            Điểm danh / {isSingleRound ? 'Chế độ 1 lượt' : 'Chế độ Đầu ca & Cuối ca'}
+          </div>
           <div className="flex flex-wrap items-center gap-2.5 mt-1">
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">{session?.name || 'Đang tải...'}</h1>
             {session && (
-              <span
-                className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                  session.status === 'OPEN'
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {session.status === 'OPEN' ? 'Đang mở' : 'Đã kết thúc'}
-              </span>
+              <>
+                <span
+                  className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                    isSingleRound ? 'bg-sky-100 text-sky-700' : 'bg-indigo-100 text-indigo-700'
+                  }`}
+                >
+                  {isSingleRound ? 'Điểm danh 1 lượt' : 'Đầu ca & Cuối ca'}
+                </span>
+                <span
+                  className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                    session.status === 'OPEN'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {session.status === 'OPEN' ? 'Đang mở' : 'Đã kết thúc'}
+                </span>
+              </>
             )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {session?.activityId && (
+          {!isSingleRound && session?.activityId && (
             <button
               onClick={handleApproveCompleted}
               disabled={approving || stats.completedCount === 0}
@@ -287,32 +303,44 @@ export default function AttendanceDetailPage() {
         </div>
       </div>
 
-      {/* Live Check-in / Check-out KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3">
-          <div className="text-[11px] font-semibold text-slate-500">Đầu ca (Check-in)</div>
-          <div className="text-2xl font-bold text-[#1e3a5f] dark:text-sky-400 mt-0.5">{stats.checkedInCount}</div>
+      {/* Live KPI Strip — adapts cleanly to Single-round vs Check-in/Check-out */}
+      {isSingleRound ? (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-emerald-200 dark:border-emerald-900 px-4 py-3">
+            <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Đã điểm danh (1 lượt)</div>
+            <div className="text-2xl font-bold text-emerald-600 mt-0.5">{stats.completedCount || totalRecords}</div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3">
+            <div className="text-[11px] font-semibold text-slate-500">Chế độ buổi</div>
+            <div className="text-base font-bold text-[#1e3a5f] dark:text-sky-400 mt-1">Điểm danh 1 lượt duy nhất</div>
+          </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3">
-          <div className="text-[11px] font-semibold text-slate-500">Cuối ca (Check-out)</div>
-          <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">{stats.checkedOutCount}</div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3">
+            <div className="text-[11px] font-semibold text-slate-500">Đầu ca (Check-in)</div>
+            <div className="text-2xl font-bold text-[#1e3a5f] dark:text-sky-400 mt-0.5">{stats.checkedInCount}</div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3">
+            <div className="text-[11px] font-semibold text-slate-500">Cuối ca (Check-out)</div>
+            <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">{stats.checkedOutCount}</div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-emerald-200 dark:border-emerald-900 px-4 py-3">
+            <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Đủ Đầu &amp; Cuối ca</div>
+            <div className="text-2xl font-bold text-emerald-600 mt-0.5">{stats.completedCount}</div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-amber-200 dark:border-amber-900 px-4 py-3">
+            <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Chưa Check-out</div>
+            <div className="text-2xl font-bold text-amber-600 mt-0.5">{stats.missingCheckOutCount}</div>
+          </div>
         </div>
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-emerald-200 dark:border-emerald-900 px-4 py-3">
-          <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Đủ Đầu &amp; Cuối ca</div>
-          <div className="text-2xl font-bold text-emerald-600 mt-0.5">{stats.completedCount}</div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-amber-200 dark:border-amber-900 px-4 py-3">
-          <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Chưa Check-out</div>
-          <div className="text-2xl font-bold text-amber-600 mt-0.5">{stats.missingCheckOutCount}</div>
-        </div>
-      </div>
+      )}
 
       {/* 2-Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column: Round Mode Switcher + Scanner */}
+        {/* Left Column: Round Mode Switcher (only for CHECK_IN_OUT) + Scanner */}
         <div className="lg:col-span-4 space-y-4">
-          {/* Card Chọn lượt Đầu ca / Cuối ca */}
-          {session?.rounds?.length > 0 && (
+          {!isSingleRound && session?.rounds?.length > 1 && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
               <div className="text-xs font-bold text-slate-700 dark:text-slate-200">Chọn lượt đang quét</div>
               <div className="grid grid-cols-1 gap-2">
@@ -518,24 +546,30 @@ export default function AttendanceDetailPage() {
         {/* Right Column: Paired Summary Table + Raw Logs Tab */}
         <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-              <button
-                onClick={() => setViewMode('SUMMARY')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  viewMode === 'SUMMARY' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                Tổng hợp Đầu / Cuối ca ({summaryRows.length})
-              </button>
-              <button
-                onClick={() => setViewMode('LOGS')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  viewMode === 'LOGS' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                Nhật ký lượt quét ({totalRecords})
-              </button>
-            </div>
+            {isSingleRound ? (
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Danh sách đã điểm danh ({totalRecords})
+              </h2>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                <button
+                  onClick={() => setViewMode('SUMMARY')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    viewMode === 'SUMMARY' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  Tổng hợp Đầu / Cuối ca ({summaryRows.length})
+                </button>
+                <button
+                  onClick={() => setViewMode('LOGS')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    viewMode === 'LOGS' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  Nhật ký lượt quét ({totalRecords})
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
@@ -553,12 +587,12 @@ export default function AttendanceDetailPage() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
               >
                 <Download className="w-3.5 h-3.5" />
-                Xuất Excel (2 sheet)
+                {isSingleRound ? 'Xuất Excel' : 'Xuất Excel (2 sheet)'}
               </button>
             </div>
           </div>
 
-          {viewMode === 'SUMMARY' && (
+          {!isSingleRound && viewMode === 'SUMMARY' && (
             <>
               <div className="flex flex-wrap gap-1.5 mb-3 text-xs">
                 {(
@@ -674,7 +708,7 @@ export default function AttendanceDetailPage() {
             </>
           )}
 
-          {viewMode === 'LOGS' && (
+          {(isSingleRound || viewMode === 'LOGS') && (
             <div className="overflow-x-auto flex-1">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>

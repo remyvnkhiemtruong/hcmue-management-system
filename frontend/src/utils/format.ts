@@ -76,6 +76,9 @@ const VN_LABELS: Record<string, string> = {
   OPEN: 'Đang mở',
   PAUSED: 'Tạm dừng',
   CLOSED: 'Đã kết thúc',
+  SINGLE_ROUND: 'Điểm danh 1 lượt',
+  FREE: 'Điểm danh 1 lượt',
+  CHECK_IN_OUT: 'Đầu ca & Cuối ca',
   // Approval & Scan Status
   PENDING: 'Chờ duyệt',
   APPROVED: 'Đã duyệt',

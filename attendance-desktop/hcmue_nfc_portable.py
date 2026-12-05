@@ -894,6 +894,17 @@ class NfcPortableWindow(QMainWindow):
         sid = self.session_combo.currentData()
         sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
         rounds = (sess.get("rounds") or []) if sess else []
+        stype = str((sess or {}).get("sessionType") or "").upper()
+        is_single = stype in ("SINGLE_ROUND", "FREE") or len(rounds) <= 1
+
+        if is_single:
+            self.btn_round_in.setText("Điểm danh (1 lượt)")
+            self.btn_round_in.setStyleSheet("background:#1e3a5f;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
+            self.btn_round_out.setVisible(False)
+            return
+
+        self.btn_round_in.setText("Đầu ca (Check-in)")
+        self.btn_round_out.setVisible(True)
         is_out = False
         if 0 <= idx < len(rounds):
             r = rounds[idx]

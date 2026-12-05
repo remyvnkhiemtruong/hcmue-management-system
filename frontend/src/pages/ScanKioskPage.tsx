@@ -147,7 +147,7 @@ export default function ScanKioskPage() {
                   </option>
                 ))}
               </select>
-              {rounds.length > 0 && (
+              {rounds.length > 1 && (
                 <select
                   value={roundId}
                   onChange={(e) => setRoundId(e.target.value)}

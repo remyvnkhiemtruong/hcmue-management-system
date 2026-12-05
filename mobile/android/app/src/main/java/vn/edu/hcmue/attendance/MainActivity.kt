@@ -53,6 +53,7 @@ data class RoundItem(
 data class SessionItem(
     val id: String,
     val name: String,
+    val sessionType: String,
     val activityId: String?,
     val rounds: List<RoundItem>
 )
@@ -486,6 +487,21 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private fun syncRoundButtons() {
         val sess = currentSession()
+        val isSingle = sess != null && (
+            sess.sessionType.equals("SINGLE_ROUND", true) ||
+                sess.sessionType.equals("FREE", true) ||
+                sess.rounds.size <= 1
+            )
+        if (isSingle) {
+            btnRoundIn.text = "Điểm danh (1 lượt)"
+            btnRoundIn.background = cardBg("#1E3A5F", "#1E3A5F", 10)
+            btnRoundIn.setTextColor(Color.WHITE)
+            btnRoundOut.visibility = View.GONE
+            lblActiveRound.text = "Chế độ: Điểm danh 1 lượt"
+            return
+        }
+        btnRoundIn.text = "Đầu ca (Check-in)"
+        btnRoundOut.visibility = View.VISIBLE
         val active = sess?.rounds?.firstOrNull { it.id == selectedRoundId }
         val isOut = active != null && isRoundCheckOut(active)
         if (isOut) {
@@ -668,7 +684,8 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             )
                         }
                         val actId = obj.optString("activityId", "").ifBlank { null }
-                        parsed.add(SessionItem(obj.optString("id"), obj.optString("name"), actId, rounds))
+                        val stype = obj.optString("sessionType", "CHECK_IN_OUT")
+                        parsed.add(SessionItem(obj.optString("id"), obj.optString("name"), stype, actId, rounds))
                     }
                     val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     uiHandler.post {

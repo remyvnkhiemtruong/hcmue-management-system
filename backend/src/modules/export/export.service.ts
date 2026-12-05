@@ -58,7 +58,10 @@ export class ExportService {
   }
 
   static async exportAttendanceSession(sessionId: string): Promise<Buffer> {
-    const session = await prisma.attendanceSession.findUnique({ where: { id: sessionId } });
+    const session = await prisma.attendanceSession.findUnique({
+      where: { id: sessionId },
+      include: { rounds: true },
+    });
     const records = await prisma.attendanceRecord.findMany({
       where: { sessionId },
       include: {
@@ -68,9 +71,50 @@ export class ExportService {
       orderBy: { attendanceTime: 'asc' },
     });
 
+    const isSingle =
+      session?.sessionType === 'SINGLE_ROUND' ||
+      session?.sessionType === 'FREE' ||
+      (session?.rounds?.length || 0) <= 1;
+
     const wb = new ExcelJS.Workbook();
 
-    // Sheet 1: Paired Check-in / Check-out Summary (1 row per student)
+    if (isSingle) {
+      // Single-round session: 1 clean worksheet
+      const ws = wb.addWorksheet('Danh sách điểm danh');
+      ws.addRow([`DANH SÁCH ĐIỂM DANH (1 LƯỢT): ${session?.name || sessionId}`]);
+      ws.addRow([`Thời gian xuất: ${formatDateTimeVN(new Date())} | Tổng số: ${records.length} sinh viên`]);
+      ws.addRow([]);
+      ws.columns = [
+        { width: 8 },
+        { width: 18 },
+        { width: 28 },
+        { width: 26 },
+        { width: 10 },
+        { width: 22 },
+        { width: 14 },
+        { width: 18 },
+      ];
+      ws.addRow(['STT', 'MSSV', 'Họ và tên', 'Đơn vị', 'Khóa', 'Thời gian điểm danh', 'Phương thức', 'Trạng thái']);
+      styleHeaderRow(ws, 4);
+
+      records.forEach((r, idx) => {
+        const row = ws.addRow([
+          idx + 1,
+          sanitizeSpreadsheetCell(r.student.studentNo),
+          sanitizeSpreadsheetCell(r.student.fullName),
+          sanitizeSpreadsheetCell(r.student.department),
+          sanitizeSpreadsheetCell(r.student.cohort),
+          formatDateTimeVN(r.attendanceTime),
+          sanitizeSpreadsheetCell(r.scanType),
+          'Đã điểm danh',
+        ]);
+        row.getCell(2).numFmt = '@';
+      });
+
+      return Buffer.from(await wb.xlsx.writeBuffer());
+    }
+
+    // Check-in / Check-out session: Sheet 1 Paired Summary + Sheet 2 Detailed Log
     const wsSummary = wb.addWorksheet('Tổng hợp Đầu - Cuối ca');
     const summaryMap = new Map<
       string,

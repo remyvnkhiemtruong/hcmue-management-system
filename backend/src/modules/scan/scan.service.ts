@@ -93,8 +93,15 @@ async function recordAttendanceIfApplicable(
     };
   }
 
-  // Pick target round: explicit roundId, or first OPEN round, or first round
-  let round = ctx.roundId
+  const isSingleSession =
+    session.sessionType === 'SINGLE_ROUND' ||
+    session.sessionType === 'FREE' ||
+    session.rounds.length <= 1;
+
+  // Pick target round: in SINGLE_ROUND mode always use the single round; in CHECK_IN_OUT use explicit roundId or first OPEN round
+  let round = isSingleSession
+    ? session.rounds[0]
+    : ctx.roundId
     ? session.rounds.find((r) => r.id === ctx.roundId)
     : session.rounds.find((r) => r.status === 'OPEN') || session.rounds[0];
 
@@ -103,7 +110,8 @@ async function recordAttendanceIfApplicable(
       data: {
         sessionId: session.id,
         roundNumber: 1,
-        roundName: 'Lượt 1',
+        roundName: isSingleSession ? 'Điểm danh (1 lượt)' : 'Điểm danh đầu ca (Check-in)',
+        roundType: isSingleSession ? 'SINGLE' : 'CHECK_IN',
         status: 'OPEN',
         startTime: new Date(),
       },
@@ -146,8 +154,9 @@ async function recordAttendanceIfApplicable(
 
   // If scanning Check-out (Cuối ca) on a CHECK_IN_OUT session, require prior Check-in (Đầu ca) in the same session
   const isCheckOutRound =
-    (round.roundType || '').toUpperCase() === 'CHECK_OUT' ||
-    (session.sessionType === 'CHECK_IN_OUT' && round.roundNumber === 2);
+    !isSingleSession &&
+    ((round.roundType || '').toUpperCase() === 'CHECK_OUT' ||
+      (session.sessionType === 'CHECK_IN_OUT' && round.roundNumber === 2));
   let hasPriorCheckIn = false;
 
   if (isCheckOutRound) {
@@ -203,7 +212,9 @@ async function recordAttendanceIfApplicable(
       roundNumber: round.roundNumber,
       roundName: round.roundName,
       attendanceTime: existing.attendanceTime.toISOString(),
-      message: 'Sinh viên đã điểm danh lượt này',
+      message: isSingleSession
+        ? 'Sinh viên đã điểm danh trong buổi này'
+        : `Sinh viên đã điểm danh lượt "${round.roundName}" trước đó`,
     };
   }
 
@@ -258,7 +269,9 @@ async function recordAttendanceIfApplicable(
       roundNumber: round.roundNumber,
       roundName: round.roundName,
       attendanceTime: record.attendanceTime.toISOString(),
-      message: hasPriorCheckIn
+      message: isSingleSession
+        ? 'Điểm danh thành công'
+        : hasPriorCheckIn
         ? 'Điểm danh cuối ca (Check-out) thành công — Đã hoàn thành đủ cả Đầu ca & Cuối ca!'
         : (round.roundType || '').toUpperCase() === 'CHECK_IN'
         ? 'Điểm danh đầu ca (Check-in) thành công'
@@ -272,7 +285,9 @@ async function recordAttendanceIfApplicable(
         roundId: round.id,
         roundNumber: round.roundNumber,
         roundName: round.roundName,
-        message: 'Sinh viên đã điểm danh lượt này',
+        message: isSingleSession
+        ? 'Sinh viên đã điểm danh trong buổi này'
+        : `Sinh viên đã điểm danh lượt "${round.roundName}" trước đó`,
       };
     }
     throw err;
