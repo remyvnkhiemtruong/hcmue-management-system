@@ -564,10 +564,48 @@ router.post('/sessions/:id/approve-completed', requireAdmin, async (req, res) =>
   });
 });
 
+function sanitizeDownloadBaseName(raw: string, fallback: string): string {
+  const cleaned = String(raw || '')
+    .replace(/[\/\\]+/g, '-')
+    .replace(/[:*?"<>|\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '');
+  return cleaned || fallback;
+}
+
+function toAsciiFallback(raw: string, fallback: string): string {
+  const ascii = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^a-zA-Z0-9._ -]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return ascii || fallback;
+}
+
+function encodeRFC5987(str: string): string {
+  return encodeURIComponent(str).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
 router.get('/sessions/:id/export', requireAdmin, async (req, res) => {
-  const buffer = await ExportService.exportAttendanceSession(String(req.params.id));
+  const sessionId = String(req.params.id);
+  const [session, buffer] = await Promise.all([
+    prisma.attendanceSession.findUnique({ where: { id: sessionId }, select: { name: true } }),
+    ExportService.exportAttendanceSession(sessionId),
+  ]);
+  const fallback = `diem-danh-${sessionId}`;
+  const baseName = sanitizeDownloadBaseName(session?.name || '', fallback);
+  const utf8FileName = `${baseName}.xlsx`;
+  const asciiFileName = `${toAsciiFallback(baseName, fallback)}.xlsx`;
+
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="diem-danh-${String(req.params.id)}.xlsx"`);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${asciiFileName}"; filename*=UTF-8''${encodeRFC5987(utf8FileName)}`
+  );
   res.send(buffer);
 });
 
