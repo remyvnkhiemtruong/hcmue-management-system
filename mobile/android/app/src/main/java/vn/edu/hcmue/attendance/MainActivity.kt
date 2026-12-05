@@ -12,16 +12,17 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ArrayAdapter
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -35,12 +36,15 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
 
 data class RoundItem(
     val id: String,
@@ -54,8 +58,20 @@ data class SessionItem(
     val id: String,
     val name: String,
     val sessionType: String,
-    val activityId: String?,
+    val status: String,
+    val createdAt: String,
+    val recordCount: Int,
     val rounds: List<RoundItem>
+)
+
+data class SummaryItem(
+    val studentNo: String,
+    val fullName: String,
+    val department: String,
+    val checkInTime: String,
+    val checkOutTime: String,
+    val durationMinutes: Int?,
+    val status: String
 )
 
 class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
@@ -65,6 +81,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
     private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val vnTz = TimeZone.getTimeZone("Asia/Ho_Chi_Minh")
 
     private val cookieStore = mutableMapOf<String, MutableList<Cookie>>()
     private val httpClient: OkHttpClient by lazy {
@@ -90,17 +107,25 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
     private var serverUrl = defaultServer
     private var deviceToken: String? = null
     private var isLoggedIn = false
-    private var isAdminSession = false
 
     private val sessionsList = mutableListOf<SessionItem>()
     private var selectedSessionId: String? = null
     private var selectedRoundId: String? = null
     private var showingSummaryTab = true
 
+    private val summaryItemsAll = mutableListOf<SummaryItem>()
+    private var summaryIsSingle = false
+    private var summaryStatusFilter = "ALL" // ALL | COMPLETED | MISSING_CHECK_OUT
+    private var summarySearchQuery = ""
+    private var summaryPage = 1
+    private val summaryPageSize = 50
+
     private lateinit var lblAccount: TextView
     private lateinit var lblOpenCount: TextView
     private lateinit var lblNfcStatus: TextView
-    private lateinit var sessionSpinner: Spinner
+    private lateinit var lblSessionName: TextView
+    private lateinit var lblSessionMeta: TextView
+    private lateinit var btnPickSession: Button
     private lateinit var btnRoundIn: Button
     private lateinit var btnRoundOut: Button
     private lateinit var lblActiveRound: TextView
@@ -110,16 +135,25 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
     private lateinit var lblResultName: TextView
     private lateinit var lblResultDetail: TextView
     private lateinit var lblStats: TextView
-    private lateinit var btnApproveCompleted: Button
     private lateinit var btnTabSummary: Button
     private lateinit var btnTabHistory: Button
+    private lateinit var summaryControlsBox: LinearLayout
+    private lateinit var inputSearchStudent: EditText
+    private lateinit var filterRow: LinearLayout
+    private lateinit var btnFilterAll: Button
+    private lateinit var btnFilterDone: Button
+    private lateinit var btnFilterMiss: Button
     private lateinit var summaryContainer: LinearLayout
+    private lateinit var paginationRow: LinearLayout
+    private lateinit var btnPrevPage: Button
+    private lateinit var lblPageInfo: TextView
+    private lateinit var btnNextPage: Button
     private lateinit var historyContainer: LinearLayout
 
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (isLoggedIn) fetchOpenSessions()
-            uiHandler.postDelayed(this, 10_000)
+            if (isLoggedIn) fetchSessions()
+            uiHandler.postDelayed(this, 15_000)
         }
     }
 
@@ -134,9 +168,8 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
         if (!deviceToken.isNullOrBlank()) {
             isLoggedIn = true
-            isAdminSession = false
             lblAccount.text = "Thiết bị đã ghép nối • $serverUrl"
-            fetchOpenSessions()
+            fetchSessions()
         } else {
             showAuthDialog()
         }
@@ -173,27 +206,77 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    private fun normalizeVn(raw: String): String {
+        val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace("đ", "d")
+            .replace("Đ", "D")
+            .lowercase(Locale.US)
+            .trim()
+    }
+
+    private fun formatIsoVn(iso: String?, withDate: Boolean = false): String {
+        if (iso.isNullOrBlank()) return "—"
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX"
+        )
+        for (p in patterns) {
+            try {
+                val parser = SimpleDateFormat(p, Locale.US)
+                if (p.endsWith("'Z'")) parser.timeZone = TimeZone.getTimeZone("UTC")
+                val dt = parser.parse(iso)
+                if (dt != null) {
+                    val outFmt = SimpleDateFormat(if (withDate) "dd/MM/yyyy HH:mm:ss" else "HH:mm:ss", Locale.US)
+                    outFmt.timeZone = vnTz
+                    return outFmt.format(dt)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return if (iso.length >= 19) iso.substring(11, 19) else iso
+    }
+
+    private fun isSingleRound(sess: SessionItem?): Boolean {
+        if (sess == null) return false
+        return sess.sessionType.equals("SINGLE_ROUND", true) ||
+            sess.sessionType.equals("FREE", true) ||
+            sess.rounds.size <= 1
+    }
+
+    private fun isRoundCheckOut(r: RoundItem): Boolean {
+        val rt = r.roundType.uppercase(Locale.US)
+        if (rt == "CHECK_OUT") return true
+        if (rt == "CHECK_IN" || rt == "SINGLE") return false
+        val name = r.roundName.lowercase(Locale.getDefault())
+        return r.roundNumber == 2 || name.contains("cuối ca") || name.contains("check-out") || name.contains("(ra)")
+    }
+
+    private fun currentSession(): SessionItem? = sessionsList.firstOrNull { it.id == selectedSessionId }
+
     private fun buildMainUi(): View {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F8FAFC"))
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
+            setPadding(dp(14), dp(14), dp(14), dp(24))
         }
 
         // Header Card
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#FFFFFF", "#E2E8F0")
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(this).apply {
-            text = "HCMUE — Điểm danh Đầu / Cuối ca"
+            text = "HCMUE — Điểm danh NFC"
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F172A"))
@@ -201,6 +284,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
         val btnAuth = Button(this).apply {
             text = "Tài khoản"
+            isAllCaps = false
             textSize = 12f
             setOnClickListener { showAuthDialog() }
         }
@@ -222,51 +306,83 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         header.addView(lblNfcStatus)
         root.addView(header)
 
-        // Session & Check-in / Check-out Selector Card
+        // Session & Round Card
         val sessCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#FFFFFF", "#E2E8F0")
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(10) }
         }
         lblOpenCount = TextView(this).apply {
-            text = "Đang mở: 0 buổi"
-            textSize = 13f
+            text = "Đang tải buổi điểm danh..."
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#059669"))
         }
         sessCard.addView(lblOpenCount)
 
-        sessionSpinner = Spinner(this).apply {
+        // Full non-truncated session name display
+        val sessBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg("#F8FAFC", "#E2E8F0", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    val sess = sessionsList.getOrNull(position)
-                    selectedSessionId = sess?.id
-                    if (sess != null) {
-                        val hasCurrent = sess.rounds.any { it.id == selectedRoundId }
-                        if (!hasCurrent) {
-                            selectedRoundId = sess.rounds.firstOrNull { it.status == "OPEN" }?.id ?: sess.rounds.firstOrNull()?.id
-                        }
-                        syncRoundButtons()
-                        fetchSessionSummary()
-                    } else {
-                        selectedRoundId = null
-                        syncRoundButtons()
-                    }
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
-            }
+            ).apply { topMargin = dp(8) }
+            setOnClickListener { showSessionPickerDialog() }
         }
-        sessCard.addView(sessionSpinner)
+        lblSessionName = TextView(this).apply {
+            text = "— Chưa chọn buổi điểm danh —"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+        }
+        lblSessionMeta = TextView(this).apply {
+            text = "Nhấn để chọn buổi điểm danh"
+            textSize = 12f
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, dp(4), 0, 0)
+        }
+        sessBox.addView(lblSessionName)
+        sessBox.addView(lblSessionMeta)
+        sessCard.addView(sessBox)
 
-        // Prominent Đầu ca / Cuối ca toggle buttons
+        val sessBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        btnPickSession = Button(this).apply {
+            text = "Chọn buổi điểm danh..."
+            isAllCaps = false
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = cardBg("#1E3A5F", "#1E3A5F", 8)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
+            setOnClickListener { showSessionPickerDialog() }
+        }
+        val btnRefresh = Button(this).apply {
+            text = "Làm mới"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.parseColor("#334155"))
+            background = cardBg("#FFFFFF", "#CBD5E1", 8)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40))
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { fetchSessions() }
+        }
+        sessBtnRow.addView(btnPickSession)
+        sessBtnRow.addView(btnRefresh)
+        sessCard.addView(sessBtnRow)
+
+        // Unified 2-mode Round Buttons
         val roundRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -279,7 +395,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             isAllCaps = false
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) }
             setOnClickListener { selectRoundKind(false) }
         }
         btnRoundOut = Button(this).apply {
@@ -287,7 +403,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             isAllCaps = false
-            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) }
             setOnClickListener { selectRoundKind(true) }
         }
         roundRow.addView(btnRoundIn)
@@ -302,7 +418,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
         sessCard.addView(lblActiveRound)
 
-        // MSSV manual entry (camera-free)
+        // Manual MSSV entry
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -322,7 +438,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             text = "Điểm danh"
             isAllCaps = false
             setTextColor(Color.WHITE)
-            background = cardBg("#1E3A5F", "#1E3A5F", 8)
+            background = cardBg("#0F766E", "#0F766E", 8)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -339,11 +455,11 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         resultCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#FFFFFF", "#E2E8F0")
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(10) }
         }
         lblResultBadge = TextView(this).apply {
             text = "SẴN SÀNG QUÉT THẺ NFC"
@@ -359,7 +475,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             setPadding(0, dp(4), 0, dp(2))
         }
         lblResultDetail = TextView(this).apply {
-            text = "Chọn lượt Đầu ca hoặc Cuối ca trước khi chạm thẻ."
+            text = "Chọn buổi và lượt điểm danh trước khi chạm thẻ."
             textSize = 12f
             setTextColor(Color.parseColor("#64748B"))
         }
@@ -368,33 +484,17 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         resultCard.addView(lblResultDetail)
         root.addView(resultCard)
 
-        // Live 4-KPI Stats Bar + Approve Completed Volunteer Days Button
+        // Live Stats Bar (NO volunteer approval button!)
         lblStats = TextView(this).apply {
-            text = "Đầu ca: 0  •  Cuối ca: 0  •  Đủ Vào/Ra: 0  •  Thiếu ra: 0"
+            text = "Chưa có dữ liệu điểm danh"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#1E293B"))
-            setPadding(dp(4), dp(12), dp(4), dp(6))
+            setPadding(dp(4), dp(12), dp(4), dp(8))
         }
         root.addView(lblStats)
 
-        btnApproveCompleted = Button(this).apply {
-            text = "Duyệt & Cộng ngày TN (0 SV đủ Đầu/Cuối ca)"
-            isAllCaps = false
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            background = cardBg("#059669", "#059669", 10)
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(44)
-            ).apply { bottomMargin = dp(10) }
-            setOnClickListener { approveCompletedStudents() }
-        }
-        root.addView(btnApproveCompleted)
-
-        // 2-Tab Switcher: Paired Summary vs Scan History
+        // 2-Tab Switcher
         val tabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -403,7 +503,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             ).apply { bottomMargin = dp(8) }
         }
         btnTabSummary = Button(this).apply {
-            text = "Tổng hợp Đầu / Cuối ca"
+            text = "Danh sách điểm danh"
             isAllCaps = false
             textSize = 12f
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) }
@@ -420,17 +520,114 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         tabRow.addView(btnTabHistory)
         root.addView(tabRow)
 
-        summaryContainer = LinearLayout(this).apply {
+        // Search + Status Filter + Paginated Summary Card
+        summaryControlsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#FFFFFF", "#E2E8F0")
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        root.addView(summaryContainer)
+
+        inputSearchStudent = EditText(this).apply {
+            hint = "Tìm MSSV / Họ tên / Đơn vị..."
+            textSize = 13f
+            setSingleLine(true)
+            background = cardBg("#F8FAFC", "#CBD5E1", 8)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    summarySearchQuery = s?.toString() ?: ""
+                    summaryPage = 1
+                    renderSummaryPage()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        summaryControlsBox.addView(inputSearchStudent)
+
+        filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        btnFilterAll = Button(this).apply {
+            text = "Tất cả"
+            isAllCaps = false
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) }
+            setOnClickListener { setSummaryFilter("ALL") }
+        }
+        btnFilterDone = Button(this).apply {
+            text = "Đủ Vào/Ra"
+            isAllCaps = false
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) }
+            setOnClickListener { setSummaryFilter("COMPLETED") }
+        }
+        btnFilterMiss = Button(this).apply {
+            text = "Thiếu ra"
+            isAllCaps = false
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+            setOnClickListener { setSummaryFilter("MISSING_CHECK_OUT") }
+        }
+        filterRow.addView(btnFilterAll)
+        filterRow.addView(btnFilterDone)
+        filterRow.addView(btnFilterMiss)
+        summaryControlsBox.addView(filterRow)
+
+        summaryContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        summaryControlsBox.addView(summaryContainer)
+
+        // Pagination Bar (unified with Web & EXE)
+        paginationRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        btnPrevPage = Button(this).apply {
+            text = "‹ Trước"
+            isAllCaps = false
+            textSize = 12f
+            setOnClickListener {
+                if (summaryPage > 1) {
+                    summaryPage--
+                    renderSummaryPage()
+                }
+            }
+        }
+        lblPageInfo = TextView(this).apply {
+            text = "Trang 1 / 1"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#334155"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        btnNextPage = Button(this).apply {
+            text = "Sau ›"
+            isAllCaps = false
+            textSize = 12f
+            setOnClickListener {
+                summaryPage++
+                renderSummaryPage()
+            }
+        }
+        paginationRow.addView(btnPrevPage)
+        paginationRow.addView(lblPageInfo)
+        paginationRow.addView(btnNextPage)
+        summaryControlsBox.addView(paginationRow)
+        root.addView(summaryControlsBox)
 
         historyContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg("#FFFFFF", "#E2E8F0")
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             visibility = View.GONE
         }
         root.addView(historyContainer)
@@ -444,6 +641,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
         root.addView(footer)
 
+        updateFilterButtons()
         syncRoundButtons()
         switchListTab(true)
 
@@ -451,9 +649,33 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         return scroll
     }
 
+    private fun setSummaryFilter(f: String) {
+        summaryStatusFilter = f
+        summaryPage = 1
+        updateFilterButtons()
+        renderSummaryPage()
+    }
+
+    private fun updateFilterButtons() {
+        val pairs = listOf(
+            btnFilterAll to "ALL",
+            btnFilterDone to "COMPLETED",
+            btnFilterMiss to "MISSING_CHECK_OUT"
+        )
+        for ((btn, key) in pairs) {
+            if (summaryStatusFilter == key) {
+                btn.background = cardBg("#1E3A5F", "#1E3A5F", 8)
+                btn.setTextColor(Color.WHITE)
+            } else {
+                btn.background = cardBg("#F8FAFC", "#CBD5E1", 8)
+                btn.setTextColor(Color.parseColor("#475569"))
+            }
+        }
+    }
+
     private fun switchListTab(summary: Boolean) {
         showingSummaryTab = summary
-        summaryContainer.visibility = if (summary) View.VISIBLE else View.GONE
+        summaryControlsBox.visibility = if (summary) View.VISIBLE else View.GONE
         historyContainer.visibility = if (summary) View.GONE else View.VISIBLE
         if (summary) {
             btnTabSummary.background = cardBg("#1E3A5F", "#1E3A5F", 8)
@@ -468,15 +690,78 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
     }
 
-    private fun isRoundCheckOut(r: RoundItem): Boolean {
-        val rt = r.roundType.uppercase(Locale.US)
-        if (rt == "CHECK_OUT") return true
-        if (rt == "CHECK_IN") return false
-        val name = r.roundName.lowercase(Locale.getDefault())
-        return r.roundNumber == 2 || name.contains("cuối ca") || name.contains("check-out") || name.contains("(ra)")
-    }
+    private fun showSessionPickerDialog() {
+        if (sessionsList.isEmpty()) {
+            Toast.makeText(this, "Chưa có buổi điểm danh nào", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+        }
+        val searchBox = EditText(this).apply {
+            hint = "Tìm nhanh theo tên buổi, ngày..."
+            textSize = 14f
+            setSingleLine(true)
+            background = cardBg("#F8FAFC", "#CBD5E1", 8)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val listView = ListView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(400)
+            ).apply { topMargin = dp(10) }
+        }
+        box.addView(searchBox)
+        box.addView(listView)
 
-    private fun currentSession(): SessionItem? = sessionsList.firstOrNull { it.id == selectedSessionId }
+        var filtered = sessionsList.toList()
+        fun formatRow(s: SessionItem): String {
+            val mode = if (isSingleRound(s)) "1 lượt" else "Đầu / Cuối ca"
+            val st = when (s.status) {
+                "OPEN" -> "Đang mở"
+                "PAUSED" -> "Tạm dừng"
+                else -> "Đã kết thúc"
+            }
+            return "${s.name}\n[$mode] • [$st] • ${s.recordCount} lượt"
+        }
+
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, filtered.map { formatRow(it) }.toMutableList())
+        listView.adapter = adapter
+
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val q = normalizeVn(s?.toString() ?: "")
+                filtered = if (q.isBlank()) sessionsList.toList() else sessionsList.filter { normalizeVn(it.name).contains(q) }
+                adapter.clear()
+                adapter.addAll(filtered.map { formatRow(it) })
+                adapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Chọn buổi điểm danh (${sessionsList.size})")
+            .setView(box)
+            .setNegativeButton("Đóng", null)
+            .create()
+
+        listView.setOnItemClickListener { _, _, pos, _ ->
+            val picked = filtered.getOrNull(pos) ?: return@setOnItemClickListener
+            selectedSessionId = picked.id
+            selectedRoundId = picked.rounds.firstOrNull { it.status == "OPEN" }?.id ?: picked.rounds.firstOrNull()?.id
+            summaryPage = 1
+            summaryStatusFilter = "ALL"
+            summarySearchQuery = ""
+            inputSearchStudent.setText("")
+            updateFilterButtons()
+            syncRoundButtons()
+            fetchSessionSummary()
+            dlg.dismiss()
+        }
+        dlg.show()
+    }
 
     private fun selectRoundKind(wantOut: Boolean) {
         val sess = currentSession() ?: return
@@ -487,22 +772,41 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private fun syncRoundButtons() {
         val sess = currentSession()
-        val isSingle = sess != null && (
-            sess.sessionType.equals("SINGLE_ROUND", true) ||
-                sess.sessionType.equals("FREE", true) ||
-                sess.rounds.size <= 1
-            )
-        if (isSingle) {
+        if (sess == null) {
+            lblSessionName.text = "— Chưa có buổi điểm danh —"
+            lblSessionMeta.text = ""
+            btnRoundIn.visibility = View.GONE
+            btnRoundOut.visibility = View.GONE
+            lblActiveRound.text = ""
+            return
+        }
+
+        val single = isSingleRound(sess)
+        val stTxt = when (sess.status) {
+            "OPEN" -> "Đang mở"
+            "PAUSED" -> "Tạm dừng"
+            else -> "Đã kết thúc"
+        }
+        val modeTxt = if (single) "Điểm danh 1 lượt" else "Đầu ca & Cuối ca (2 lượt)"
+        lblSessionName.text = sess.name
+        lblSessionMeta.text = "$modeTxt  •  $stTxt  •  ${formatIsoVn(sess.createdAt, true)}"
+        lblSessionMeta.setTextColor(Color.parseColor(if (sess.status == "OPEN") "#059669" else "#64748B"))
+
+        btnRoundIn.visibility = View.VISIBLE
+        if (single) {
             btnRoundIn.text = "Điểm danh (1 lượt)"
             btnRoundIn.background = cardBg("#1E3A5F", "#1E3A5F", 10)
             btnRoundIn.setTextColor(Color.WHITE)
             btnRoundOut.visibility = View.GONE
-            lblActiveRound.text = "Chế độ: Điểm danh 1 lượt"
+            lblActiveRound.text = "Chế độ: Điểm danh 1 lượt duy nhất"
+            filterRow.visibility = View.GONE
             return
         }
+
         btnRoundIn.text = "Đầu ca (Check-in)"
         btnRoundOut.visibility = View.VISIBLE
-        val active = sess?.rounds?.firstOrNull { it.id == selectedRoundId }
+        filterRow.visibility = View.VISIBLE
+        val active = sess.rounds.firstOrNull { it.id == selectedRoundId }
         val isOut = active != null && isRoundCheckOut(active)
         if (isOut) {
             btnRoundIn.background = cardBg("#FFFFFF", "#CBD5E1", 10)
@@ -599,7 +903,6 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                     uiHandler.post {
                         if (res.isSuccessful && data.optBoolean("success") && (isAdmin || allowedStudent)) {
                             isLoggedIn = true
-                            isAdminSession = true
                             deviceToken = null
                             prefs.edit().remove("device_token").putString("last_username", username).apply()
                             val name = data.optJSONObject("admin")?.optString("fullName")
@@ -607,7 +910,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                                 ?: username
                             lblAccount.text = "$name ($username) • $serverUrl"
                             Toast.makeText(this, "Đăng nhập thành công", Toast.LENGTH_SHORT).show()
-                            fetchOpenSessions()
+                            fetchSessions()
                         } else if (res.isSuccessful && data.optBoolean("success")) {
                             Toast.makeText(this, "Chỉ cán bộ hoặc sinh viên được cấp quyền mới được điểm danh", Toast.LENGTH_LONG).show()
                         } else {
@@ -641,11 +944,10 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                         if (res.isSuccessful && token.isNotBlank()) {
                             deviceToken = token
                             isLoggedIn = true
-                            isAdminSession = false
                             prefs.edit().putString("device_token", token).apply()
                             lblAccount.text = "Thiết bị: ${data.optString("name", Build.MODEL)} • $serverUrl"
                             Toast.makeText(this, "Ghép nối thành công", Toast.LENGTH_SHORT).show()
-                            fetchOpenSessions()
+                            fetchSessions()
                         } else {
                             Toast.makeText(this, data.optString("message", "Ghép nối thất bại"), Toast.LENGTH_LONG).show()
                         }
@@ -657,10 +959,10 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
     }
 
-    private fun fetchOpenSessions() {
+    private fun fetchSessions() {
         ioExecutor.execute {
             try {
-                val rb = Request.Builder().url("$serverUrl/api/attendance/sessions?status=OPEN")
+                val rb = Request.Builder().url("$serverUrl/api/attendance/sessions")
                 deviceToken?.let { rb.header("x-device-token", it) }
                 httpClient.newCall(rb.build()).execute().use { res ->
                     if (!res.isSuccessful) return@use
@@ -683,29 +985,49 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                                 )
                             )
                         }
-                        val actId = obj.optString("activityId", "").ifBlank { null }
-                        val stype = obj.optString("sessionType", "CHECK_IN_OUT")
-                        parsed.add(SessionItem(obj.optString("id"), obj.optString("name"), stype, actId, rounds))
+                        val cnt = obj.optJSONObject("_count")?.optInt("attendanceRecords", 0) ?: 0
+                        parsed.add(
+                            SessionItem(
+                                id = obj.optString("id"),
+                                name = obj.optString("name"),
+                                sessionType = obj.optString("sessionType", "CHECK_IN_OUT"),
+                                status = obj.optString("status", "CLOSED"),
+                                createdAt = obj.optString("createdAt", ""),
+                                recordCount = cnt,
+                                rounds = rounds
+                            )
+                        )
                     }
+                    // Sort OPEN sessions first, keeping newest-first order within each group
+                    parsed.sortBy { if (it.status == "OPEN") 0 else 1 }
+                    val openCount = parsed.count { it.status == "OPEN" }
                     val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     uiHandler.post {
-                        val prevId = selectedSessionId
                         sessionsList.clear()
                         sessionsList.addAll(parsed)
-                        lblOpenCount.text = "Đang mở: ${parsed.size} buổi ($now)"
-                        val labels = if (parsed.isEmpty()) listOf("— Chưa có buổi điểm danh đang mở —") else parsed.map { it.name }
-                        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-                        sessionSpinner.adapter = adapter
-                        val idx = if (prevId != null) parsed.indexOfFirst { it.id == prevId }.coerceAtLeast(0) else 0
+                        lblOpenCount.text = "Đang mở: $openCount / Tổng: ${parsed.size} buổi ($now)"
+                        btnPickSession.text = "Chọn buổi điểm danh (${parsed.size})..."
+
                         if (parsed.isNotEmpty()) {
-                            sessionSpinner.setSelection(idx)
-                            selectedSessionId = parsed[idx].id
-                            if (parsed[idx].rounds.none { it.id == selectedRoundId }) {
-                                selectedRoundId = parsed[idx].rounds.firstOrNull { it.status == "OPEN" }?.id
-                                    ?: parsed[idx].rounds.firstOrNull()?.id
+                            if (selectedSessionId == null || parsed.none { it.id == selectedSessionId }) {
+                                val first = parsed.firstOrNull { it.status == "OPEN" } ?: parsed[0]
+                                selectedSessionId = first.id
+                                selectedRoundId = first.rounds.firstOrNull { it.status == "OPEN" }?.id
+                                    ?: first.rounds.firstOrNull()?.id
+                                summaryPage = 1
+                            } else {
+                                val cur = parsed.first { it.id == selectedSessionId }
+                                if (cur.rounds.none { it.id == selectedRoundId }) {
+                                    selectedRoundId = cur.rounds.firstOrNull { it.status == "OPEN" }?.id
+                                        ?: cur.rounds.firstOrNull()?.id
+                                }
                             }
                             syncRoundButtons()
                             fetchSessionSummary()
+                        } else {
+                            selectedSessionId = null
+                            selectedRoundId = null
+                            syncRoundButtons()
                         }
                     }
                 }
@@ -732,54 +1054,39 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                     val cDone = st.optInt("completedCount", 0)
                     val cMiss = st.optInt("missingCheckOutCount", 0)
 
+                    val items = mutableListOf<SummaryItem>()
+                    for (i in 0 until arr.length()) {
+                        val r = arr.getJSONObject(i)
+                        items.add(
+                            SummaryItem(
+                                studentNo = r.optString("studentNo"),
+                                fullName = r.optString("fullName"),
+                                department = r.optString("department", "").ifBlank { "—" },
+                                checkInTime = r.optString("checkInTime", ""),
+                                checkOutTime = r.optString("checkOutTime", ""),
+                                durationMinutes = if (r.isNull("durationMinutes")) null else r.optInt("durationMinutes"),
+                                status = r.optString("status", "")
+                            )
+                        )
+                    }
+
                     uiHandler.post {
+                        if (sid != selectedSessionId) return@post
+                        summaryIsSingle = isSingleMode
+                        summaryItemsAll.clear()
+                        summaryItemsAll.addAll(items)
+
                         lblStats.text = if (isSingleMode) {
                             "Chế độ 1 lượt  •  Đã điểm danh: $cDone SV"
                         } else {
                             "Đầu ca: $cIn  •  Cuối ca: $cOut  •  Đủ Vào/Ra: $cDone  •  Thiếu ra: $cMiss"
                         }
-                        val sess = currentSession()
-                        val showApprove = !isSingleMode && isAdminSession && !sess?.activityId.isNullOrBlank()
-                        btnApproveCompleted.visibility = if (showApprove) View.VISIBLE else View.GONE
-                        btnApproveCompleted.text = "Duyệt & Cộng ngày TN ($cDone SV đủ Đầu/Cuối ca)"
-                        btnApproveCompleted.isEnabled = cDone > 0
-
-                        summaryContainer.removeAllViews()
-                        if (arr.length() == 0) {
-                            summaryContainer.addView(TextView(this).apply {
-                                text = "Chưa có sinh viên nào điểm danh trong buổi này"
-                                textSize = 12f
-                                setTextColor(Color.parseColor("#94A3B8"))
-                                setPadding(0, dp(10), 0, dp(10))
-                            })
+                        btnTabSummary.text = if (isSingleMode) {
+                            "Danh sách đã điểm danh (${items.size})"
                         } else {
-                            for (i in 0 until arr.length()) {
-                                val r = arr.getJSONObject(i)
-                                val mssv = r.optString("studentNo")
-                                val name = r.optString("fullName")
-                                val cin = r.optString("checkInTime", "").let { if (it.length >= 19) it.substring(11, 19) else "—" }
-                                val cout = r.optString("checkOutTime", "").let { if (it.length >= 19) it.substring(11, 19) else "Chưa ra" }
-                                val status = r.optString("status")
-                                val approved = r.optBoolean("approvedVolunteer", false)
-                                val rowText = if (isSingleMode) {
-                                    "${i + 1}. $name ($mssv)\n   Thời gian: $cin  |  ✓ Đã điểm danh"
-                                } else {
-                                    val badge = if (status == "COMPLETED") {
-                                        if (approved) "✓ Đủ Vào/Ra • Đã cộng TN" else "✓ Đủ Vào/Ra"
-                                    } else {
-                                        "⏳ Thiếu Cuối ca"
-                                    }
-                                    "${i + 1}. $name ($mssv)\n   Vào: $cin  |  Ra: $cout  |  $badge"
-                                }
-                                val row = TextView(this).apply {
-                                    text = rowText
-                                    textSize = 12f
-                                    setTextColor(Color.parseColor(if (isSingleMode || status == "COMPLETED") "#065F46" else "#92400E"))
-                                    setPadding(0, dp(6), 0, dp(6))
-                                }
-                                summaryContainer.addView(row)
-                            }
+                            "Tổng hợp Đầu / Cuối ca (${items.size})"
                         }
+                        renderSummaryPage()
                     }
                 }
             } catch (_: Exception) {
@@ -787,29 +1094,61 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
     }
 
-    private fun approveCompletedStudents() {
-        val sid = selectedSessionId ?: return
-        ioExecutor.execute {
-            try {
-                val req = Request.Builder()
-                    .url("$serverUrl/api/attendance/sessions/$sid/approve-completed")
-                    .post("{}".toRequestBody(jsonType))
-                    .build()
-                httpClient.newCall(req).execute().use { res ->
-                    val data = JSONObject(res.body?.string() ?: "{}")
-                    uiHandler.post {
-                        Toast.makeText(
-                            this,
-                            data.optString("message", if (res.isSuccessful) "Đã duyệt & cộng ngày TN" else "Không thể duyệt"),
-                            Toast.LENGTH_LONG
-                        ).show()
-                        if (res.isSuccessful) fetchSessionSummary()
+    private fun renderSummaryPage() {
+        val q = normalizeVn(summarySearchQuery)
+        val filtered = summaryItemsAll.filter { item ->
+            val matchFilter = summaryIsSingle || summaryStatusFilter == "ALL" || item.status == summaryStatusFilter
+            val matchSearch = q.isBlank() ||
+                normalizeVn("${item.studentNo} ${item.fullName} ${item.department}").contains(q)
+            matchFilter && matchSearch
+        }
+
+        val total = filtered.size
+        val totalPages = ceil(total.toDouble() / summaryPageSize).toInt().coerceAtLeast(1)
+        summaryPage = summaryPage.coerceIn(1, totalPages)
+        val start = (summaryPage - 1) * summaryPageSize
+        val end = (start + summaryPageSize).coerceAtMost(total)
+        val pageItems = if (total > 0) filtered.subList(start, end) else emptyList()
+
+        summaryContainer.removeAllViews()
+        if (pageItems.isEmpty()) {
+            summaryContainer.addView(TextView(this).apply {
+                text = if (q.isNotBlank()) "Không tìm thấy sinh viên phù hợp" else "Chưa có sinh viên nào điểm danh trong buổi này"
+                textSize = 12f
+                setTextColor(Color.parseColor("#94A3B8"))
+                setPadding(0, dp(12), 0, dp(12))
+            })
+        } else {
+            for (i in pageItems.indices) {
+                val r = pageItems[i]
+                val stt = start + i + 1
+                val rowText = if (summaryIsSingle) {
+                    val t = formatIsoVn(r.checkInTime, true)
+                    "$stt. ${r.fullName} (${r.studentNo})\n   ${r.department}  •  $t"
+                } else {
+                    val cin = formatIsoVn(r.checkInTime, false)
+                    val cout = if (r.checkOutTime.isNotBlank()) formatIsoVn(r.checkOutTime, false) else "Chưa ra"
+                    val badge = if (r.status == "COMPLETED") {
+                        if (r.durationMinutes != null) "✓ Đủ Vào & Ra (${r.durationMinutes}p)" else "✓ Đủ Vào & Ra"
+                    } else {
+                        "⏳ Thiếu Cuối ca"
                     }
+                    "$stt. ${r.fullName} (${r.studentNo})\n   Vào: $cin  |  Ra: $cout  |  $badge"
                 }
-            } catch (e: Exception) {
-                uiHandler.post { Toast.makeText(this, "Lỗi: ${e.message}", Toast.LENGTH_LONG).show() }
+                val row = TextView(this).apply {
+                    text = rowText
+                    textSize = 12f
+                    setTextColor(Color.parseColor(if (summaryIsSingle || r.status == "COMPLETED") "#065F46" else "#92400E"))
+                    setPadding(0, dp(6), 0, dp(6))
+                }
+                summaryContainer.addView(row)
             }
         }
+
+        paginationRow.visibility = if (total > 0) View.VISIBLE else View.GONE
+        lblPageInfo.text = "Trang $summaryPage / $totalPages  (${if (total == 0) 0 else start + 1}–$end / $total SV)"
+        btnPrevPage.isEnabled = summaryPage > 1
+        btnNextPage.isEnabled = summaryPage < totalPages
     }
 
     override fun onTagDiscovered(tag: Tag?) {

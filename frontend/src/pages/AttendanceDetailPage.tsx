@@ -18,7 +18,6 @@ import {
   LogOut,
   Lock,
   Unlock,
-  Award,
   Clock,
   ChevronLeft,
   ChevronRight,
@@ -79,7 +78,6 @@ export default function AttendanceDetailPage() {
   const [viewMode, setViewMode] = useState<'SUMMARY' | 'LOGS'>('SUMMARY');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'MISSING_CHECK_OUT'>('ALL');
   const [search, setSearch] = useState('');
-  const [approving, setApproving] = useState(false);
 
   const [tab, setTab] = useState<'NFC' | 'QR' | 'MANUAL'>('NFC');
   const [inputVal, setInputVal] = useState('');
@@ -240,24 +238,6 @@ export default function AttendanceDetailPage() {
     await api.post(`/attendance/rounds/${round.id}/${action}`);
     toast.success(action === 'close' ? `Đã đóng lượt "${round.roundName}"` : `Đã mở lượt "${round.roundName}"`);
     loadSession();
-  };
-
-  const handleApproveCompleted = async () => {
-    if (!id) return;
-    if (stats.completedCount === 0) {
-      toast.info('Chưa có sinh viên nào đủ cả Đầu ca & Cuối ca');
-      return;
-    }
-    setApproving(true);
-    try {
-      const res = await api.post(`/attendance/sessions/${id}/approve-completed`, {});
-      toast.success(res.message || `Đã duyệt & cộng ngày TN cho ${res.approvedCount} sinh viên`);
-      loadRecords();
-    } catch (err: any) {
-      toast.error(err?.message || 'Lỗi khi duyệt cộng ngày tình nguyện');
-    } finally {
-      setApproving(false);
-    }
   };
 
   const handleExport = () => {
@@ -435,16 +415,6 @@ export default function AttendanceDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!isSingleRound && session?.activityId && (
-            <button
-              onClick={handleApproveCompleted}
-              disabled={approving || stats.completedCount === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold transition"
-            >
-              <Award className="w-4 h-4" />
-              {approving ? 'Đang cộng ngày...' : `Duyệt & Cộng ngày TN (${stats.completedCount} SV đủ)`}
-            </button>
-          )}
           <button
             onClick={toggleSessionStatus}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold"
@@ -819,16 +789,9 @@ export default function AttendanceDetailPage() {
                           </td>
                           <td className="py-2.5 px-3">
                             {row.status === 'COMPLETED' ? (
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold text-[11px]">
-                                  Đủ Vào &amp; Ra {row.durationMinutes !== null ? `(${row.durationMinutes}p)` : ''}
-                                </span>
-                                {row.approvedVolunteer && (
-                                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#1e3a5f] font-semibold text-[10px]">
-                                    Đã cộng TN
-                                  </span>
-                                )}
-                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold text-[11px]">
+                                Đủ Vào &amp; Ra {row.durationMinutes !== null ? `(${row.durationMinutes}p)` : ''}
+                              </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[11px]">
                                 Thiếu Cuối ca

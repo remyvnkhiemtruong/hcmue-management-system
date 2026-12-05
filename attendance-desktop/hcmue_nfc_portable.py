@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """
-HCMUE Management System - Portable NFC Attendance Tool (NFC ONLY)
+HCMUE Management System - Portable NFC Attendance Tool
+Unified with Web & Android APK (1-Round & Check-in/Check-out, Search, Pagination, Excel Export)
 © Copyright by Truong Minh Khiem
 """
 import base64
 import hashlib
 import json
+import math
 import os
 import platform
+import re
 import socket
 import struct
 import sys
 import threading
 import time
+import unicodedata
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import requests
@@ -25,12 +29,15 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -56,11 +63,57 @@ except Exception:
 DEFAULT_SERVER = "https://tinhnguyen.tmkhiem.id.vn"
 CONFIG_PATH = os.path.expanduser("~/.hcmue_nfc_portable.json")
 APDU_GET_UID = [0xFF, 0xCA, 0x00, 0x00, 0x00]
+VN_TZ = timezone(timedelta(hours=7))
 
 
 def resource_path(rel_path: str) -> str:
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, rel_path)
+
+
+def normalize_vn(text: str) -> str:
+    s = unicodedata.normalize("NFD", str(text or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s.replace("đ", "d").replace("Đ", "D").lower().strip()
+
+
+def format_vn_time(iso_str: Optional[str], date_and_time: bool = False) -> str:
+    if not iso_str:
+        return "—"
+    try:
+        s = str(iso_str).strip()
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s).astimezone(VN_TZ)
+        return dt.strftime("%d/%m/%Y %H:%M:%S") if date_and_time else dt.strftime("%H:%M:%S")
+    except Exception:
+        return str(iso_str)[11:19] if len(str(iso_str)) >= 19 else str(iso_str)
+
+
+def sanitize_filename(raw: str, fallback: str = "diem-danh") -> str:
+    s = re.sub(r"[/\\]+", "-", str(raw or ""))
+    s = re.sub(r'[:*?"<>|\r\n\t]+', " ", s)
+    s = re.sub(r"\s+", " ", s).strip().rstrip(". ")
+    return s or fallback
+
+
+def is_single_round_session(sess: Optional[dict]) -> bool:
+    if not sess:
+        return False
+    stype = str(sess.get("sessionType") or "").upper()
+    rounds = sess.get("rounds") or []
+    return stype in ("SINGLE_ROUND", "FREE") or (len(rounds) > 0 and len(rounds) <= 1)
+
+
+def is_round_checkout(r: dict) -> bool:
+    rt = str(r.get("roundType") or "").upper()
+    if rt == "CHECK_OUT":
+        return True
+    if rt in ("CHECK_IN", "SINGLE"):
+        return False
+    rn = r.get("roundNumber") or 0
+    rname = str(r.get("roundName") or "").lower()
+    return rn == 2 or "cuối ca" in rname or "check-out" in rname or "(ra)" in rname
 
 
 def play_beep(kind: str):
@@ -220,7 +273,7 @@ class LocalBrowserWsBridge:
                 if not chunk:
                     break
                 opcode = chunk[0] & 0x0F
-                if opcode == 0x08:  # close
+                if opcode == 0x08:
                     break
         except Exception:
             pass
@@ -265,7 +318,6 @@ class NfcReaderThread(QThread):
                     time.sleep(1.0)
                     continue
 
-                # Prioritize ACS ACR1252U PICC contactless reader if present
                 acr_picc = [r for r in rlist if ("acr1252" in str(r).lower() or "arc1252" in str(r).lower()) and "picc" in str(r).lower()]
                 acr_any = [r for r in rlist if "acr1252" in str(r).lower() or "arc1252" in str(r).lower()]
                 reader = acr_picc[0] if acr_picc else (acr_any[0] if acr_any else rlist[0])
@@ -314,13 +366,16 @@ class SessionsFetchWorker(QThread):
     def run(self):
         try:
             res = self.session.get(
-                f"{self.server_url}/api/attendance/sessions?status=OPEN",
+                f"{self.server_url}/api/attendance/sessions",
                 headers=self.headers,
-                timeout=8,
+                timeout=10,
             )
             data = res.json()
             if res.ok and data.get("success"):
-                self.loaded.emit(data.get("data", []), "")
+                items = data.get("data", [])
+                # Sort OPEN sessions first, preserving chronological newest-first within each group
+                items.sort(key=lambda s: 0 if s.get("status") == "OPEN" else 1)
+                self.loaded.emit(items, "")
             else:
                 self.loaded.emit([], data.get("message") or f"HTTP {res.status_code}")
         except Exception as e:
@@ -328,7 +383,7 @@ class SessionsFetchWorker(QThread):
 
 
 class SummaryFetchWorker(QThread):
-    loaded = pyqtSignal(dict, list, str)
+    loaded = pyqtSignal(str, dict, list, str)
 
     def __init__(self, session: requests.Session, server_url: str, headers: dict, session_id: str):
         super().__init__()
@@ -342,26 +397,27 @@ class SummaryFetchWorker(QThread):
             res = self.session.get(
                 f"{self.server_url}/api/attendance/sessions/{self.session_id}/summary",
                 headers=self.headers,
-                timeout=8,
+                timeout=12,
             )
             data = res.json()
             if res.ok and data.get("success"):
-                self.loaded.emit(data.get("stats") or {}, data.get("data") or [], "")
+                self.loaded.emit(self.session_id, data.get("stats") or {}, data.get("data") or [], "")
             else:
-                self.loaded.emit({}, [], data.get("message") or f"HTTP {res.status_code}")
+                self.loaded.emit(self.session_id, {}, [], data.get("message") or f"HTTP {res.status_code}")
         except Exception as e:
-            self.loaded.emit({}, [], str(e))
+            self.loaded.emit(self.session_id, {}, [], str(e))
 
 
-class NfcScanWorker(QThread):
-    finished = pyqtSignal(str, dict)
+class ScanWorker(QThread):
+    finished = pyqtSignal(str, str, dict)
 
     def __init__(
         self,
         session: requests.Session,
         server_url: str,
         headers: dict,
-        uid: str,
+        mode: str,
+        value: str,
         session_id: Optional[str],
         round_id: Optional[str] = None,
     ):
@@ -369,24 +425,31 @@ class NfcScanWorker(QThread):
         self.session = session
         self.server_url = server_url.rstrip("/")
         self.headers = headers
-        self.uid = uid
+        self.mode = mode  # "NFC" or "MSSV"
+        self.value = value
         self.session_id = session_id
         self.round_id = round_id
 
     def run(self):
         try:
             payload: dict[str, Any] = {
-                "uid": self.uid,
                 "platform": f"DESKTOP_NFC_{platform.system().upper()}",
                 "requestId": str(uuid.uuid4()),
             }
+            if self.mode == "NFC":
+                payload["uid"] = self.value
+                endpoint = "/api/scan/nfc"
+            else:
+                payload["studentNo"] = self.value
+                endpoint = "/api/scan/student-no"
+
             if self.session_id:
                 payload["sessionId"] = self.session_id
             if self.round_id:
                 payload["roundId"] = self.round_id
 
             res = self.session.post(
-                f"{self.server_url}/api/scan/nfc",
+                f"{self.server_url}{endpoint}",
                 headers=self.headers,
                 json=payload,
                 timeout=12,
@@ -395,9 +458,96 @@ class NfcScanWorker(QThread):
                 data = res.json()
             except Exception:
                 data = {"success": False, "status": "ERROR", "message": f"HTTP {res.status_code}"}
-            self.finished.emit(self.uid, data)
+            self.finished.emit(self.mode, self.value, data)
         except Exception as e:
-            self.finished.emit(self.uid, {"success": False, "status": "ERROR", "message": f"Lỗi kết nối: {e}"})
+            self.finished.emit(self.mode, self.value, {"success": False, "status": "ERROR", "message": f"Lỗi kết nối: {e}"})
+
+
+class SessionPickerDialog(QDialog):
+    """Spacious searchable session picker displaying full Vietnamese session names without truncation."""
+
+    def __init__(self, sessions: list[dict], current_id: Optional[str], parent=None):
+        super().__init__(parent)
+        self.sessions = sessions
+        self.selected_id = current_id
+        self.setWindowTitle("Chọn buổi điểm danh")
+        self.resize(780, 580)
+        self._build_ui()
+        self._populate("")
+
+    def _build_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(10)
+
+        hdr = QLabel(f"Danh sách buổi điểm danh ({len(self.sessions)} buổi)")
+        hdr.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+        lay.addWidget(hdr)
+
+        top = QHBoxLayout()
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Tìm nhanh theo tên buổi, ngày (VD: khám sức khỏe, 19/09, Chánh Hưng)...")
+        self.search_input.setMinimumHeight(36)
+        self.search_input.textChanged.connect(self._populate)
+        self.chk_open_only = QCheckBox("Chỉ hiện đang mở")
+        self.chk_open_only.stateChanged.connect(lambda _: self._populate(self.search_input.text()))
+        top.addWidget(self.search_input, 1)
+        top.addWidget(self.chk_open_only)
+        lay.addLayout(top)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setWordWrap(True)
+        self.list_widget.setSpacing(4)
+        self.list_widget.setStyleSheet(
+            "QListWidget { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px; }"
+            "QListWidget::item { padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 4px; }"
+            "QListWidget::item:selected { background: #eff6ff; color: #0f172a; border: 1px solid #1e3a5f; }"
+        )
+        self.list_widget.itemDoubleClicked.connect(self._accept_selected)
+        lay.addWidget(self.list_widget, 1)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        btn_cancel = QPushButton("Đóng")
+        btn_cancel.clicked.connect(self.reject)
+        btn_ok = QPushButton("Mở buổi đã chọn")
+        btn_ok.setStyleSheet("background:#1e3a5f;color:white;border:none;border-radius:8px;padding:8px 18px;font-weight:bold;")
+        btn_ok.clicked.connect(self._accept_selected)
+        btns.addWidget(btn_cancel)
+        btns.addWidget(btn_ok)
+        lay.addLayout(btns)
+
+    def _populate(self, query: str):
+        q = normalize_vn(query)
+        open_only = self.chk_open_only.isChecked()
+        self.list_widget.clear()
+        for s in self.sessions:
+            if open_only and s.get("status") != "OPEN":
+                continue
+            name = str(s.get("name") or "")
+            if q and q not in normalize_vn(name):
+                continue
+            mode_txt = "1 lượt" if is_single_round_session(s) else "Đầu / Cuối ca"
+            st = s.get("status")
+            st_txt = "Đang mở" if st == "OPEN" else ("Tạm dừng" if st == "PAUSED" else "Đã kết thúc")
+            cnt = (s.get("_count") or {}).get("attendanceRecords", 0)
+            dt_txt = format_vn_time(s.get("createdAt"), date_and_time=True)
+            item = QListWidgetItem(f"{name}\n[{mode_txt}]  •  [{st_txt}]  •  {dt_txt}  •  {cnt} lượt")
+            item.setData(Qt.ItemDataRole.UserRole, s.get("id"))
+            font = QFont("Segoe UI", 10)
+            if st == "OPEN":
+                font.setBold(True)
+            item.setFont(font)
+            self.list_widget.addItem(item)
+            if s.get("id") == self.selected_id:
+                self.list_widget.setCurrentItem(item)
+
+    def _accept_selected(self):
+        cur = self.list_widget.currentItem()
+        if not cur:
+            return
+        self.selected_id = cur.data(Qt.ItemDataRole.UserRole)
+        self.accept()
 
 
 class AuthDialog(QDialog):
@@ -407,7 +557,7 @@ class AuthDialog(QDialog):
         self.http_session = http_session
         self.auth_info: dict[str, Any] = {}
         self.setWindowTitle("HCMUE — Điểm danh NFC")
-        self.setMinimumWidth(420)
+        self.setMinimumWidth(430)
         self._build_ui()
 
     def _build_ui(self):
@@ -549,26 +699,33 @@ class NfcPortableWindow(QMainWindow):
         super().__init__()
         self.auth_info = auth_info
         self.http_session = http_session
-        self.workers: list[NfcScanWorker] = []
+        self.workers: list[ScanWorker] = []
         self.sessions_data: list[dict] = []
-        self.count_ok = 0
-        self.count_dup = 0
-        self.count_err = 0
+        self.selected_session_id: Optional[str] = None
+        self.selected_round_id: Optional[str] = None
+        self.summary_rows_all: list[dict] = []
+        self.summary_is_single = False
+        self.summary_filter = "ALL"  # ALL | COMPLETED | MISSING_CHECK_OUT
+        self.summary_page = 1
+        self.summary_limit = 50
 
         self.setWindowTitle("HCMUE — Điểm danh NFC")
-        self.resize(1000, 660)
+        self.resize(1180, 740)
         self._build_ui()
+
         if self.auth_info.get("mode") == "WEB_BRIDGE":
             self.chk_web_bridge.setChecked(True)
             self.chk_web_only.setChecked(True)
             self.lbl_open_count.setText("Chế độ Cầu nối Web PC (ws://127.0.0.1:8765)")
-            self.session_combo.addItem("— Điều khiển trực tiếp trên Trình duyệt Web —", None)
-            self.round_combo.addItem("— Chọn lượt Vào/Ra trên Trình duyệt Web —", None)
+            self.lbl_session_name.setText("Điều khiển trực tiếp trên Trình duyệt Web PC")
+            self.lbl_session_meta.setText("Đặt thẻ lên ACR1252 — UID sẽ tự gửi qua ws://127.0.0.1:8765")
+            self.btn_pick_session.setEnabled(False)
+            self.btn_export_excel.setVisible(False)
         else:
             self._load_sessions()
             self.session_timer = QTimer(self)
             self.session_timer.timeout.connect(self._load_sessions)
-            self.session_timer.start(10000)
+            self.session_timer.start(15000)
 
         self.ws_bridge = LocalBrowserWsBridge()
         self.ws_bridge.start()
@@ -582,14 +739,15 @@ class NfcPortableWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(20, 16, 20, 14)
-        root.setSpacing(14)
+        root.setContentsMargins(18, 14, 18, 12)
+        root.setSpacing(12)
 
+        # Header
         header = QFrame()
         header.setObjectName("headerCard")
         header.setStyleSheet("#headerCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
         h_lay = QHBoxLayout(header)
-        h_lay.setContentsMargins(18, 12, 18, 12)
+        h_lay.setContentsMargins(16, 10, 16, 10)
         h_lay.setSpacing(12)
 
         logo_path = resource_path(os.path.join("assets", "logo_hcmue.png"))
@@ -618,62 +776,93 @@ class NfcPortableWindow(QMainWindow):
         root.addWidget(header)
 
         body = QHBoxLayout()
-        body.setSpacing(16)
+        body.setSpacing(14)
 
+        # Left column
         left_col = QVBoxLayout()
-        left_col.setSpacing(14)
+        left_col.setSpacing(12)
 
         ctrl_card = QFrame()
         ctrl_card.setObjectName("ctrlCard")
-        ctrl_card.setFixedWidth(370)
+        ctrl_card.setFixedWidth(390)
         ctrl_card.setStyleSheet("#ctrlCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
         c_lay = QVBoxLayout(ctrl_card)
-        c_lay.setContentsMargins(18, 16, 18, 16)
+        c_lay.setContentsMargins(16, 14, 16, 14)
         c_lay.setSpacing(10)
 
         sess_hdr = QHBoxLayout()
         lbl_s = QLabel("Buổi điểm danh")
         lbl_s.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         lbl_s.setStyleSheet("color: #0f172a; background: transparent; border: none;")
-        self.lbl_open_count = QLabel("Đang mở: 0 buổi")
+        self.lbl_open_count = QLabel("Đang tải...")
         self.lbl_open_count.setStyleSheet("color: #059669; font-size: 11px; font-weight: 600; background: transparent; border: none;")
         sess_hdr.addWidget(lbl_s)
         sess_hdr.addStretch()
         sess_hdr.addWidget(self.lbl_open_count)
         c_lay.addLayout(sess_hdr)
 
-        sess_row = QHBoxLayout()
-        self.session_combo = QComboBox()
-        self.session_combo.setMinimumHeight(36)
-        self.session_combo.currentIndexChanged.connect(self._update_rounds_combo)
-        btn_refresh = QPushButton("Làm mới")
-        btn_refresh.setMinimumHeight(36)
-        btn_refresh.clicked.connect(self._load_sessions)
-        sess_row.addWidget(self.session_combo, 1)
-        sess_row.addWidget(btn_refresh)
-        c_lay.addLayout(sess_row)
+        # Full non-truncated session name display box
+        sess_box = QFrame()
+        sess_box.setStyleSheet("background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;")
+        sb_lay = QVBoxLayout(sess_box)
+        sb_lay.setContentsMargins(10, 8, 10, 8)
+        sb_lay.setSpacing(4)
+        self.lbl_session_name = QLabel("— Chưa chọn buổi điểm danh —")
+        self.lbl_session_name.setWordWrap(True)
+        self.lbl_session_name.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        self.lbl_session_name.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        self.lbl_session_meta = QLabel("")
+        self.lbl_session_meta.setWordWrap(True)
+        self.lbl_session_meta.setStyleSheet("color: #64748b; font-size: 11px; background: transparent; border: none;")
+        sb_lay.addWidget(self.lbl_session_name)
+        sb_lay.addWidget(self.lbl_session_meta)
+        c_lay.addWidget(sess_box)
 
-        lbl_r = QLabel("Lượt điểm danh (Đầu ca / Cuối ca)")
-        lbl_r.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        lbl_r.setStyleSheet("color: #0f172a; background: transparent; border: none;")
-        c_lay.addWidget(lbl_r)
+        sess_btn_row = QHBoxLayout()
+        sess_btn_row.setSpacing(8)
+        self.btn_pick_session = QPushButton("Chọn buổi điểm danh...")
+        self.btn_pick_session.setMinimumHeight(34)
+        self.btn_pick_session.setStyleSheet("background:#1e3a5f;color:white;border:none;border-radius:8px;font-weight:bold;padding:0 12px;")
+        self.btn_pick_session.clicked.connect(self._open_session_picker)
+        btn_refresh = QPushButton("Làm mới")
+        btn_refresh.setMinimumHeight(34)
+        btn_refresh.clicked.connect(self._load_sessions)
+        sess_btn_row.addWidget(self.btn_pick_session, 1)
+        sess_btn_row.addWidget(btn_refresh)
+        c_lay.addLayout(sess_btn_row)
+
+        # Round selector (unified 2 modes)
+        self.lbl_round_title = QLabel("Lượt điểm danh")
+        self.lbl_round_title.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        self.lbl_round_title.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        c_lay.addWidget(self.lbl_round_title)
 
         round_btns = QHBoxLayout()
         round_btns.setSpacing(8)
         self.btn_round_in = QPushButton("Đầu ca (Check-in)")
         self.btn_round_in.setMinimumHeight(36)
-        self.btn_round_in.clicked.connect(lambda: self._select_round_kind("IN"))
+        self.btn_round_in.clicked.connect(lambda: self._select_round_kind(False))
         self.btn_round_out = QPushButton("Cuối ca (Check-out)")
         self.btn_round_out.setMinimumHeight(36)
-        self.btn_round_out.clicked.connect(lambda: self._select_round_kind("OUT"))
+        self.btn_round_out.clicked.connect(lambda: self._select_round_kind(True))
         round_btns.addWidget(self.btn_round_in, 1)
         round_btns.addWidget(self.btn_round_out, 1)
         c_lay.addLayout(round_btns)
 
-        self.round_combo = QComboBox()
-        self.round_combo.setMinimumHeight(34)
-        self.round_combo.currentIndexChanged.connect(self._sync_round_buttons)
-        c_lay.addWidget(self.round_combo)
+        # Quick manual MSSV input (unified with Web & APK)
+        mssv_row = QHBoxLayout()
+        mssv_row.setSpacing(6)
+        self.mssv_input = QLineEdit()
+        self.mssv_input.setPlaceholderText("Hoặc nhập MSSV rồi nhấn Enter...")
+        self.mssv_input.setMinimumHeight(34)
+        self.mssv_input.returnPressed.connect(self._submit_manual_mssv)
+        btn_mssv = QPushButton("Điểm danh")
+        btn_mssv.setMinimumHeight(34)
+        btn_mssv.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:6px;font-weight:bold;padding:0 12px;")
+        btn_mssv.clicked.connect(self._submit_manual_mssv)
+        mssv_row.addWidget(self.mssv_input, 1)
+        mssv_row.addWidget(btn_mssv)
+        c_lay.addLayout(mssv_row)
 
         self.chk_web_bridge = QCheckBox("Chuyển tiếp ACR1252 lên trình duyệt Web PC")
         self.chk_web_bridge.setChecked(True)
@@ -685,18 +874,19 @@ class NfcPortableWindow(QMainWindow):
         c_lay.addWidget(self.chk_web_only)
         left_col.addWidget(ctrl_card)
 
+        # Result Card
         self.result_frame = QFrame()
         self.result_frame.setObjectName("resultCard")
-        self.result_frame.setFixedWidth(370)
+        self.result_frame.setFixedWidth(390)
         self.result_frame.setStyleSheet("#resultCard { background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #94a3b8; border-radius: 12px; }")
         r_lay = QVBoxLayout(self.result_frame)
-        r_lay.setContentsMargins(18, 16, 18, 16)
-        r_lay.setSpacing(6)
+        r_lay.setContentsMargins(16, 14, 16, 14)
+        r_lay.setSpacing(5)
 
-        self.lbl_result_badge = QLabel("CHẾ ĐỘ QUÉT THẺ NFC")
+        self.lbl_result_badge = QLabel("SẴN SÀNG QUÉT THẺ NFC")
         self.lbl_result_badge.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 700; background: transparent; border: none;")
-        self.lbl_result_status = QLabel("Chờ chạm thẻ sinh viên...")
-        self.lbl_result_status.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+        self.lbl_result_status = QLabel("Chờ chạm thẻ sinh viên hoặc nhập MSSV...")
+        self.lbl_result_status.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         self.lbl_result_status.setWordWrap(True)
         self.lbl_result_status.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         self.lbl_result_detail = QLabel("Đặt thẻ NFC lên đầu đọc PC/SC để ghi nhận điểm danh.")
@@ -707,17 +897,18 @@ class NfcPortableWindow(QMainWindow):
         r_lay.addWidget(self.lbl_result_detail)
         left_col.addWidget(self.result_frame)
 
+        # KPI Cards
         kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
+        kpi_row.setSpacing(8)
 
         def make_kpi(label_text: str, color: str):
             card = QFrame()
             card.setObjectName("kpiCard")
             card.setStyleSheet("#kpiCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }")
             lay = QVBoxLayout(card)
-            lay.setContentsMargins(12, 10, 12, 10)
+            lay.setContentsMargins(10, 8, 10, 8)
             val = QLabel("0")
-            val.setFont(QFont("Segoe UI", 18, QFont.Weight.Bold))
+            val.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
             val.setStyleSheet(f"color: {color}; background: transparent; border: none;")
             lbl = QLabel(label_text)
             lbl.setStyleSheet("color: #64748b; font-size: 11px; background: transparent; border: none;")
@@ -725,75 +916,125 @@ class NfcPortableWindow(QMainWindow):
             lay.addWidget(lbl)
             return card, val
 
-        c_in, self.lbl_kpi_in = make_kpi("Đầu ca", "#1e3a5f")
-        c_out, self.lbl_kpi_out = make_kpi("Cuối ca", "#4f46e5")
-        c_done, self.lbl_kpi_done = make_kpi("Đủ Vào/Ra", "#059669")
-        c_miss, self.lbl_kpi_miss = make_kpi("Thiếu Ra", "#d97706")
-        kpi_row.addWidget(c_in)
-        kpi_row.addWidget(c_out)
-        kpi_row.addWidget(c_done)
-        kpi_row.addWidget(c_miss)
+        self.kpi_in_card, self.lbl_kpi_in = make_kpi("Đầu ca", "#1e3a5f")
+        self.kpi_out_card, self.lbl_kpi_out = make_kpi("Cuối ca", "#4f46e5")
+        self.kpi_done_card, self.lbl_kpi_done = make_kpi("Đủ Vào/Ra", "#059669")
+        self.kpi_miss_card, self.lbl_kpi_miss = make_kpi("Thiếu Ra", "#d97706")
+        kpi_row.addWidget(self.kpi_in_card)
+        kpi_row.addWidget(self.kpi_out_card)
+        kpi_row.addWidget(self.kpi_done_card)
+        kpi_row.addWidget(self.kpi_miss_card)
         left_col.addLayout(kpi_row)
         left_col.addStretch()
         body.addLayout(left_col)
 
+        # Right Column: Table Card (Unified with Web: Search + Filter + Pagination + Excel Export, NO volunteer approval)
         table_card = QFrame()
         table_card.setObjectName("tableCard")
         table_card.setStyleSheet("#tableCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
         t_lay = QVBoxLayout(table_card)
-        t_lay.setContentsMargins(14, 14, 14, 14)
-        t_lay.setSpacing(10)
+        t_lay.setContentsMargins(14, 12, 14, 12)
+        t_lay.setSpacing(8)
 
         tbl_css = (
             "QTableWidget { background: #ffffff; border: none; outline: none; }"
-            "QTableWidget::item { border-bottom: 1px solid #f1f5f9; padding: 6px 8px; }"
+            "QTableWidget::item { border-bottom: 1px solid #f1f5f9; padding: 5px 8px; }"
             "QHeaderView::section { background: #f8fafc; color: #475569; padding: 8px; border: none; border-bottom: 1px solid #e2e8f0; font-weight: 600; font-size: 12px; }"
         )
 
         self.right_tabs = QTabWidget()
 
-        # Tab 1: Paired Check-in / Check-out Summary
+        # Tab 1: Attendance List / Paired Summary
         sum_tab = QWidget()
         s_lay = QVBoxLayout(sum_tab)
-        s_lay.setContentsMargins(6, 10, 6, 6)
+        s_lay.setContentsMargins(6, 8, 6, 6)
         s_lay.setSpacing(8)
 
         s_hdr = QHBoxLayout()
-        self.lbl_sum_title = QLabel("Tổng hợp Đầu ca & Cuối ca")
-        self.lbl_sum_title.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        self.lbl_sum_title.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        s_hdr.setSpacing(8)
+        self.search_summary_input = QLineEdit()
+        self.search_summary_input.setPlaceholderText("Tìm MSSV / Họ tên / Đơn vị...")
+        self.search_summary_input.setMinimumHeight(32)
+        self.search_summary_input.textChanged.connect(self._on_summary_search_changed)
+
+        self.filter_combo = QComboBox()
+        self.filter_combo.setMinimumHeight(32)
+        self.filter_combo.addItem("Tất cả", "ALL")
+        self.filter_combo.addItem("Đủ Đầu & Cuối ca", "COMPLETED")
+        self.filter_combo.addItem("Thiếu Cuối ca", "MISSING_CHECK_OUT")
+        self.filter_combo.currentIndexChanged.connect(self._on_summary_filter_changed)
+
+        self.btn_export_excel = QPushButton("Xuất Excel")
+        self.btn_export_excel.setMinimumHeight(32)
+        self.btn_export_excel.setStyleSheet("background:#059669;color:white;border:none;border-radius:6px;padding:0 12px;font-weight:bold;")
+        self.btn_export_excel.clicked.connect(self._export_excel)
+        self.btn_export_excel.setVisible(self.auth_info.get("mode") == "ADMIN")
+
         btn_sum_ref = QPushButton("Làm mới")
+        btn_sum_ref.setMinimumHeight(32)
         btn_sum_ref.clicked.connect(self._load_summary)
-        self.btn_approve_done = QPushButton("Duyệt & Cộng ngày TN (0 SV đủ)")
-        self.btn_approve_done.setStyleSheet("background:#059669;color:white;border:none;border-radius:6px;padding:6px 12px;font-weight:bold;")
-        self.btn_approve_done.clicked.connect(self._approve_completed)
-        self.btn_approve_done.setVisible(False)
-        s_hdr.addWidget(self.lbl_sum_title)
-        s_hdr.addStretch()
-        s_hdr.addWidget(self.btn_approve_done)
+
+        s_hdr.addWidget(self.search_summary_input, 1)
+        s_hdr.addWidget(self.filter_combo)
+        s_hdr.addWidget(self.btn_export_excel)
         s_hdr.addWidget(btn_sum_ref)
         s_lay.addLayout(s_hdr)
 
-        self.summary_table = QTableWidget(0, 6)
-        self.summary_table.setHorizontalHeaderLabels(["MSSV", "Họ và tên", "Đầu ca (Vào)", "Cuối ca (Ra)", "Thời lượng", "Trạng thái"])
+        self.summary_table = QTableWidget(0, 7)
+        self.summary_table.setHorizontalHeaderLabels(["STT", "MSSV", "Họ và tên", "Đơn vị", "Đầu ca (Vào)", "Cuối ca (Ra)", "Trạng thái"])
         self.summary_table.verticalHeader().setVisible(False)
-        self.summary_table.verticalHeader().setDefaultSectionSize(36)
+        self.summary_table.verticalHeader().setDefaultSectionSize(34)
         self.summary_table.setShowGrid(False)
         self.summary_table.setStyleSheet(tbl_css)
         self.summary_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.summary_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.summary_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         self.summary_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         s_lay.addWidget(self.summary_table, 1)
 
-        # Tab 2: Live NFC Scan History
+        # Pagination bar (unified with Web)
+        pag_bar = QHBoxLayout()
+        pag_bar.setSpacing(6)
+        self.lbl_pag_info = QLabel("Hiển thị 0 sinh viên")
+        self.lbl_pag_info.setStyleSheet("color: #475569; font-size: 12px;")
+        self.page_size_combo = QComboBox()
+        self.page_size_combo.addItem("50 / trang", 50)
+        self.page_size_combo.addItem("100 / trang", 100)
+        self.page_size_combo.addItem("200 / trang", 200)
+        self.page_size_combo.currentIndexChanged.connect(self._on_page_size_changed)
+
+        self.btn_first = QPushButton("«")
+        self.btn_prev = QPushButton("‹ Trước")
+        self.lbl_page_num = QLabel("Trang 1 / 1")
+        self.lbl_page_num.setStyleSheet("font-weight: bold; color: #0f172a; padding: 0 6px;")
+        self.btn_next = QPushButton("Sau ›")
+        self.btn_last = QPushButton("»")
+
+        self.btn_first.clicked.connect(lambda: self._go_page(1))
+        self.btn_prev.clicked.connect(lambda: self._go_page(self.summary_page - 1))
+        self.btn_next.clicked.connect(lambda: self._go_page(self.summary_page + 1))
+        self.btn_last.clicked.connect(lambda: self._go_page(999999))
+
+        pag_bar.addWidget(self.lbl_pag_info)
+        pag_bar.addWidget(self.page_size_combo)
+        pag_bar.addStretch()
+        pag_bar.addWidget(self.btn_first)
+        pag_bar.addWidget(self.btn_prev)
+        pag_bar.addWidget(self.lbl_page_num)
+        pag_bar.addWidget(self.btn_next)
+        pag_bar.addWidget(self.btn_last)
+        s_lay.addLayout(pag_bar)
+
+        # Tab 2: Live Scan History on this PC
         hist_tab = QWidget()
         h2_lay = QVBoxLayout(hist_tab)
-        h2_lay.setContentsMargins(6, 10, 6, 6)
+        h2_lay.setContentsMargins(6, 8, 6, 6)
         h2_lay.setSpacing(8)
 
         t_hdr = QHBoxLayout()
-        lbl_hist = QLabel("Nhật ký quét thẻ NFC")
+        lbl_hist = QLabel("Nhật ký quét trực tiếp trên máy này")
         lbl_hist.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         lbl_hist.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         btn_clear = QPushButton("Xóa bảng tạm")
@@ -806,7 +1047,7 @@ class NfcPortableWindow(QMainWindow):
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Thời gian", "MSSV / UID", "Họ và tên", "Trạng thái", "Chi tiết"])
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setShowGrid(False)
         self.table.setStyleSheet(tbl_css)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -815,8 +1056,8 @@ class NfcPortableWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         h2_lay.addWidget(self.table, 1)
 
-        self.right_tabs.addTab(sum_tab, "Tổng hợp Đầu / Cuối ca")
-        self.right_tabs.addTab(hist_tab, "Nhật ký quét thẻ NFC")
+        self.right_tabs.addTab(sum_tab, "Danh sách điểm danh")
+        self.right_tabs.addTab(hist_tab, "Nhật ký quét trực tiếp")
         t_lay.addWidget(self.right_tabs, 1)
 
         body.addWidget(table_card, 1)
@@ -826,6 +1067,9 @@ class NfcPortableWindow(QMainWindow):
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         footer.setStyleSheet("color: #94a3b8; font-size: 11px; background: transparent; border: none;")
         root.addWidget(footer)
+
+    def _current_session(self) -> Optional[dict]:
+        return next((s for s in self.sessions_data if s.get("id") == self.selected_session_id), None)
 
     def _load_sessions(self):
         if getattr(self, "_sess_worker", None) and self._sess_worker.isRunning():
@@ -838,154 +1082,265 @@ class NfcPortableWindow(QMainWindow):
         if err:
             return
         self.sessions_data = sessions
+        open_cnt = sum(1 for s in sessions if s.get("status") == "OPEN")
         now_str = datetime.now().strftime("%H:%M:%S")
-        self.lbl_open_count.setText(f"Đang mở: {len(sessions)} buổi ({now_str})")
-        current_id = self.session_combo.currentData()
-        self.session_combo.blockSignals(True)
-        self.session_combo.clear()
-        if not sessions:
-            self.session_combo.addItem("— Chưa có buổi điểm danh đang mở —", None)
-        restore_idx = 0
-        for idx, s in enumerate(sessions):
-            self.session_combo.addItem(f"{s.get('name')} ({s.get('status')})", s.get("id"))
-            if current_id and s.get("id") == current_id:
-                restore_idx = idx
-        self.session_combo.setCurrentIndex(restore_idx)
-        self.session_combo.blockSignals(False)
-        self._update_rounds_combo()
+        self.lbl_open_count.setText(f"Đang mở: {open_cnt} / Tổng: {len(sessions)} buổi ({now_str})")
+        self.btn_pick_session.setText(f"Chọn buổi điểm danh ({len(sessions)})...")
 
-    def _update_rounds_combo(self):
-        sid = self.session_combo.currentData()
-        current_rid = self.round_combo.currentData()
-        self.round_combo.blockSignals(True)
-        self.round_combo.clear()
-        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
-        rounds = (sess.get("rounds") or []) if sess else []
-        restore_idx = 0
-        if not rounds:
-            self.round_combo.addItem("— Mặc định theo buổi —", None)
-        else:
-            for idx, r in enumerate(rounds):
-                label = f"Lượt {r.get('roundNumber', idx + 1)}: {r.get('roundName', '')}"
-                self.round_combo.addItem(label, r.get("id"))
-                if current_rid and r.get("id") == current_rid:
-                    restore_idx = idx
-        self.round_combo.setCurrentIndex(restore_idx)
-        self.round_combo.blockSignals(False)
-        self._sync_round_buttons()
+        if not sessions:
+            self.selected_session_id = None
+            self.selected_round_id = None
+            self._sync_session_ui()
+            return
+
+        if not self.selected_session_id or not any(s.get("id") == self.selected_session_id for s in sessions):
+            # Prefer first OPEN session, else newest session
+            first_open = next((s for s in sessions if s.get("status") == "OPEN"), sessions[0])
+            self.selected_session_id = first_open.get("id")
+            self.selected_round_id = None
+            self.summary_page = 1
+
+        self._sync_session_ui()
         self._load_summary()
 
-    def _select_round_kind(self, kind: str):
-        sid = self.session_combo.currentData()
-        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
-        rounds = (sess.get("rounds") or []) if sess else []
-        for idx, r in enumerate(rounds):
-            rt = str(r.get("roundType") or "").upper()
-            rn = r.get("roundNumber") or 0
-            rname = str(r.get("roundName") or "").lower()
-            is_out = rt == "CHECK_OUT" or rn == 2 or "cuối ca" in rname or "check-out" in rname
-            if (kind == "IN" and not is_out) or (kind == "OUT" and is_out):
-                self.round_combo.setCurrentIndex(idx)
-                break
-        self._sync_round_buttons()
+    def _open_session_picker(self):
+        if not self.sessions_data:
+            QMessageBox.information(self, "Thông báo", "Chưa có buổi điểm danh nào.")
+            return
+        dlg = SessionPickerDialog(self.sessions_data, self.selected_session_id, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.selected_id:
+            if dlg.selected_id != self.selected_session_id:
+                self.selected_session_id = dlg.selected_id
+                self.selected_round_id = None
+                self.summary_page = 1
+                self.search_summary_input.setText("")
+                self.filter_combo.setCurrentIndex(0)
+                self._sync_session_ui()
+                self._load_summary()
 
-    def _sync_round_buttons(self):
-        idx = self.round_combo.currentIndex()
-        sid = self.session_combo.currentData()
-        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
-        rounds = (sess.get("rounds") or []) if sess else []
-        stype = str((sess or {}).get("sessionType") or "").upper()
-        is_single = stype in ("SINGLE_ROUND", "FREE") or len(rounds) <= 1
-
-        if is_single:
-            self.btn_round_in.setText("Điểm danh (1 lượt)")
-            self.btn_round_in.setStyleSheet("background:#1e3a5f;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
+    def _sync_session_ui(self):
+        sess = self._current_session()
+        if not sess:
+            self.lbl_session_name.setText("— Chưa có buổi điểm danh —")
+            self.lbl_session_meta.setText("")
+            self.btn_round_in.setVisible(False)
             self.btn_round_out.setVisible(False)
             return
 
-        self.btn_round_in.setText("Đầu ca (Check-in)")
-        self.btn_round_out.setVisible(True)
-        is_out = False
-        if 0 <= idx < len(rounds):
-            r = rounds[idx]
-            rt = str(r.get("roundType") or "").upper()
-            rn = r.get("roundNumber") or 0
-            rname = str(r.get("roundName") or "").lower()
-            is_out = rt == "CHECK_OUT" or rn == 2 or "cuối ca" in rname or "check-out" in rname
-        if is_out:
-            self.btn_round_in.setStyleSheet("background:#ffffff;color:#475569;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;")
-            self.btn_round_out.setStyleSheet("background:#4f46e5;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
-        else:
+        is_single = is_single_round_session(sess)
+        st = sess.get("status")
+        st_txt = "Đang mở" if st == "OPEN" else ("Tạm dừng" if st == "PAUSED" else "Đã kết thúc")
+        mode_txt = "Điểm danh 1 lượt" if is_single else "Đầu ca & Cuối ca (2 lượt)"
+        self.lbl_session_name.setText(str(sess.get("name") or ""))
+        self.lbl_session_meta.setText(f"{mode_txt}  •  {st_txt}")
+        self.lbl_session_meta.setStyleSheet(
+            f"color: {'#059669' if st == 'OPEN' else '#64748b'}; font-size: 11px; font-weight: 600; background: transparent; border: none;"
+        )
+
+        rounds = sess.get("rounds") or []
+        if not self.selected_round_id or not any(r.get("id") == self.selected_round_id for r in rounds):
+            open_r = next((r for r in rounds if r.get("status") == "OPEN"), rounds[0] if rounds else None)
+            self.selected_round_id = open_r.get("id") if open_r else None
+
+        self.btn_round_in.setVisible(True)
+        if is_single:
+            self.lbl_round_title.setText("Chế độ buổi điểm danh")
+            self.btn_round_in.setText("Điểm danh (1 lượt)")
             self.btn_round_in.setStyleSheet("background:#1e3a5f;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
-            self.btn_round_out.setStyleSheet("background:#ffffff;color:#475569;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;")
+            self.btn_round_out.setVisible(False)
+            self.filter_combo.setVisible(False)
+            self.kpi_out_card.setVisible(False)
+            self.kpi_done_card.setVisible(False)
+            self.kpi_miss_card.setVisible(False)
+            self.btn_export_excel.setText("Xuất Excel")
+        else:
+            self.lbl_round_title.setText("Chọn lượt đang quét")
+            self.btn_round_in.setText("Đầu ca (Check-in)")
+            self.btn_round_out.setVisible(True)
+            self.filter_combo.setVisible(True)
+            self.kpi_out_card.setVisible(True)
+            self.kpi_done_card.setVisible(True)
+            self.kpi_miss_card.setVisible(True)
+            self.btn_export_excel.setText("Xuất Excel (2 sheet)")
+            active_r = next((r for r in rounds if r.get("id") == self.selected_round_id), None)
+            is_out = bool(active_r and is_round_checkout(active_r))
+            if is_out:
+                self.btn_round_in.setStyleSheet("background:#ffffff;color:#475569;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;")
+                self.btn_round_out.setStyleSheet("background:#4f46e5;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
+            else:
+                self.btn_round_in.setStyleSheet("background:#1e3a5f;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
+                self.btn_round_out.setStyleSheet("background:#ffffff;color:#475569;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;")
+
+    def _select_round_kind(self, want_out: bool):
+        sess = self._current_session()
+        if not sess:
+            return
+        rounds = sess.get("rounds") or []
+        match = next((r for r in rounds if is_round_checkout(r) == want_out), None)
+        if match:
+            self.selected_round_id = match.get("id")
+            self._sync_session_ui()
 
     def _load_summary(self):
-        if self.auth_info.get("mode") == "WEB_BRIDGE":
-            return
-        sid = self.session_combo.currentData()
-        if not sid:
+        if self.auth_info.get("mode") == "WEB_BRIDGE" or not self.selected_session_id:
             return
         if getattr(self, "_sum_worker", None) and self._sum_worker.isRunning():
             return
-        self._sum_worker = SummaryFetchWorker(self.http_session, self.auth_info["server_url"], self.auth_info["headers"], sid)
+        self._sum_worker = SummaryFetchWorker(
+            self.http_session,
+            self.auth_info["server_url"],
+            self.auth_info["headers"],
+            self.selected_session_id,
+        )
         self._sum_worker.loaded.connect(self._on_summary_loaded)
         self._sum_worker.start()
 
-    def _on_summary_loaded(self, stats: dict, rows: list, err: str):
-        if err:
+    def _on_summary_loaded(self, session_id: str, stats: dict, rows: list, err: str):
+        if err or session_id != self.selected_session_id:
             return
-        is_single_mode = str(stats.get("sessionMode") or "").upper() == "SINGLE_ROUND"
-        self.lbl_kpi_in.setText(str(stats.get("checkedInCount", 0)))
-        self.lbl_kpi_out.setText("—" if is_single_mode else str(stats.get("checkedOutCount", 0)))
-        done_cnt = int(stats.get("completedCount", 0))
-        self.lbl_kpi_done.setText(str(done_cnt))
-        self.lbl_kpi_miss.setText("0" if is_single_mode else str(stats.get("missingCheckOutCount", 0)))
+        self.summary_is_single = str(stats.get("sessionMode") or "").upper() == "SINGLE_ROUND" or is_single_round_session(self._current_session())
+        self.summary_rows_all = rows
 
-        sid = self.session_combo.currentData()
-        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
-        has_act = bool(sess and sess.get("activityId"))
-        can_approve = (not is_single_mode) and has_act and self.auth_info.get("mode") == "ADMIN"
-        self.btn_approve_done.setVisible(can_approve)
-        self.btn_approve_done.setText(f"Duyệt & Cộng ngày TN ({done_cnt} SV đủ)")
-        self.btn_approve_done.setEnabled(done_cnt > 0)
+        c_in = int(stats.get("checkedInCount", len(rows)))
+        c_out = int(stats.get("checkedOutCount", 0))
+        c_done = int(stats.get("completedCount", len(rows)))
+        c_miss = int(stats.get("missingCheckOutCount", 0))
 
-        self.summary_table.setRowCount(len(rows))
-        for i, r in enumerate(rows):
-            cin = str(r.get("checkInTime") or "")[11:19] if r.get("checkInTime") else "—"
-            cout = "—" if is_single_mode else (str(r.get("checkOutTime") or "")[11:19] if r.get("checkOutTime") else "Chưa ra")
-            dur = "—" if is_single_mode else (f"{r['durationMinutes']}p" if r.get("durationMinutes") is not None else "—")
+        self.lbl_kpi_in.setText(str(c_in))
+        self.lbl_kpi_out.setText(str(c_out))
+        self.lbl_kpi_done.setText(str(c_done))
+        self.lbl_kpi_miss.setText(str(c_miss))
+
+        tab_title = f"Danh sách đã điểm danh ({len(rows)})" if self.summary_is_single else f"Tổng hợp Đầu / Cuối ca ({len(rows)})"
+        self.right_tabs.setTabText(0, tab_title)
+        self._render_summary_page()
+
+    def _filtered_summary_rows(self) -> list[dict]:
+        q = normalize_vn(self.search_summary_input.text())
+        out = []
+        for r in self.summary_rows_all:
+            if not self.summary_is_single and self.summary_filter != "ALL":
+                if r.get("status") != self.summary_filter:
+                    continue
+            if q:
+                hay = normalize_vn(f"{r.get('studentNo', '')} {r.get('fullName', '')} {r.get('department', '')}")
+                if q not in hay:
+                    continue
+            out.append(r)
+        return out
+
+    def _render_summary_page(self):
+        rows = self._filtered_summary_rows()
+        total = len(rows)
+        total_pages = max(1, math.ceil(total / self.summary_limit))
+        self.summary_page = max(1, min(self.summary_page, total_pages))
+        start_idx = (self.summary_page - 1) * self.summary_limit
+        page_rows = rows[start_idx : start_idx + self.summary_limit]
+
+        if self.summary_is_single:
+            self.summary_table.setColumnCount(6)
+            self.summary_table.setHorizontalHeaderLabels(["STT", "MSSV", "Họ và tên", "Đơn vị", "Thời gian", "Trạng thái"])
+            self.summary_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            self.summary_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            self.summary_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+            self.summary_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+            self.summary_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        else:
+            self.summary_table.setColumnCount(7)
+            self.summary_table.setHorizontalHeaderLabels(["STT", "MSSV", "Họ và tên", "Đơn vị", "Đầu ca (Vào)", "Cuối ca (Ra)", "Trạng thái"])
+            self.summary_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            self.summary_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            self.summary_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+            self.summary_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+            self.summary_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+
+        self.summary_table.setRowCount(len(page_rows))
+        for i, r in enumerate(page_rows):
+            stt = str(start_idx + i + 1)
+            mssv = str(r.get("studentNo") or "")
+            fname = str(r.get("fullName") or "")
+            dept = str(r.get("department") or "—")
             st = r.get("status", "")
-            st_txt = "Đã điểm danh" if is_single_mode else ("Đủ Vào & Ra" if st == "COMPLETED" else "Thiếu Cuối ca")
-            if r.get("approvedVolunteer"):
-                st_txt += " (Đã cộng TN)"
-            for col, val in enumerate([r.get("studentNo", ""), r.get("fullName", ""), cin, cout, dur, st_txt]):
-                it = QTableWidgetItem(str(val))
-                if col == 5:
-                    it.setForeground(QColor("#059669" if st == "COMPLETED" else "#d97706"))
+            if self.summary_is_single:
+                t_txt = format_vn_time(r.get("checkInTime"), date_and_time=True)
+                vals = [stt, mssv, fname, dept, t_txt, "Đã điểm danh"]
+                status_col = 5
+                is_done = True
+            else:
+                cin = format_vn_time(r.get("checkInTime"), date_and_time=False)
+                cout = format_vn_time(r.get("checkOutTime"), date_and_time=False) if r.get("checkOutTime") else "Chưa ra"
+                dur = r.get("durationMinutes")
+                st_txt = f"Đủ Vào & Ra ({dur}p)" if (st == "COMPLETED" and dur is not None) else ("Đủ Vào & Ra" if st == "COMPLETED" else "Thiếu Cuối ca")
+                vals = [stt, mssv, fname, dept, cin, cout, st_txt]
+                status_col = 6
+                is_done = st == "COMPLETED"
+
+            for col, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                if col == status_col:
+                    it.setForeground(QColor("#059669" if is_done else "#d97706"))
                     f = it.font()
                     f.setBold(True)
                     it.setFont(f)
                 self.summary_table.setItem(i, col, it)
 
-    def _approve_completed(self):
-        sid = self.session_combo.currentData()
-        if not sid:
+        if total == 0:
+            self.lbl_pag_info.setText("Hiển thị 0 sinh viên")
+        else:
+            self.lbl_pag_info.setText(f"Hiển thị {start_idx + 1}–{min(total, start_idx + self.summary_limit)} / {total} sinh viên")
+        self.lbl_page_num.setText(f"Trang {self.summary_page} / {total_pages}")
+        self.btn_first.setEnabled(self.summary_page > 1)
+        self.btn_prev.setEnabled(self.summary_page > 1)
+        self.btn_next.setEnabled(self.summary_page < total_pages)
+        self.btn_last.setEnabled(self.summary_page < total_pages)
+
+    def _on_summary_search_changed(self, _text: str):
+        self.summary_page = 1
+        self._render_summary_page()
+
+    def _on_summary_filter_changed(self, _idx: int):
+        self.summary_filter = self.filter_combo.currentData() or "ALL"
+        self.summary_page = 1
+        self._render_summary_page()
+
+    def _on_page_size_changed(self, _idx: int):
+        self.summary_limit = int(self.page_size_combo.currentData() or 50)
+        self.summary_page = 1
+        self._render_summary_page()
+
+    def _go_page(self, page: int):
+        self.summary_page = max(1, page)
+        self._render_summary_page()
+
+    def _export_excel(self):
+        sess = self._current_session()
+        if not sess:
+            return
+        default_name = f"{sanitize_filename(sess.get('name', ''), 'diem-danh')}.xlsx"
+        save_path, _ = QFileDialog.getSaveFileName(self, "Lưu file Excel điểm danh", default_name, "Excel Files (*.xlsx)")
+        if not save_path:
             return
         try:
-            res = self.http_session.post(
-                f"{self.auth_info['server_url']}/api/attendance/sessions/{sid}/approve-completed",
+            res = self.http_session.get(
+                f"{self.auth_info['server_url']}/api/attendance/sessions/{sess['id']}/export",
                 headers=self.auth_info["headers"],
-                json={},
-                timeout=20,
+                timeout=30,
             )
-            data = res.json()
-            if res.ok and data.get("success"):
-                QMessageBox.information(self, "Thành công", data.get("message", "Đã duyệt & cộng ngày tình nguyện"))
-                self._load_summary()
-            else:
-                QMessageBox.warning(self, "Thông báo", data.get("message", "Không thể duyệt"))
+            if not res.ok:
+                QMessageBox.warning(self, "Lỗi xuất Excel", f"Server trả về HTTP {res.status_code}")
+                return
+            with open(save_path, "wb") as f:
+                f.write(res.content)
+            QMessageBox.information(self, "Xuất Excel thành công", f"Đã lưu file:\n{save_path}")
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", str(e))
+            QMessageBox.critical(self, "Lỗi xuất Excel", str(e))
+
+    def _submit_manual_mssv(self):
+        val = self.mssv_input.text().strip()
+        if not val:
+            return
+        self.mssv_input.clear()
+        self._dispatch_scan("MSSV", val)
 
     def _on_nfc_status(self, msg: str, reader_name: str, is_ready: bool):
         color = "#059669" if is_ready else "#64748b"
@@ -1005,20 +1360,23 @@ class NfcPortableWindow(QMainWindow):
             self.lbl_result_status.setText(uid)
             self.lbl_result_detail.setText(f"Đã gửi UID qua ws://127.0.0.1:8765 ({reader_name})")
             return
+        self._dispatch_scan("NFC", uid)
 
-        worker = NfcScanWorker(
+    def _dispatch_scan(self, mode: str, value: str):
+        worker = ScanWorker(
             self.http_session,
             self.auth_info["server_url"],
             self.auth_info["headers"],
-            uid,
-            self.session_combo.currentData(),
-            self.round_combo.currentData(),
+            mode,
+            value,
+            self.selected_session_id,
+            self.selected_round_id,
         )
         worker.finished.connect(self._on_scan_result)
         self.workers.append(worker)
         worker.start()
 
-    def _on_scan_result(self, uid: str, data: dict):
+    def _on_scan_result(self, mode: str, raw_val: str, data: dict):
         att = data.get("attendance") or {}
         att_status = str(att.get("status") or "").upper()
         round_name = str(att.get("roundName") or "")
@@ -1027,22 +1385,20 @@ class NfcPortableWindow(QMainWindow):
         message = f"[{round_name}] {base_msg}" if round_name else base_msg
         student = data.get("student") or {}
         full_name = student.get("fullName") or "—"
-        student_no = student.get("studentNo") or uid
+        student_no = student.get("studentNo") or raw_val
 
         is_dup = "DUPLICATE" in status
         is_blocked = status in ("MISSING_CHECK_IN", "ROUND_CLOSED", "SESSION_CLOSED", "NOT_REGISTERED")
         is_ok = not is_dup and not is_blocked and (status in ("SUCCESS", "RECORDED", "OK", "RFID_REGISTERED", "RFID_REPLACED") or data.get("success") is True)
 
         if is_dup:
-            self.count_dup += 1
             play_beep("warn")
             self.result_frame.setStyleSheet("#resultCard { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 12px; }")
-            self.lbl_result_badge.setText("ĐÃ ĐIỂM DANH TRƯỚC ĐÓ")
+            self.lbl_result_badge.setText("ĐÃ ĐIỂM DANH LƯỢT NÀY")
             self.lbl_result_badge.setStyleSheet("color: #d97706; font-size: 11px; font-weight: 700; background: transparent; border: none;")
             self.lbl_result_status.setText(f"{full_name} ({student_no})")
             badge_color = QColor("#d97706")
         elif is_ok:
-            self.count_ok += 1
             play_beep("ok")
             self.result_frame.setStyleSheet("#resultCard { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #22c55e; border-radius: 12px; }")
             self.lbl_result_badge.setText("ĐIỂM DANH THÀNH CÔNG")
@@ -1051,12 +1407,11 @@ class NfcPortableWindow(QMainWindow):
             badge_color = QColor("#059669")
             self._load_summary()
         else:
-            self.count_err += 1
             play_beep("err")
             self.result_frame.setStyleSheet("#resultCard { background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #ef4444; border-radius: 12px; }")
-            self.lbl_result_badge.setText("CHƯA ĐIỂM DANH ĐẦU CA" if status == "MISSING_CHECK_IN" else "KHÔNG THÀNH CÔNG")
+            self.lbl_result_badge.setText("CHƯA ĐIỂM DANH ĐẦU CA" if status == "MISSING_CHECK_IN" else f"KHÔNG THÀNH CÔNG ({mode})")
             self.lbl_result_badge.setStyleSheet("color: #dc2626; font-size: 11px; font-weight: 700; background: transparent; border: none;")
-            self.lbl_result_status.setText(f"{full_name} ({student_no})" if full_name != "—" else uid)
+            self.lbl_result_status.setText(f"{full_name} ({student_no})" if full_name != "—" else raw_val)
             badge_color = QColor("#dc2626")
 
         self.lbl_result_detail.setText(message)
@@ -1074,7 +1429,6 @@ class NfcPortableWindow(QMainWindow):
 
     def _clear_table(self):
         self.table.setRowCount(0)
-        self.count_ok = self.count_dup = self.count_err = 0
 
     def closeEvent(self, event):
         if hasattr(self, "ws_bridge"):
@@ -1099,9 +1453,10 @@ def apply_light_theme(app: QApplication):
     app.setStyleSheet(
         """
         QMainWindow, QDialog, QWidget { background-color: #f8fafc; color: #0f172a; font-family: "Segoe UI"; }
-        QLineEdit, QComboBox { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px; }
+        QLineEdit, QComboBox { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; }
         QPushButton { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; }
         QPushButton:hover { background: #f1f5f9; }
+        QPushButton:disabled { color: #94a3b8; background: #f8fafc; }
         """
     )
 
