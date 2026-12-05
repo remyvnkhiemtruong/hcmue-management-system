@@ -725,15 +725,21 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                     val json = JSONObject(res.body?.string() ?: "{}")
                     val st = json.optJSONObject("stats") ?: return@use
                     val arr = json.optJSONArray("data") ?: JSONArray()
+                    val sessionMode = json.optString("sessionMode", st.optString("sessionMode", "CHECK_IN_OUT"))
+                    val isSingleMode = sessionMode.equals("SINGLE_ROUND", true)
                     val cIn = st.optInt("checkedInCount", 0)
                     val cOut = st.optInt("checkedOutCount", 0)
                     val cDone = st.optInt("completedCount", 0)
                     val cMiss = st.optInt("missingCheckOutCount", 0)
 
                     uiHandler.post {
-                        lblStats.text = "Đầu ca: $cIn  •  Cuối ca: $cOut  •  Đủ Vào/Ra: $cDone  •  Thiếu ra: $cMiss"
+                        lblStats.text = if (isSingleMode) {
+                            "Chế độ 1 lượt  •  Đã điểm danh: $cDone SV"
+                        } else {
+                            "Đầu ca: $cIn  •  Cuối ca: $cOut  •  Đủ Vào/Ra: $cDone  •  Thiếu ra: $cMiss"
+                        }
                         val sess = currentSession()
-                        val showApprove = isAdminSession && !sess?.activityId.isNullOrBlank()
+                        val showApprove = !isSingleMode && isAdminSession && !sess?.activityId.isNullOrBlank()
                         btnApproveCompleted.visibility = if (showApprove) View.VISIBLE else View.GONE
                         btnApproveCompleted.text = "Duyệt & Cộng ngày TN ($cDone SV đủ Đầu/Cuối ca)"
                         btnApproveCompleted.isEnabled = cDone > 0
@@ -755,15 +761,20 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                                 val cout = r.optString("checkOutTime", "").let { if (it.length >= 19) it.substring(11, 19) else "Chưa ra" }
                                 val status = r.optString("status")
                                 val approved = r.optBoolean("approvedVolunteer", false)
-                                val badge = if (status == "COMPLETED") {
-                                    if (approved) "✓ Đủ Vào/Ra • Đã cộng TN" else "✓ Đủ Vào/Ra"
+                                val rowText = if (isSingleMode) {
+                                    "${i + 1}. $name ($mssv)\n   Thời gian: $cin  |  ✓ Đã điểm danh"
                                 } else {
-                                    "⏳ Thiếu Cuối ca"
+                                    val badge = if (status == "COMPLETED") {
+                                        if (approved) "✓ Đủ Vào/Ra • Đã cộng TN" else "✓ Đủ Vào/Ra"
+                                    } else {
+                                        "⏳ Thiếu Cuối ca"
+                                    }
+                                    "${i + 1}. $name ($mssv)\n   Vào: $cin  |  Ra: $cout  |  $badge"
                                 }
                                 val row = TextView(this).apply {
-                                    text = "${i + 1}. $name ($mssv)\n   Vào: $cin  |  Ra: $cout  |  $badge"
+                                    text = rowText
                                     textSize = 12f
-                                    setTextColor(Color.parseColor(if (status == "COMPLETED") "#065F46" else "#92400E"))
+                                    setTextColor(Color.parseColor(if (isSingleMode || status == "COMPLETED") "#065F46" else "#92400E"))
                                     setPadding(0, dp(6), 0, dp(6))
                                 }
                                 summaryContainer.addView(row)

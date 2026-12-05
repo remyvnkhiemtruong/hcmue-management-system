@@ -934,16 +934,17 @@ class NfcPortableWindow(QMainWindow):
     def _on_summary_loaded(self, stats: dict, rows: list, err: str):
         if err:
             return
+        is_single_mode = str(stats.get("sessionMode") or "").upper() == "SINGLE_ROUND"
         self.lbl_kpi_in.setText(str(stats.get("checkedInCount", 0)))
-        self.lbl_kpi_out.setText(str(stats.get("checkedOutCount", 0)))
+        self.lbl_kpi_out.setText("—" if is_single_mode else str(stats.get("checkedOutCount", 0)))
         done_cnt = int(stats.get("completedCount", 0))
         self.lbl_kpi_done.setText(str(done_cnt))
-        self.lbl_kpi_miss.setText(str(stats.get("missingCheckOutCount", 0)))
+        self.lbl_kpi_miss.setText("0" if is_single_mode else str(stats.get("missingCheckOutCount", 0)))
 
         sid = self.session_combo.currentData()
         sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
         has_act = bool(sess and sess.get("activityId"))
-        can_approve = has_act and self.auth_info.get("mode") == "ADMIN"
+        can_approve = (not is_single_mode) and has_act and self.auth_info.get("mode") == "ADMIN"
         self.btn_approve_done.setVisible(can_approve)
         self.btn_approve_done.setText(f"Duyệt & Cộng ngày TN ({done_cnt} SV đủ)")
         self.btn_approve_done.setEnabled(done_cnt > 0)
@@ -951,10 +952,10 @@ class NfcPortableWindow(QMainWindow):
         self.summary_table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             cin = str(r.get("checkInTime") or "")[11:19] if r.get("checkInTime") else "—"
-            cout = str(r.get("checkOutTime") or "")[11:19] if r.get("checkOutTime") else "Chưa ra"
-            dur = f"{r['durationMinutes']}p" if r.get("durationMinutes") is not None else "—"
+            cout = "—" if is_single_mode else (str(r.get("checkOutTime") or "")[11:19] if r.get("checkOutTime") else "Chưa ra")
+            dur = "—" if is_single_mode else (f"{r['durationMinutes']}p" if r.get("durationMinutes") is not None else "—")
             st = r.get("status", "")
-            st_txt = "Đủ Vào & Ra" if st == "COMPLETED" else "Thiếu Cuối ca"
+            st_txt = "Đã điểm danh" if is_single_mode else ("Đủ Vào & Ra" if st == "COMPLETED" else "Thiếu Cuối ca")
             if r.get("approvedVolunteer"):
                 st_txt += " (Đã cộng TN)"
             for col, val in enumerate([r.get("studentNo", ""), r.get("fullName", ""), cin, cout, dur, st_txt]):
