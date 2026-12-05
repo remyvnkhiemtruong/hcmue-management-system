@@ -331,6 +331,31 @@ export default function SettingsPage() {
               </a>
             </div>
 
+            {/* Windows Fullscreen Health Data Entry Client EXE */}
+            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-sky-200 dark:border-sky-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Client Nhập liệu Khám sức khỏe Toàn màn hình (Windows)</h3>
+                    <div className="text-[11px] font-mono text-slate-500">HCMUE-NhapLieu-KSK.exe</div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Giao diện toàn màn hình dành riêng cho sinh viên tình nguyện được phân công nhập hồ sơ khám sức khỏe. Chọn <strong>Hoạt động tình nguyện</strong>, lọc bệnh <strong>ICD-10 theo từng chuyên khoa</strong>, tự tính BMI, ghi log chi tiết (Mới / Bổ sung / Chỉnh sửa) theo từng sinh viên nhập liệu.
+                </p>
+              </div>
+              <a
+                href="/downloads/HCMUE-NhapLieu-KSK.exe"
+                download="HCMUE-NhapLieu-KSK.exe"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition"
+              >
+                <Download className="w-4 h-4" /> Tải Client Nhập liệu (.EXE)
+              </a>
+            </div>
+
             {/* iOS IPA */}
             <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">

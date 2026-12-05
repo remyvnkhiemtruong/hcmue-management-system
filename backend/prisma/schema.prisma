@@ -582,16 +582,45 @@ model HealthCheckup {
   visionUncorrectedRight String?  @map("vision_uncorrected_right")
   visionUncorrectedLeft  String?  @map("vision_uncorrected_left")
   visionCorrectedRight   String?  @map("vision_corrected_right")
-  visionCorrectedLeft    String?  @map("vision_corrected_left")
+  visionCorrectedLeft    String?   @map("vision_corrected_left")
   diagnoses              Json?
-  createdAt              DateTime @default(now()) @map("created_at")
-  updatedAt              DateTime @updatedAt @map("updated_at")
+  lastEditedBy           String?   @map("last_edited_by")
+  lastEditedAt           DateTime? @map("last_edited_at")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  logs HealthCheckupLog[]
 
   @@index([isExamined])
   @@index([className])
   @@index([examDate])
   @@index([fullNameNormalized])
   @@map("health_checkups")
+}
+
+model HealthCheckupLog {
+  id              String   @id @default(cuid())
+  healthCheckupId String   @map("health_checkup_id")
+  studentNo       String   @map("student_no")
+  studentFullName String   @map("student_full_name")
+  activityId      String?  @map("activity_id")
+  activityName    String?  @map("activity_name")
+  actorId         String?  @map("actor_id")
+  actorUsername   String   @map("actor_username")
+  actorFullName   String   @map("actor_full_name")
+  actorRole       String   @map("actor_role")
+  actionType      String   @map("action_type") // CREATED | UPDATED | SUPPLEMENTED
+  changedFields   Json?    @map("changed_fields")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  healthCheckup HealthCheckup @relation(fields: [healthCheckupId], references: [id], onDelete: Cascade)
+
+  @@index([healthCheckupId])
+  @@index([activityId])
+  @@index([actorUsername])
+  @@index([actionType])
+  @@index([createdAt])
+  @@map("health_checkup_logs")
 }
 
 model Icd10Code {

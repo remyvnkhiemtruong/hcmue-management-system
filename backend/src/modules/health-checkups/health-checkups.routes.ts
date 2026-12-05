@@ -87,6 +87,100 @@ function requireHealthAccess(req: any, res: any, next: any) {
   next();
 }
 
+interface SpecialtyIcdRule {
+  chapters?: string[];
+  codeRegex?: RegExp;
+  prefixes?: string[];
+  commonCodes: string[];
+}
+
+const SPECIALTY_ICD_RULES: Record<string, SpecialtyIcdRule> = {
+  mat: {
+    chapters: ['VII'],
+    prefixes: ['H0', 'H1', 'H2', 'H3', 'H4', 'H5'],
+    commonCodes: ['H52.1', 'H52.2', 'H52.0', 'H52.7', 'H52.4', 'H53.5', 'H10.9', 'H04.1', 'H50.9', 'H00.0'],
+  },
+  rangHamMat: {
+    prefixes: ['K00', 'K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07', 'K08', 'K09', 'K10', 'K11', 'K12', 'K13', 'K14'],
+    commonCodes: ['K02.1', 'K08.3', 'K01.1', 'K02.9', 'K05.1', 'K05.0', 'K04.0', 'K07.3', 'K08.1', 'K12.0'],
+  },
+  taiMuiHong: {
+    chapters: ['VIII'],
+    prefixes: ['H6', 'H7', 'H8', 'H9', 'J00', 'J01', 'J02', 'J03', 'J04', 'J05', 'J06', 'J30', 'J31', 'J32', 'J33', 'J34', 'J35', 'J36', 'J37', 'J38', 'J39'],
+    commonCodes: ['J32.8', 'J30.4', 'J35.0', 'J31.0', 'J31.2', 'J34.2', 'H66.9', 'H61.2', 'H91.9', 'J02.9'],
+  },
+  tuanHoan: {
+    chapters: ['IX'],
+    prefixes: ['I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I8', 'I9', 'R00', 'R01', 'R02', 'R03'],
+    commonCodes: ['R00.0', 'I10', 'R00.1', 'R00.2', 'I49.9', 'I95.9', 'I84.9', 'R01.0', 'I47.1', 'I34.1'],
+  },
+  hoHap: {
+    prefixes: ['J09', 'J1', 'J2', 'J4', 'J6', 'J7', 'J8', 'J9', 'R04', 'R05', 'R06', 'R07', 'R09'],
+    commonCodes: ['J45.9', 'J40', 'J42', 'J18.9', 'J20.9', 'R05', 'R06.0', 'J44.9', 'J45.0', 'J98.8'],
+  },
+  tieuHoa: {
+    prefixes: ['K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8', 'K9'],
+    commonCodes: ['K29.5', 'K21.9', 'K29.7', 'K30', 'K58.9', 'K59.0', 'K76.0', 'K25.9', 'K26.9', 'K64.9'],
+  },
+  thanTietNieu: {
+    prefixes: ['N0', 'N1', 'N2', 'N3'],
+    commonCodes: ['N20.0', 'N39.0', 'N30.0', 'N20.9', 'N18.9', 'N04.9', 'N10', 'N28.1', 'N39.9', 'N23'],
+  },
+  noiTiet: {
+    chapters: ['IV'],
+    prefixes: ['E0', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8'],
+    commonCodes: ['E79.0', 'E66.9', 'E04.9', 'E05.9', 'E03.9', 'E11.9', 'E78.5', 'E61.1', 'E55.9', 'E07.9'],
+  },
+  coXuongKhop: {
+    chapters: ['XIII'],
+    prefixes: ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'],
+    commonCodes: ['M41.9', 'M54.5', 'M54.2', 'M25.5', 'M79.1', 'M47.9', 'M51.2', 'M19.9', 'M65.9', 'M21.4'],
+  },
+  thanKinh: {
+    chapters: ['VI'],
+    prefixes: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9'],
+    commonCodes: ['G43.9', 'G44.2', 'G47.0', 'G51.0', 'G40.9', 'G90.9', 'G45.9', 'G56.0', 'G44.0', 'G47.9'],
+  },
+  tamThan: {
+    chapters: ['V'],
+    prefixes: ['F0', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9'],
+    commonCodes: ['F41.9', 'F32.9', 'F41.2', 'F41.1', 'F51.0', 'F43.2', 'F31.9', 'F48.0', 'F90.0', 'F33.9'],
+  },
+  ngoaiKhoa: {
+    chapters: ['XIX', 'II'],
+    prefixes: ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'Z98', 'K40', 'K41', 'K42', 'D1', 'D2', 'D3'],
+    commonCodes: ['Z98.8', 'K40.9', 'D17.9', 'T92.9', 'T93.9', 'S52.9', 'S82.9', 'D24', 'D22.9', 'Z98.0'],
+  },
+  daLieu: {
+    chapters: ['XII'],
+    prefixes: ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9'],
+    commonCodes: ['L23.9', 'L70.0', 'L20.9', 'L30.9', 'L50.9', 'L21.9', 'L40.9', 'L80', 'L02.9', 'L63.9'],
+  },
+  sanKhoa: {
+    chapters: ['XV'],
+    prefixes: ['O0', 'O1', 'O2', 'O3', 'O4', 'O6', 'O7', 'O8', 'O9', 'Z34', 'Z35'],
+    commonCodes: ['O82.9', 'O80.9', 'Z34.9', 'O21.9', 'O26.9', 'O34.2', 'O99.0', 'O47.9'],
+  },
+  phuKhoa: {
+    prefixes: ['N6', 'N7', 'N8', 'N9', 'E28'],
+    commonCodes: ['N92.6', 'N94.6', 'N76.0', 'N83.2', 'E28.2', 'N91.2', 'N60.1', 'N72', 'N80.9', 'N94.4'],
+  },
+};
+
+function buildSpecialtyWhere(specialty: string): Prisma.Icd10CodeWhereInput | null {
+  const rule = SPECIALTY_ICD_RULES[specialty];
+  if (!rule) return null;
+  const ors: Prisma.Icd10CodeWhereInput[] = [];
+  if (rule.prefixes && rule.prefixes.length > 0) {
+    for (const pref of rule.prefixes) {
+      ors.push({ code: { startsWith: pref, mode: 'insensitive' } });
+    }
+  } else if (rule.chapters && rule.chapters.length > 0) {
+    ors.push({ chapterCode: { in: rule.chapters } });
+  }
+  return ors.length > 0 ? { OR: ors } : null;
+}
+
 const COMMON_ICD10_CODES = [
   'H52.1', 'H52.2', 'H52.0', 'H52.7',
   'K02.1', 'K02.9', 'K08.3', 'K01.1', 'K05.1',
@@ -356,38 +450,66 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
 
 router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) => {
   const q = String(req.query.q || '').trim();
+  const specialty = String(req.query.specialty || '').trim();
+  const allSpecialties = req.query.allSpecialties === 'true';
   const limit = Math.min(50, Math.max(5, Number(req.query.limit || 20)));
 
+  const specialtyWhere = !allSpecialties && specialty ? buildSpecialtyWhere(specialty) : null;
+  const rule = specialty ? SPECIALTY_ICD_RULES[specialty] : undefined;
+
   if (!q) {
-    const common = await prisma.icd10Code.findMany({
-      where: { code: { in: COMMON_ICD10_CODES } },
+    const targetCodes = rule?.commonCodes || COMMON_ICD10_CODES;
+    let common = await prisma.icd10Code.findMany({
+      where: {
+        code: { in: targetCodes },
+        ...(specialtyWhere || {}),
+      },
       select: { code: true, nameVn: true, chapterCode: true, chapterName: true, groupName: true, level: true },
     });
-    const orderMap = new Map(COMMON_ICD10_CODES.map((c, idx) => [c, idx]));
+    const orderMap = new Map(targetCodes.map((c, idx) => [c, idx]));
     common.sort((a, b) => (orderMap.get(a.code) ?? 999) - (orderMap.get(b.code) ?? 999));
-    res.json({ success: true, source: 'LOCAL_DB', data: common });
+
+    // If specialty has fewer common codes matched, top up from that specialty's own codes
+    if (common.length < 10 && specialtyWhere) {
+      const existingCodes = new Set(common.map((c) => c.code));
+      const extra = await prisma.icd10Code.findMany({
+        where: {
+          ...specialtyWhere,
+          level: 'disease',
+          ...(existingCodes.size > 0 ? { code: { notIn: Array.from(existingCodes) } } : {}),
+        },
+        take: 12 - common.length,
+        orderBy: { code: 'asc' },
+        select: { code: true, nameVn: true, chapterCode: true, chapterName: true, groupName: true, level: true },
+      });
+      common = [...common, ...extra];
+    }
+
+    res.json({ success: true, source: 'LOCAL_DB', specialty: specialty || null, data: common });
     return;
   }
 
   const normCode = q.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const normName = normalizeText(q);
 
-  // Query 100% locally from PostgreSQL icd10_codes (zero external calls!)
+  const searchOr: Prisma.Icd10CodeWhereInput = {
+    OR: [
+      ...(normCode ? [{ codeNormalized: { startsWith: normCode, mode: 'insensitive' as const } }] : []),
+      { code: { contains: q, mode: 'insensitive' } },
+      ...(normName ? [{ nameVnNormalized: { contains: normName, mode: 'insensitive' as const } }] : []),
+      { nameVn: { contains: q, mode: 'insensitive' } },
+    ],
+  };
+
+  const where: Prisma.Icd10CodeWhereInput = specialtyWhere ? { AND: [specialtyWhere, searchOr] } : searchOr;
+
   const matches = await prisma.icd10Code.findMany({
-    where: {
-      OR: [
-        ...(normCode ? [{ codeNormalized: { startsWith: normCode, mode: 'insensitive' as const } }] : []),
-        { code: { contains: q, mode: 'insensitive' } },
-        ...(normName ? [{ nameVnNormalized: { contains: normName, mode: 'insensitive' as const } }] : []),
-        { nameVn: { contains: q, mode: 'insensitive' } },
-      ],
-    },
+    where,
     take: limit * 2,
     orderBy: [{ code: 'asc' }],
     select: { code: true, codeNormalized: true, nameVn: true, nameVnNormalized: true, chapterCode: true, chapterName: true, groupName: true, level: true },
   });
 
-  // Rank exact code match > code prefix > name starts with > name contains
   matches.sort((a, b) => {
     const score = (x: typeof a) => {
       if (normCode && x.codeNormalized === normCode) return 0;
@@ -403,6 +525,7 @@ router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) =>
   res.json({
     success: true,
     source: 'LOCAL_DB',
+    specialty: specialty || null,
     data: matches.slice(0, limit).map(({ code, nameVn, chapterCode, chapterName, groupName, level }) => ({
       code,
       nameVn,
@@ -411,6 +534,145 @@ router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) =>
       groupName,
       level,
     })),
+  });
+});
+
+/**
+ * List active volunteer activities so assigned students can pick which volunteer shift/activity
+ * their health data entry belongs to.
+ */
+router.get('/activities', requireAdmin, requireHealthAccess, async (_req, res) => {
+  const activities = await prisma.activity.findMany({
+    where: { status: { notIn: ['ARCHIVED', 'CANCELLED'] } },
+    orderBy: [{ createdAt: 'desc' }],
+    take: 50,
+    select: { id: true, name: true, status: true, activityDate: true },
+  });
+  res.json({ success: true, data: activities });
+});
+
+/**
+ * Audit log & productivity summary for health checkup data entry (by activity & by student volunteer).
+ */
+router.get('/logs', requireAdmin, requireHealthAccess, async (req, res) => {
+  const page = Math.max(1, Number(req.query.page || 1));
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+  const activityId = String(req.query.activityId || '').trim();
+  const actorUsername = String(req.query.actorUsername || '').trim();
+  const actionType = String(req.query.actionType || '').trim().toUpperCase();
+  const search = String(req.query.search || '').trim();
+
+  const where: Prisma.HealthCheckupLogWhereInput = {
+    ...(activityId ? { activityId } : {}),
+    ...(actorUsername ? { actorUsername } : {}),
+    ...(actionType && ['CREATED', 'UPDATED', 'SUPPLEMENTED'].includes(actionType) ? { actionType } : {}),
+    ...(search
+      ? {
+          OR: [
+            { studentNo: { contains: search, mode: 'insensitive' } },
+            { studentFullName: { contains: search, mode: 'insensitive' } },
+            { actorUsername: { contains: search, mode: 'insensitive' } },
+            { actorFullName: { contains: search, mode: 'insensitive' } },
+            { activityName: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+  };
+
+  const [total, logs, allForStats] = await Promise.all([
+    prisma.healthCheckupLog.count({ where }),
+    prisma.healthCheckupLog.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.healthCheckupLog.findMany({
+      where,
+      select: {
+        healthCheckupId: true,
+        actorUsername: true,
+        actorFullName: true,
+        actorRole: true,
+        actionType: true,
+      },
+    }),
+  ]);
+
+  let createdCount = 0;
+  let updatedCount = 0;
+  let supplementedCount = 0;
+  const distinctRecordIds = new Set<string>();
+  const actorMap = new Map<
+    string,
+    {
+      actorUsername: string;
+      actorFullName: string;
+      actorRole: string;
+      createdCount: number;
+      updatedCount: number;
+      supplementedCount: number;
+      total: number;
+      distinctRecords: Set<string>;
+    }
+  >();
+
+  for (const row of allForStats) {
+    distinctRecordIds.add(row.healthCheckupId);
+    if (row.actionType === 'CREATED') createdCount++;
+    else if (row.actionType === 'SUPPLEMENTED') supplementedCount++;
+    else updatedCount++;
+
+    if (!actorMap.has(row.actorUsername)) {
+      actorMap.set(row.actorUsername, {
+        actorUsername: row.actorUsername,
+        actorFullName: row.actorFullName,
+        actorRole: row.actorRole,
+        createdCount: 0,
+        updatedCount: 0,
+        supplementedCount: 0,
+        total: 0,
+        distinctRecords: new Set<string>(),
+      });
+    }
+    const a = actorMap.get(row.actorUsername)!;
+    a.total++;
+    a.distinctRecords.add(row.healthCheckupId);
+    if (row.actionType === 'CREATED') a.createdCount++;
+    else if (row.actionType === 'SUPPLEMENTED') a.supplementedCount++;
+    else a.updatedCount++;
+  }
+
+  const byActor = Array.from(actorMap.values())
+    .map((a) => ({
+      actorUsername: a.actorUsername,
+      actorFullName: a.actorFullName,
+      actorRole: a.actorRole,
+      createdCount: a.createdCount,
+      updatedCount: a.updatedCount,
+      supplementedCount: a.supplementedCount,
+      total: a.total,
+      distinctRecords: a.distinctRecords.size,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  res.json({
+    success: true,
+    data: logs,
+    stats: {
+      totalActions: allForStats.length,
+      createdCount,
+      updatedCount,
+      supplementedCount,
+      distinctRecords: distinctRecordIds.size,
+    },
+    byActor,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
   });
 });
 
@@ -542,12 +804,79 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
     }
   }
 
+  const nextExamDate = body.examDate !== undefined ? parseDateOnly(body.examDate) : existing.examDate;
+  const nextIsExamined = body.isExamined !== undefined ? Boolean(body.isExamined) : existing.isExamined;
+
+  // Compute exact changed fields & classify actionType (CREATED / SUPPLEMENTED / UPDATED)
+  const changedFields: string[] = [];
+  let addedToEmptyCount = 0;
+  let modifiedExistingCount = 0;
+
+  const trackField = (field: string, oldVal: unknown, newVal: unknown) => {
+    const o = oldVal === null || oldVal === undefined ? '' : String(oldVal);
+    const n = newVal === null || newVal === undefined ? '' : String(newVal);
+    if (o !== n) {
+      changedFields.push(field);
+      if (!o && n) addedToEmptyCount++;
+      else modifiedExistingCount++;
+    }
+  };
+
+  if (body.isExamined !== undefined) trackField('isExamined', existing.isExamined, nextIsExamined);
+  if (body.examDate !== undefined) trackField('examDate', formatDateIso(existing.examDate), formatDateIso(nextExamDate));
+  if (body.className !== undefined) trackField('className', existing.className, toStr(body.className));
+  if (body.cccd !== undefined) trackField('cccd', existing.cccd, toStr(body.cccd));
+  if (body.dob !== undefined) trackField('dob', existing.dob, toStr(body.dob));
+  if (body.gender !== undefined) trackField('gender', existing.gender, toStr(body.gender));
+  if (body.ethnicity !== undefined) trackField('ethnicity', existing.ethnicity, toStr(body.ethnicity));
+  if (body.phone !== undefined) trackField('phone', existing.phone, toStr(body.phone));
+  if (body.address !== undefined) trackField('address', existing.address, toStr(body.address));
+  if (body.province !== undefined) trackField('province', existing.province, toStr(body.province));
+  if (body.ward !== undefined) trackField('ward', existing.ward, toStr(body.ward));
+  if (body.heightCm !== undefined) trackField('heightCm', existing.heightCm, toNum(body.heightCm));
+  if (body.weightKg !== undefined) trackField('weightKg', existing.weightKg, toNum(body.weightKg));
+  if (body.respiratoryRate !== undefined) trackField('respiratoryRate', existing.respiratoryRate, toNum(body.respiratoryRate));
+  if (body.pulse !== undefined) trackField('pulse', existing.pulse, toNum(body.pulse));
+  if (body.bpSystolic !== undefined) trackField('bpSystolic', existing.bpSystolic, toNum(body.bpSystolic));
+  if (body.bpDiastolic !== undefined) trackField('bpDiastolic', existing.bpDiastolic, toNum(body.bpDiastolic));
+  if (body.visionUncorrectedRight !== undefined) trackField('visionUncorrectedRight', existing.visionUncorrectedRight, toStr(body.visionUncorrectedRight));
+  if (body.visionUncorrectedLeft !== undefined) trackField('visionUncorrectedLeft', existing.visionUncorrectedLeft, toStr(body.visionUncorrectedLeft));
+  if (body.visionCorrectedRight !== undefined) trackField('visionCorrectedRight', existing.visionCorrectedRight, toStr(body.visionCorrectedRight));
+  if (body.visionCorrectedLeft !== undefined) trackField('visionCorrectedLeft', existing.visionCorrectedLeft, toStr(body.visionCorrectedLeft));
+
+  if (cleanDiagnoses !== undefined) {
+    const oldD = (existing.diagnoses && typeof existing.diagnoses === 'object' ? (existing.diagnoses as Record<string, string>) : {}) || {};
+    const newD = cleanDiagnoses || {};
+    const allKeys = new Set([...Object.keys(oldD), ...Object.keys(newD)]);
+    for (const k of allKeys) {
+      trackField(`diagnoses.${k}`, oldD[k] || '', newD[k] || '');
+    }
+  }
+
+  let actionType: 'CREATED' | 'SUPPLEMENTED' | 'UPDATED' = 'UPDATED';
+  if (!existing.isExamined && nextIsExamined) {
+    actionType = 'CREATED';
+  } else if (addedToEmptyCount > 0 && modifiedExistingCount === 0) {
+    actionType = 'SUPPLEMENTED';
+  } else {
+    actionType = 'UPDATED';
+  }
+
+  const reqActivityId = body.activityId ? String(body.activityId).trim() : null;
+  let activityName: string | null = null;
+  if (reqActivityId) {
+    const act = await prisma.activity.findUnique({ where: { id: reqActivityId }, select: { name: true } });
+    activityName = act?.name || null;
+  }
+
+  const actorLabel = `${req.admin!.fullName} (${req.admin!.username})`;
+
   const updated = await prisma.healthCheckup.update({
     where: { id },
     data: {
-      ...(body.isExamined !== undefined ? { isExamined: Boolean(body.isExamined) } : {}),
+      ...(body.isExamined !== undefined ? { isExamined: nextIsExamined } : {}),
       ...(body.className !== undefined ? { className: toStr(body.className) } : {}),
-      ...(body.examDate !== undefined ? { examDate: parseDateOnly(body.examDate) } : {}),
+      ...(body.examDate !== undefined ? { examDate: nextExamDate } : {}),
       ...(body.cccd !== undefined ? { cccd: toStr(body.cccd) } : {}),
       ...(body.dob !== undefined ? { dob: toStr(body.dob) } : {}),
       ...(body.gender !== undefined ? { gender: toStr(body.gender) } : {}),
@@ -567,23 +896,43 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
       ...(body.visionCorrectedRight !== undefined ? { visionCorrectedRight: toStr(body.visionCorrectedRight) } : {}),
       ...(body.visionCorrectedLeft !== undefined ? { visionCorrectedLeft: toStr(body.visionCorrectedLeft) } : {}),
       ...(cleanDiagnoses !== undefined ? { diagnoses: cleanDiagnoses === null ? Prisma.DbNull : cleanDiagnoses } : {}),
+      lastEditedBy: actorLabel,
+      lastEditedAt: new Date(),
+    },
+  });
+
+  await prisma.healthCheckupLog.create({
+    data: {
+      healthCheckupId: updated.id,
+      studentNo: updated.studentNo,
+      studentFullName: updated.fullName,
+      activityId: reqActivityId,
+      activityName,
+      actorId: req.admin!.id,
+      actorUsername: req.admin!.username,
+      actorFullName: req.admin!.fullName,
+      actorRole: req.admin!.role || (req.admin!.isDelegatedStudent ? 'SINH_VIEN' : 'ADMIN'),
+      actionType,
+      changedFields: changedFields.length > 0 ? changedFields : Prisma.DbNull,
     },
   });
 
   await recordAuditLog({
     adminId: req.admin!.id,
-    action: 'HEALTH_CHECKUP_UPDATE',
+    action: `HEALTH_CHECKUP_${actionType}`,
     targetType: 'HEALTH_CHECKUP',
     targetId: id,
     newValue: {
       studentNo: updated.studentNo,
-      isExamined: updated.isExamined,
-      examDate: updated.examDate,
-      updatedBy: req.admin!.username,
+      actionType,
+      activityId: reqActivityId,
+      activityName,
+      changedFields,
+      updatedBy: actorLabel,
     },
   });
 
-  res.json({ success: true, data: serializeHealthRow(updated) });
+  res.json({ success: true, actionType, changedFields, data: serializeHealthRow(updated) });
 });
 
 export default router;

@@ -17,8 +17,12 @@ import {
   ArrowRight,
   Plus,
   BookOpen,
+  History,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
 
 interface HealthRecord {
@@ -49,6 +53,39 @@ interface HealthRecord {
   visionCorrectedRight: string | null;
   visionCorrectedLeft: string | null;
   diagnoses: Record<string, string> | null;
+  lastEditedBy?: string | null;
+  lastEditedAt?: string | null;
+}
+
+interface HealthActivity {
+  id: string;
+  name: string;
+  status: string;
+}
+
+interface HealthLogItem {
+  id: string;
+  studentNo: string;
+  studentFullName: string;
+  activityId: string | null;
+  activityName: string | null;
+  actorUsername: string;
+  actorFullName: string;
+  actorRole: string;
+  actionType: 'CREATED' | 'UPDATED' | 'SUPPLEMENTED';
+  changedFields: string[] | null;
+  createdAt: string;
+}
+
+interface ActorStat {
+  actorUsername: string;
+  actorFullName: string;
+  actorRole: string;
+  createdCount: number;
+  updatedCount: number;
+  supplementedCount: number;
+  total: number;
+  distinctRecords: number;
 }
 
 interface IcdResult {
@@ -176,13 +213,29 @@ export default function HealthCheckupPage() {
   const [classFilter, setClassFilter] = useState('');
   const [examDates, setExamDates] = useState<Array<{ value: string; label?: string; count: number }>>([]);
 
+  // Tabs & Volunteer Activity linking
+  const [pageTab, setPageTab] = useState<'RECORDS' | 'LOGS'>('RECORDS');
+  const [activities, setActivities] = useState<HealthActivity[]>([]);
+  const [selectedActivityId, setSelectedActivityId] = useState<string>(
+    () => localStorage.getItem('hcmue_health_activity_id') || ''
+  );
+
+  // Logs tab state
+  const [logs, setLogs] = useState<HealthLogItem[]>([]);
+  const [logStats, setLogStats] = useState({ totalActions: 0, createdCount: 0, updatedCount: 0, supplementedCount: 0, distinctRecords: 0 });
+  const [logByActor, setLogByActor] = useState<ActorStat[]>([]);
+  const [logLoading, setLogLoading] = useState(false);
+  const [logActivityFilter, setLogActivityFilter] = useState('');
+
   // Data entry modal state
   const [editing, setEditing] = useState<HealthRecord | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
+  const [fullscreenModal, setFullscreenModal] = useState(false);
 
-  // MedSen live ICD-10 search state
+  // Local ICD-10 search state (strictly filtered by activeSpecialty!)
   const [activeSpecialty, setActiveSpecialty] = useState<string>('mat');
+  const [allSpecialtiesSearch, setAllSpecialtiesSearch] = useState(false);
   const [icdQuery, setIcdQuery] = useState('');
   const [icdResults, setIcdResults] = useState<IcdResult[]>([]);
   const [icdLoading, setIcdLoading] = useState(false);
@@ -198,10 +251,42 @@ export default function HealthCheckupPage() {
 
   useEffect(() => {
     api
-      .get<{ examDates: Array<{ value: string; count: number }> }>('/health-checkups/filters')
+      .get<{ examDates: Array<{ value: string; label?: string; count: number }> }>('/health-checkups/filters')
       .then((res) => setExamDates(res.examDates || []))
       .catch(() => {});
+    api
+      .get<{ data: HealthActivity[] }>('/health-checkups/activities')
+      .then((res) => setActivities(res.data || []))
+      .catch(() => {});
   }, []);
+
+  const loadLogs = useCallback(async () => {
+    setLogLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        limit: '100',
+        ...(logActivityFilter ? { activityId: logActivityFilter } : {}),
+      });
+      const res = await api.get<{
+        data: HealthLogItem[];
+        stats: typeof logStats;
+        byActor: ActorStat[];
+      }>(`/health-checkups/logs?${qs}`);
+      setLogs(res.data || []);
+      if (res.stats) setLogStats(res.stats);
+      setLogByActor(res.byActor || []);
+    } catch {
+      toast.error('Không thể tải nhật ký nhập liệu');
+    } finally {
+      setLogLoading(false);
+    }
+  }, [logActivityFilter]);
+
+  useEffect(() => {
+    if (pageTab === 'LOGS') {
+      loadLogs();
+    }
+  }, [pageTab, loadLogs]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -239,16 +324,19 @@ export default function HealthCheckupPage() {
     loadData();
   }, [loadData]);
 
-  // Live MedSen ICD-10 search (debounced 280ms)
+  // Local ICD-10 search filtered STRICTLY by activeSpecialty (debounced 220ms)
   useEffect(() => {
     if (!editing) return;
     let cancelled = false;
     const t = setTimeout(async () => {
       setIcdLoading(true);
       try {
-        const res = await api.get<{ data: IcdResult[]; source?: string }>(
-          `/health-checkups/icd-search?q=${encodeURIComponent(icdQuery.trim())}`
-        );
+        const qs = new URLSearchParams({
+          q: icdQuery.trim(),
+          specialty: activeSpecialty,
+          ...(allSpecialtiesSearch ? { allSpecialties: 'true' } : {}),
+        });
+        const res = await api.get<{ data: IcdResult[]; source?: string }>(`/health-checkups/icd-search?${qs}`);
         if (!cancelled) {
           setIcdResults(res.data || []);
           setIcdSource(res.source || '');
@@ -258,12 +346,12 @@ export default function HealthCheckupPage() {
       } finally {
         if (!cancelled) setIcdLoading(false);
       }
-    }, 280);
+    }, 220);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [icdQuery, editing]);
+  }, [icdQuery, activeSpecialty, allSpecialtiesSearch, editing]);
 
   const openEditor = (rec: HealthRecord) => {
     setEditing(rec);
@@ -301,6 +389,7 @@ export default function HealthCheckupPage() {
     setSaving(true);
     try {
       const payload = {
+        activityId: selectedActivityId || null,
         isExamined: form.isExamined,
         examDate: form.examDate.trim() || (form.isExamined ? todayIso() : null),
         className: form.className.trim() || null,
@@ -396,12 +485,46 @@ export default function HealthCheckupPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            <button
+              onClick={() => setPageTab('RECORDS')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                pageTab === 'RECORDS' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              Danh sách hồ sơ
+            </button>
+            <button
+              onClick={() => setPageTab('LOGS')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                pageTab === 'LOGS' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" /> Nhật ký &amp; Thống kê nhập liệu
+            </button>
+          </div>
+          <select
+            value={selectedActivityId}
+            onChange={(e) => {
+              setSelectedActivityId(e.target.value);
+              localStorage.setItem('hcmue_health_activity_id', e.target.value);
+            }}
+            title="Chọn hoạt động tình nguyện đang nhập liệu để ghi thống kê"
+            className="max-w-[240px] px-3 py-2 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/30 text-xs font-semibold text-teal-900 dark:text-teal-200 outline-none"
+          >
+            <option value="">— Không gắn hoạt động TN —</option>
+            {activities.map((a) => (
+              <option key={a.id} value={a.id}>
+                HĐTN: {a.name}
+              </option>
+            ))}
+          </select>
           <button
-            onClick={loadData}
+            onClick={pageTab === 'LOGS' ? loadLogs : loadData}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || logLoading ? 'animate-spin' : ''}`} />
             Làm mới
           </button>
           <button
@@ -463,7 +586,139 @@ export default function HealthCheckupPage() {
         </div>
       </div>
 
-      {/* Filter & Table Card */}
+      {/* Logs & Volunteer Productivity Tab */}
+      {pageTab === 'LOGS' ? (
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Lọc theo Hoạt động tình nguyện:</span>
+              <select
+                value={logActivityFilter}
+                onChange={(e) => setLogActivityFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
+              >
+                <option value="">Tất cả buổi / hoạt động</option>
+                {activities.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                Mới nhập: {logStats.createdCount}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700">
+                Bổ sung: {logStats.supplementedCount}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800">
+                Chỉnh sửa: {logStats.updatedCount}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700">
+                Tổng hồ sơ SV: {logStats.distinctRecords}
+              </span>
+            </div>
+          </div>
+
+          {/* Per-student Volunteer Contribution Table */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Thống kê số hồ sơ theo sinh viên / cán bộ nhập liệu ({logByActor.length})
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
+                    <th className="py-2 px-3">Tài khoản / MSSV</th>
+                    <th className="py-2 px-3">Họ và tên</th>
+                    <th className="py-2 px-3">Hồ sơ mới nhập</th>
+                    <th className="py-2 px-3">Bổ sung</th>
+                    <th className="py-2 px-3">Chỉnh sửa</th>
+                    <th className="py-2 px-3">Tổng lượt / Hồ sơ SV</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {logByActor.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        Chưa có dữ liệu nhật ký nhập liệu
+                      </td>
+                    </tr>
+                  ) : (
+                    logByActor.map((a) => (
+                      <tr key={a.actorUsername}>
+                        <td className="py-2 px-3 font-mono font-semibold">{a.actorUsername}</td>
+                        <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white">{a.actorFullName}</td>
+                        <td className="py-2 px-3 text-emerald-700 font-bold">{a.createdCount}</td>
+                        <td className="py-2 px-3 text-sky-700 font-bold">{a.supplementedCount}</td>
+                        <td className="py-2 px-3 text-amber-700 font-bold">{a.updatedCount}</td>
+                        <td className="py-2 px-3 font-bold text-[#1e3a5f]">
+                          {a.total} lượt ({a.distinctRecords} SV)
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Detailed Log Entries */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Chi tiết lịch sử can thiệp hồ sơ ({logs.length})
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
+                    <th className="py-2 px-3">Thời gian</th>
+                    <th className="py-2 px-3">Người nhập liệu</th>
+                    <th className="py-2 px-3">Hồ sơ sinh viên</th>
+                    <th className="py-2 px-3">Loại tác động</th>
+                    <th className="py-2 px-3">Hoạt động tình nguyện</th>
+                    <th className="py-2 px-3">Trường đã thay đổi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {logs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{formatDateTimeVN(l.createdAt)}</td>
+                      <td className="py-2 px-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{l.actorFullName}</div>
+                        <div className="text-[11px] font-mono text-slate-500">{l.actorUsername}</div>
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="font-semibold">{l.studentFullName}</div>
+                        <div className="text-[11px] font-mono text-slate-500">{l.studentNo}</div>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            l.actionType === 'CREATED'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : l.actionType === 'SUPPLEMENTED'
+                              ? 'bg-sky-100 text-sky-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {l.actionType === 'CREATED' ? 'Nhập mới' : l.actionType === 'SUPPLEMENTED' ? 'Bổ sung' : 'Chỉnh sửa'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{l.activityName || '—'}</td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                        {(l.changedFields || []).join(', ') || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+      /* Filter & Table Card */
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -759,15 +1014,20 @@ export default function HealthCheckupPage() {
           </div>
         )}
       </div>
+      )}
 
-      {/* Detailed Data Entry Modal (with live medsen.vn ICD-10 lookup) */}
+      {/* Detailed Data Entry Modal (with strict specialty ICD-10 lookup & Fullscreen mode) */}
       {editing && form && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-3 sm:p-5"
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] ${
+            fullscreenModal ? 'p-0' : 'p-3 sm:p-5'
+          }`}
           onClick={() => !saving && (setEditing(null), setForm(null))}
         >
           <div
-            className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+            className={`bg-white dark:bg-slate-900 w-full flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden ${
+              fullscreenModal ? 'h-screen max-w-none rounded-none' : 'max-w-5xl max-h-[92vh] rounded-2xl'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
@@ -811,6 +1071,14 @@ export default function HealthCheckupPage() {
                   className="w-40 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
                 />
 
+                <button
+                  type="button"
+                  onClick={() => setFullscreenModal((v) => !v)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+                  title={fullscreenModal ? 'Thu gọn cửa sổ' : 'Phóng to toàn màn hình'}
+                >
+                  {fullscreenModal ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                </button>
                 <button
                   type="button"
                   onClick={() => !saving && (setEditing(null), setForm(null))}
@@ -1061,10 +1329,18 @@ export default function HealthCheckupPage() {
                         type="text"
                         value={icdQuery}
                         onChange={(e) => setIcdQuery(e.target.value)}
-                        placeholder="Gõ tên bệnh tiếng Việt (cận thị, sâu răng, viêm xoang...) hoặc mã ICD (H52.1, K02.1)..."
+                        placeholder={`Tìm bệnh thuộc chuyên khoa ${DIAGNOSIS_LABELS[activeSpecialty] || activeSpecialty}...`}
                         className="w-full pl-9 pr-3 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs outline-none focus:border-teal-600"
                       />
                     </div>
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-teal-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={allSpecialtiesSearch}
+                        onChange={(e) => setAllSpecialtiesSearch(e.target.checked)}
+                      />
+                      Tìm mọi khoa
+                    </label>
                   </div>
 
                   {/* Local ICD-10 Results */}
