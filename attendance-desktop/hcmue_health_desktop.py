@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
 """
 HCMUE Management System - Health Checkup Desktop Client (NFC + QR KAW -> Keyboard Wedge STT-Ten + Enter)
-© Copyright by Truong Minh Khiem
+© Copyright 2026 by Truong Minh Khiem
 """
 import ctypes
-from ctypes import wintypes
 import json
 import os
 import platform
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
 import uuid
 from datetime import datetime
 from typing import Any, Optional
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+if IS_WINDOWS:
+    from ctypes import wintypes
+else:
+    wintypes = None
 
 import requests
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
@@ -119,7 +128,7 @@ def list_com_ports() -> list[tuple[str, str]]:
 
 
 # ============================================================================
-# Windows SendInput (100% Unicode Vietnamese — immune to UniKey!)
+# Cross-platform Unicode Typing + Enter (Windows SendInput / macOS / Ubuntu)
 # ============================================================================
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
@@ -131,95 +140,117 @@ VK_MENU = 0x12
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
 VK_F9 = 0x78
-
-ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
-
-
-class KEYBDINPUT(ctypes.Structure):
-    _fields_ = [
-        ("wVk", wintypes.WORD),
-        ("wScan", wintypes.WORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
-
-
-class MOUSEINPUT(ctypes.Structure):
-    _fields_ = [
-        ("dx", wintypes.LONG),
-        ("dy", wintypes.LONG),
-        ("mouseData", wintypes.DWORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
-
-
-class HARDWAREINPUT(ctypes.Structure):
-    _fields_ = [
-        ("uMsg", wintypes.DWORD),
-        ("wParamL", wintypes.WORD),
-        ("wParamH", wintypes.WORD),
-    ]
-
-
-class _INPUT_UNION(ctypes.Union):
-    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
-
-
-class INPUT(ctypes.Structure):
-    _fields_ = [("type", wintypes.DWORD), ("union", _INPUT_UNION)]
-
-
-def type_unicode_and_enter(text: str, press_enter: bool = True):
-    """Inject full Vietnamese Unicode text + Enter into the active Windows app via SendInput."""
-    if not text:
-        return
-    user32 = ctypes.windll.user32
-    events: list[INPUT] = []
-    utf16 = text.encode("utf-16-le")
-    for i in range(0, len(utf16), 2):
-        code_unit = int.from_bytes(utf16[i : i + 2], "little")
-        down = INPUT(type=INPUT_KEYBOARD)
-        down.union.ki = KEYBDINPUT(0, code_unit, KEYEVENTF_UNICODE, 0, INJECTED_TAG)
-        up = INPUT(type=INPUT_KEYBOARD)
-        up.union.ki = KEYBDINPUT(0, code_unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, INJECTED_TAG)
-        events.append(down)
-        events.append(up)
-
-    if press_enter:
-        ent_down = INPUT(type=INPUT_KEYBOARD)
-        ent_down.union.ki = KEYBDINPUT(VK_RETURN, 0, 0, 0, INJECTED_TAG)
-        ent_up = INPUT(type=INPUT_KEYBOARD)
-        ent_up.union.ki = KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG)
-        events.append(ent_down)
-        events.append(ent_up)
-
-    arr = (INPUT * len(events))(*events)
-    user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
-
-
-# ============================================================================
-# Windows Low-Level Keyboard Hook (Swallows raw KAW USB HID QR chars cleanly!)
-# ============================================================================
 WH_KEYBOARD_LL = 13
 WM_KEYDOWN = 0x0100
 WM_SYSKEYDOWN = 0x0104
 WM_QUIT = 0x0012
 
+ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
 
-class KBDLLHOOKSTRUCT(ctypes.Structure):
-    _fields_ = [
-        ("vkCode", wintypes.DWORD),
-        ("scanCode", wintypes.DWORD),
-        ("flags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ULONG_PTR),
-    ]
+if IS_WINDOWS:
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", wintypes.LONG),
+            ("dy", wintypes.LONG),
+            ("mouseData", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [
+            ("uMsg", wintypes.DWORD),
+            ("wParamL", wintypes.WORD),
+            ("wParamH", wintypes.WORD),
+        ]
+
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("union", _INPUT_UNION)]
+
+    class KBDLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ("vkCode", wintypes.DWORD),
+            ("scanCode", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    LowLevelKeyboardProc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
 
-LowLevelKeyboardProc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+def type_unicode_and_enter(text: str, press_enter: bool = True):
+    """Inject full Vietnamese Unicode text + Enter into the active app (Windows / macOS / Ubuntu Linux)."""
+    if not text:
+        return
+
+    if IS_WINDOWS:
+        user32 = ctypes.windll.user32
+        events: list[INPUT] = []
+        utf16 = text.encode("utf-16-le")
+        for i in range(0, len(utf16), 2):
+            code_unit = int.from_bytes(utf16[i : i + 2], "little")
+            down = INPUT(type=INPUT_KEYBOARD)
+            down.union.ki = KEYBDINPUT(0, code_unit, KEYEVENTF_UNICODE, 0, INJECTED_TAG)
+            up = INPUT(type=INPUT_KEYBOARD)
+            up.union.ki = KEYBDINPUT(0, code_unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, INJECTED_TAG)
+            events.append(down)
+            events.append(up)
+
+        if press_enter:
+            ent_down = INPUT(type=INPUT_KEYBOARD)
+            ent_down.union.ki = KEYBDINPUT(VK_RETURN, 0, 0, 0, INJECTED_TAG)
+            ent_up = INPUT(type=INPUT_KEYBOARD)
+            ent_up.union.ki = KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG)
+            events.append(ent_down)
+            events.append(ent_up)
+
+        arr = (INPUT * len(events))(*events)
+        user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
+        return
+
+    if IS_MACOS:
+        try:
+            subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True)
+            script = 'tell application "System Events" to keystroke "v" using command down'
+            if press_enter:
+                script += '\ndelay 0.05\ntell application "System Events" to key code 36'
+            subprocess.run(["osascript", "-e", script], check=False)
+        except Exception:
+            pass
+        return
+
+    if IS_LINUX:
+        try:
+            if shutil.which("xdotool"):
+                if shutil.which("xclip"):
+                    subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode("utf-8"), check=False)
+                    subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+v"], check=False)
+                else:
+                    subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "5", text], check=False)
+                if press_enter:
+                    time.sleep(0.04)
+                    subprocess.run(["xdotool", "key", "--clearmodifiers", "Return"], check=False)
+            elif shutil.which("wtype"):
+                cmd = ["wtype", text]
+                if press_enter:
+                    cmd += ["-k", "Return"]
+                subprocess.run(cmd, check=False)
+        except Exception:
+            pass
 
 
 class GlobalHidQrHookThread(QThread):
@@ -252,7 +283,7 @@ class GlobalHidQrHookThread(QThread):
 
     def stop(self):
         self._active = False
-        if self._thread_id:
+        if IS_WINDOWS and self._thread_id:
             try:
                 ctypes.windll.user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
             except Exception:
@@ -280,6 +311,8 @@ class GlobalHidQrHookThread(QThread):
         return pid.value == self._own_pid
 
     def run(self):
+        if not IS_WINDOWS:
+            return
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         self._thread_id = kernel32.GetCurrentThreadId()
@@ -938,7 +971,7 @@ class HealthDesktopWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         root.addWidget(self.table, 1)
 
-        footer = QLabel("Phím tắt F9: Bật / Tạm dừng kích hoạt nhanh  •  © Copyright by Truong Minh Khiem")
+        footer = QLabel("Phím tắt F9: Bật / Tạm dừng kích hoạt nhanh  •  © Copyright 2026 by Truong Minh Khiem")
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         footer.setStyleSheet("color: #94a3b8; font-size: 11px;")
         root.addWidget(footer)

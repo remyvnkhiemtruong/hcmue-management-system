@@ -2,7 +2,7 @@
 """
 HCMUE Management System - Portable NFC Attendance Tool
 Unified with Web & Android APK (1-Round & Check-in/Check-out, Search, Pagination, Excel Export)
-© Copyright by Truong Minh Khiem
+© Copyright 2026 by Truong Minh Khiem
 """
 import base64
 import hashlib
@@ -784,7 +784,7 @@ class AuthDialog(QDialog):
         btn_bridge.clicked.connect(self._use_web_bridge)
         layout.addWidget(btn_bridge)
 
-        lbl_copy = QLabel("© Copyright by Truong Minh Khiem")
+        lbl_copy = QLabel("© Copyright 2026 by Truong Minh Khiem")
         lbl_copy.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_copy.setStyleSheet("color: #94a3b8; font-size: 11px;")
         layout.addWidget(lbl_copy)
@@ -1282,7 +1282,7 @@ class NfcPortableWindow(QMainWindow):
         body.addWidget(table_card, 1)
         root.addLayout(body, 1)
 
-        footer = QLabel("© Copyright by Truong Minh Khiem")
+        footer = QLabel("© Copyright 2026 by Truong Minh Khiem")
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         footer.setStyleSheet("color: #94a3b8; font-size: 11px; background: transparent; border: none;")
         root.addWidget(footer)
