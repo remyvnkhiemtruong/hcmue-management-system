@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { SessionStatus } from '@prisma/client';
+import { Prisma, SessionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
 import { requireAdmin, requireAdminOrDevice } from '../../middleware/auth.middleware';
@@ -263,6 +263,284 @@ router.delete('/records/:recordId', requireAdmin, async (req, res) => {
     oldValue: record,
   });
   res.json({ success: true, message: 'Đã xóa bản ghi điểm danh' });
+});
+
+router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
+  const sessionId = String(req.params.id);
+  const search = String(req.query.search || '').trim().toLowerCase();
+
+  const session = await prisma.attendanceSession.findUnique({
+    where: { id: sessionId },
+    include: {
+      rounds: { orderBy: { roundNumber: 'asc' } },
+      activity: { select: { id: true, name: true, volunteerDays: true } },
+    },
+  });
+  if (!session) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy buổi điểm danh' });
+    return;
+  }
+
+  const records = await prisma.attendanceRecord.findMany({
+    where: { sessionId, status: { not: 'CANCELLED' } },
+    orderBy: { attendanceTime: 'asc' },
+    include: {
+      student: { select: { id: true, studentNo: true, fullName: true, department: true, cohort: true } },
+      round: { select: { id: true, roundNumber: true, roundName: true, roundType: true } },
+    },
+  });
+
+  const isCheckIn = (r: { roundType?: string | null; roundNumber: number; roundName: string }) => {
+    const rt = (r.roundType || '').toUpperCase();
+    if (rt === 'CHECK_IN') return true;
+    if (rt === 'CHECK_OUT') return false;
+    const n = r.roundName.toLowerCase();
+    if (n.includes('cuối ca') || n.includes('check-out') || n.includes('(ra)')) return false;
+    return r.roundNumber === 1 || n.includes('đầu ca') || n.includes('check-in') || n.includes('(vào)');
+  };
+
+  const isCheckOut = (r: { roundType?: string | null; roundNumber: number; roundName: string }) => {
+    const rt = (r.roundType || '').toUpperCase();
+    if (rt === 'CHECK_OUT') return true;
+    if (rt === 'CHECK_IN') return false;
+    const n = r.roundName.toLowerCase();
+    return r.roundNumber === 2 || n.includes('cuối ca') || n.includes('check-out') || n.includes('(ra)');
+  };
+
+  const map = new Map<
+    string,
+    {
+      studentId: string;
+      studentNo: string;
+      fullName: string;
+      department: string | null;
+      cohort: string | null;
+      checkInRecordId: string | null;
+      checkInTime: string | null;
+      checkInMethod: string | null;
+      checkOutRecordId: string | null;
+      checkOutTime: string | null;
+      checkOutMethod: string | null;
+      durationMinutes: number | null;
+      status: 'COMPLETED' | 'MISSING_CHECK_OUT' | 'MISSING_CHECK_IN';
+      approvedVolunteer: boolean;
+    }
+  >();
+
+  for (const rec of records) {
+    if (!map.has(rec.studentId)) {
+      map.set(rec.studentId, {
+        studentId: rec.studentId,
+        studentNo: rec.student.studentNo,
+        fullName: rec.student.fullName,
+        department: rec.student.department,
+        cohort: rec.student.cohort,
+        checkInRecordId: null,
+        checkInTime: null,
+        checkInMethod: null,
+        checkOutRecordId: null,
+        checkOutTime: null,
+        checkOutMethod: null,
+        durationMinutes: null,
+        status: 'MISSING_CHECK_OUT',
+        approvedVolunteer: false,
+      });
+    }
+    const row = map.get(rec.studentId)!;
+    if (isCheckIn(rec.round)) {
+      row.checkInRecordId = rec.id;
+      row.checkInTime = rec.attendanceTime.toISOString();
+      row.checkInMethod = rec.scanType;
+    } else if (isCheckOut(rec.round)) {
+      row.checkOutRecordId = rec.id;
+      row.checkOutTime = rec.attendanceTime.toISOString();
+      row.checkOutMethod = rec.scanType;
+    }
+  }
+
+  let approvedSet = new Set<string>();
+  if (session.activityId && map.size > 0) {
+    const approvals = await prisma.activityApproval.findMany({
+      where: {
+        activityId: session.activityId,
+        studentId: { in: Array.from(map.keys()) },
+        status: 'APPROVED',
+      },
+      select: { studentId: true },
+    });
+    approvedSet = new Set(approvals.map((a) => a.studentId));
+  }
+
+  let checkedInCount = 0;
+  let checkedOutCount = 0;
+  let completedCount = 0;
+  let missingCheckOutCount = 0;
+
+  const rows = Array.from(map.values()).map((row) => {
+    const hasIn = Boolean(row.checkInTime);
+    const hasOut = Boolean(row.checkOutTime);
+    if (hasIn) checkedInCount++;
+    if (hasOut) checkedOutCount++;
+    if (hasIn && hasOut) {
+      row.status = 'COMPLETED';
+      completedCount++;
+      const diffMs = new Date(row.checkOutTime!).getTime() - new Date(row.checkInTime!).getTime();
+      row.durationMinutes = Math.max(0, Math.round(diffMs / 60000));
+    } else if (hasIn) {
+      row.status = 'MISSING_CHECK_OUT';
+      missingCheckOutCount++;
+    } else {
+      row.status = 'MISSING_CHECK_IN';
+    }
+    row.approvedVolunteer = approvedSet.has(row.studentId);
+    return row;
+  });
+
+  const filtered = search
+    ? rows.filter(
+        (r) =>
+          r.studentNo.toLowerCase().includes(search) ||
+          r.fullName.toLowerCase().includes(search) ||
+          (r.department || '').toLowerCase().includes(search)
+      )
+    : rows;
+
+  res.json({
+    success: true,
+    stats: {
+      totalStudents: rows.length,
+      checkedInCount,
+      checkedOutCount,
+      completedCount,
+      missingCheckOutCount,
+    },
+    data: filtered,
+  });
+});
+
+router.post('/sessions/:id/approve-completed', requireAdmin, async (req, res) => {
+  const sessionId = String(req.params.id);
+  const session = await prisma.attendanceSession.findUnique({
+    where: { id: sessionId },
+    include: { activity: true },
+  });
+  if (!session) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy buổi điểm danh' });
+    return;
+  }
+  if (!session.activityId || !session.activity) {
+    res.status(400).json({ success: false, message: 'Buổi điểm danh này không gắn với hoạt động tình nguyện nào' });
+    return;
+  }
+
+  const activity = session.activity;
+  const allActivityRecords = await prisma.attendanceRecord.findMany({
+    where: {
+      status: { not: 'CANCELLED' },
+      OR: [{ activityId: activity.id }, { session: { activityId: activity.id } }],
+    },
+    include: {
+      round: { select: { roundNumber: true, roundName: true, roundType: true } },
+    },
+  });
+
+  // Group by studentId -> sessionId -> { hasIn, hasOut }
+  const studentSessions = new Map<string, Map<string, { hasIn: boolean; hasOut: boolean }>>();
+  for (const rec of allActivityRecords) {
+    if (!studentSessions.has(rec.studentId)) studentSessions.set(rec.studentId, new Map());
+    const smap = studentSessions.get(rec.studentId)!;
+    if (!smap.has(rec.sessionId)) smap.set(rec.sessionId, { hasIn: false, hasOut: false });
+    const st = smap.get(rec.sessionId)!;
+    const rt = (rec.round?.roundType || '').toUpperCase();
+    const rn = rec.round?.roundNumber || 0;
+    const rname = (rec.round?.roundName || '').toLowerCase();
+    if (rt === 'CHECK_IN' || (rt !== 'CHECK_OUT' && (rn === 1 || rname.includes('đầu ca') || rname.includes('check-in')))) {
+      st.hasIn = true;
+    } else if (rt === 'CHECK_OUT' || rn === 2 || rname.includes('cuối ca') || rname.includes('check-out')) {
+      st.hasOut = true;
+    }
+  }
+
+  // Only students who completed BOTH check-in & check-out in THIS session
+  const eligibleStudentIds: Array<{ studentId: string; completedSessions: number }> = [];
+  for (const [sid, smap] of studentSessions.entries()) {
+    const thisSess = smap.get(sessionId);
+    if (!thisSess || !thisSess.hasIn || !thisSess.hasOut) continue;
+    let totalCompleted = 0;
+    for (const s of smap.values()) {
+      if (s.hasIn && s.hasOut) totalCompleted++;
+    }
+    eligibleStudentIds.push({ studentId: sid, completedSessions: totalCompleted });
+  }
+
+  if (eligibleStudentIds.length === 0) {
+    res.status(400).json({
+      success: false,
+      message: 'Chưa có sinh viên nào điểm danh đủ cả Đầu ca (Check-in) và Cuối ca (Check-out) trong buổi này',
+    });
+    return;
+  }
+
+  let approvedCount = 0;
+  for (const item of eligibleStudentIds) {
+    const days = new Prisma.Decimal((item.completedSessions * Number(activity.volunteerDays)).toFixed(2));
+    const externalRecordKey = `ACTIVITY:${activity.id}:STUDENT:${item.studentId}`;
+    await prisma.$transaction(async (tx) => {
+      const approval = await tx.activityApproval.upsert({
+        where: { activityId_studentId: { activityId: activity.id, studentId: item.studentId } },
+        update: {
+          status: 'APPROVED',
+          approvedDays: days,
+          approvedBy: req.admin!.id,
+          approvedAt: new Date(),
+          reason: null,
+        },
+        create: {
+          activityId: activity.id,
+          studentId: item.studentId,
+          status: 'APPROVED',
+          approvedDays: days,
+          approvedBy: req.admin!.id,
+          approvedAt: new Date(),
+        },
+      });
+
+      await tx.volunteerRecord.upsert({
+        where: { externalRecordKey },
+        update: {
+          volunteerDays: days,
+          approvalId: approval.id,
+          status: 'APPROVED',
+        },
+        create: {
+          studentId: item.studentId,
+          activityId: activity.id,
+          activityName: activity.name,
+          activityDate: activity.activityDate || new Date(),
+          volunteerDays: days,
+          source: 'ACTIVITY_APPROVAL',
+          externalRecordKey,
+          approvalId: approval.id,
+          status: 'APPROVED',
+        },
+      });
+    });
+    approvedCount++;
+  }
+
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'SESSION_APPROVE_COMPLETED_VOLUNTEER',
+    targetType: 'ATTENDANCE_SESSION',
+    targetId: sessionId,
+    newValue: { activityId: activity.id, approvedCount },
+  });
+
+  res.json({
+    success: true,
+    approvedCount,
+    message: `Đã duyệt & cộng ngày tình nguyện cho ${approvedCount} sinh viên đủ Đầu ca & Cuối ca`,
+  });
 });
 
 router.get('/sessions/:id/export', requireAdmin, async (req, res) => {

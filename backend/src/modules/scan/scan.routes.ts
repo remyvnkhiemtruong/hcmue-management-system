@@ -1,9 +1,42 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAdminOrDevice } from '../../middleware/auth.middleware';
-import { ScanService } from './scan.service';
+import { ScanResultPayload, ScanService } from './scan.service';
 
 const router = Router();
+
+const BLOCKED_ATTENDANCE_STATUSES = new Set([
+  'MISSING_CHECK_IN',
+  'ROUND_CLOSED',
+  'SESSION_CLOSED',
+  'NOT_REGISTERED',
+  'SESSION_NOT_FOUND',
+]);
+
+function finalizeScanResponse(result: ScanResultPayload): { httpCode: number; payload: ScanResultPayload } {
+  const att = result.attendance;
+  if (att && BLOCKED_ATTENDANCE_STATUSES.has(att.status)) {
+    return {
+      httpCode: 400,
+      payload: {
+        ...result,
+        success: false,
+        status: att.status,
+        message: att.message || result.message,
+      },
+    };
+  }
+  if (att && (att.status === 'RECORDED' || att.status === 'DUPLICATE') && att.message) {
+    return {
+      httpCode: result.success ? 200 : 404,
+      payload: {
+        ...result,
+        message: result.rfidUpdated ? `${att.message} (${result.message})` : att.message,
+      },
+    };
+  }
+  return { httpCode: result.success ? 200 : 404, payload: result };
+}
 
 const nfcSchema = z.object({
   uid: z.string().min(4).max(64),
@@ -46,7 +79,8 @@ router.post('/nfc', requireAdminOrDevice, async (req, res) => {
       isAdmin: Boolean(req.admin),
       requestId: parsed.data.requestId,
     });
-    res.status(result.success ? 200 : 404).json(result);
+    const finalized = finalizeScanResponse(result);
+    res.status(finalized.httpCode).json(finalized.payload);
   } catch (err) {
     console.error('[Scan NFC] Error:', err);
     res.status(500).json({ success: false, message: 'Lỗi hệ thống khi xử lý quét NFC' });
@@ -70,7 +104,8 @@ router.post('/qr', requireAdminOrDevice, async (req, res) => {
       isAdmin: Boolean(req.admin),
       requestId: parsed.data.requestId,
     });
-    res.status(result.success ? 200 : 404).json(result);
+    const finalized = finalizeScanResponse(result);
+    res.status(finalized.httpCode).json(finalized.payload);
   } catch (err) {
     console.error('[Scan QR] Error:', err);
     res.status(500).json({ success: false, message: 'Lỗi hệ thống khi xử lý quét QR' });
@@ -94,7 +129,8 @@ router.post('/student-no', requireAdminOrDevice, async (req, res) => {
       isAdmin: Boolean(req.admin),
       requestId: parsed.data.requestId,
     });
-    res.status(result.success ? 200 : 404).json(result);
+    const finalized = finalizeScanResponse(result);
+    res.status(finalized.httpCode).json(finalized.payload);
   } catch (err) {
     console.error('[Scan MSSV] Error:', err);
     res.status(500).json({ success: false, message: 'Lỗi hệ thống khi xử lý điểm danh MSSV' });

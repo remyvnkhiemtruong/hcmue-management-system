@@ -69,7 +69,99 @@ export class ExportService {
     });
 
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Danh sách điểm danh');
+
+    // Sheet 1: Paired Check-in / Check-out Summary (1 row per student)
+    const wsSummary = wb.addWorksheet('Tổng hợp Đầu - Cuối ca');
+    const summaryMap = new Map<
+      string,
+      {
+        studentNo: string;
+        fullName: string;
+        department: string | null;
+        cohort: string | null;
+        checkInTime: Date | null;
+        checkOutTime: Date | null;
+      }
+    >();
+
+    for (const r of records) {
+      if (!summaryMap.has(r.studentId)) {
+        summaryMap.set(r.studentId, {
+          studentNo: r.student.studentNo,
+          fullName: r.student.fullName,
+          department: r.student.department,
+          cohort: r.student.cohort,
+          checkInTime: null,
+          checkOutTime: null,
+        });
+      }
+      const entry = summaryMap.get(r.studentId)!;
+      const rt = (r.round.roundType || '').toUpperCase();
+      const rname = (r.round.roundName || '').toLowerCase();
+      if (rt === 'CHECK_IN' || (rt !== 'CHECK_OUT' && (r.round.roundNumber === 1 || rname.includes('đầu ca') || rname.includes('check-in')))) {
+        entry.checkInTime = r.attendanceTime;
+      } else if (rt === 'CHECK_OUT' || r.round.roundNumber === 2 || rname.includes('cuối ca') || rname.includes('check-out')) {
+        entry.checkOutTime = r.attendanceTime;
+      }
+    }
+
+    const summaryRows = Array.from(summaryMap.values());
+    const completedCount = summaryRows.filter((s) => s.checkInTime && s.checkOutTime).length;
+    wsSummary.addRow([`TỔNG HỢP ĐIỂM DANH ĐẦU CA & CUỐI CA: ${session?.name || sessionId}`]);
+    wsSummary.addRow([
+      `Thời gian xuất: ${formatDateTimeVN(new Date())} | Tổng SV: ${summaryRows.length} | Đủ Đầu & Cuối ca: ${completedCount}`,
+    ]);
+    wsSummary.addRow([]);
+    wsSummary.columns = [
+      { width: 8 },
+      { width: 18 },
+      { width: 28 },
+      { width: 26 },
+      { width: 10 },
+      { width: 22 },
+      { width: 22 },
+      { width: 16 },
+      { width: 22 },
+    ];
+    wsSummary.addRow([
+      'STT',
+      'MSSV',
+      'Họ và tên',
+      'Đơn vị',
+      'Khóa',
+      'Giờ Đầu ca (Check-in)',
+      'Giờ Cuối ca (Check-out)',
+      'Thời lượng (phút)',
+      'Kết quả điểm danh',
+    ]);
+    styleHeaderRow(wsSummary, 4);
+
+    summaryRows.forEach((s, idx) => {
+      const both = Boolean(s.checkInTime && s.checkOutTime);
+      const duration = both
+        ? Math.max(0, Math.round((s.checkOutTime!.getTime() - s.checkInTime!.getTime()) / 60000))
+        : '';
+      const statusText = both
+        ? 'Đủ Đầu ca & Cuối ca'
+        : s.checkInTime
+        ? 'Thiếu Cuối ca (Check-out)'
+        : 'Thiếu Đầu ca (Check-in)';
+      const row = wsSummary.addRow([
+        idx + 1,
+        sanitizeSpreadsheetCell(s.studentNo),
+        sanitizeSpreadsheetCell(s.fullName),
+        sanitizeSpreadsheetCell(s.department),
+        sanitizeSpreadsheetCell(s.cohort),
+        s.checkInTime ? formatDateTimeVN(s.checkInTime) : '—',
+        s.checkOutTime ? formatDateTimeVN(s.checkOutTime) : '—',
+        duration,
+        statusText,
+      ]);
+      row.getCell(2).numFmt = '@';
+    });
+
+    // Sheet 2: Detailed Raw Scan Log
+    const ws = wb.addWorksheet('Chi tiết lượt quét');
 
     ws.addRow([`DANH SÁCH ĐIỂM DANH: ${session?.name || sessionId}`]);
     ws.addRow([`Thời gian xuất: ${formatDateTimeVN(new Date())} | Tổng số: ${records.length}`]);

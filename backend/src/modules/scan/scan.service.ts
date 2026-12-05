@@ -144,6 +144,40 @@ async function recordAttendanceIfApplicable(
     }
   }
 
+  // If scanning Check-out (Cuối ca) on a CHECK_IN_OUT session, require prior Check-in (Đầu ca) in the same session
+  const isCheckOutRound =
+    (round.roundType || '').toUpperCase() === 'CHECK_OUT' ||
+    (session.sessionType === 'CHECK_IN_OUT' && round.roundNumber === 2);
+  let hasPriorCheckIn = false;
+
+  if (isCheckOutRound) {
+    const checkInRound = session.rounds.find(
+      (r) => (r.roundType || '').toUpperCase() === 'CHECK_IN' || r.roundNumber === 1
+    );
+    if (checkInRound && checkInRound.id !== round.id) {
+      const checkInRec = await prisma.attendanceRecord.findUnique({
+        where: {
+          sessionId_roundId_studentId: {
+            sessionId: session.id,
+            roundId: checkInRound.id,
+            studentId,
+          },
+        },
+      });
+      if (!checkInRec || checkInRec.status === 'CANCELLED') {
+        return {
+          status: 'MISSING_CHECK_IN',
+          sessionId: session.id,
+          roundId: round.id,
+          roundNumber: round.roundNumber,
+          roundName: round.roundName,
+          message: 'Sinh viên chưa điểm danh đầu ca (Check-in) nên không thể điểm danh cuối ca (Check-out)',
+        };
+      }
+      hasPriorCheckIn = true;
+    }
+  }
+
   // Check duplicate in same session + round
   const existing = await prisma.attendanceRecord.findUnique({
     where: {
@@ -224,7 +258,11 @@ async function recordAttendanceIfApplicable(
       roundNumber: round.roundNumber,
       roundName: round.roundName,
       attendanceTime: record.attendanceTime.toISOString(),
-      message: 'Điểm danh thành công',
+      message: hasPriorCheckIn
+        ? 'Điểm danh cuối ca (Check-out) thành công — Đã hoàn thành đủ cả Đầu ca & Cuối ca!'
+        : (round.roundType || '').toUpperCase() === 'CHECK_IN'
+        ? 'Điểm danh đầu ca (Check-in) thành công'
+        : 'Điểm danh thành công',
     };
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
