@@ -24,6 +24,7 @@ import ShiftRegisterPage from './pages/ShiftRegisterPage';
 import VolunteerPortalPage from './pages/VolunteerPortalPage';
 import StudentPortalAuthPage from './pages/StudentPortalAuthPage';
 import RoomBookingPage from './pages/RoomBookingPage';
+import HealthCheckupPage from './pages/HealthCheckupPage';
 
 export default function App() {
   return (
@@ -46,6 +47,7 @@ export default function App() {
           <Route index element={<DashboardPage />} />
           <Route path="students" element={<StudentsPage />} />
           <Route path="students/:studentNo" element={<StudentDetailPage />} />
+          <Route path="health-checkups" element={<HealthCheckupPage />} />
           <Route path="rfid-history" element={<RfidHistoryPage />} />
           <Route path="attendance/:id" element={<AttendanceDetailPage />} />
           <Route path="activities" element={<ActivitiesPage />} />

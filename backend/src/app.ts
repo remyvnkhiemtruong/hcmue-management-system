@@ -16,6 +16,7 @@ import devicesRoutes from './modules/devices/devices.routes';
 import importRoutes from './modules/import/import.routes';
 import systemRoutes from './modules/system/system.routes';
 import roomsRoutes from './modules/rooms/rooms.routes';
+import healthCheckupsRoutes from './modules/health-checkups/health-checkups.routes';
 import { ExportService } from './modules/export/export.service';
 import { requireAdmin } from './middleware/auth.middleware';
 
@@ -129,6 +130,7 @@ export function createApp() {
   app.use('/api/devices', devicesRoutes);
   app.use('/api/import', importRoutes);
   app.use('/api/rooms', roomsRoutes);
+  app.use('/api/health-checkups', healthCheckupsRoutes);
   app.use('/api', systemRoutes);
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
