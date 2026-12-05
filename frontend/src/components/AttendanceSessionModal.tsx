@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, Trash2, Calendar, Users, FolderOpen, Plus } from 'lucide-react';
+import { X, Trash2, Calendar, Users, FolderOpen, Plus, Search } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
@@ -22,10 +22,25 @@ interface SessionItem {
 export default function AttendanceSessionModal({ open, onClose }: Props) {
   const navigate = useNavigate();
   const [name, setName] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [sessionType, setSessionType] = useState('CHECK_IN_OUT');
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  const normalizeText = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase();
+
+  const filteredSessions = useMemo(() => {
+    const q = normalizeText(searchQuery.trim());
+    if (!q) return sessions;
+    return sessions.filter((s) => normalizeText(s.name).includes(q));
+  }, [sessions, searchQuery]);
 
   const loadSessions = async () => {
     setLoading(true);
@@ -42,9 +57,19 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
   useEffect(() => {
     if (open) {
       setName('');
+      setSearchQuery('');
       loadSessions();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -85,82 +110,115 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
-      <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Tên buổi điểm danh</h2>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-3 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-slate-900 w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Buổi điểm danh</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Tạo buổi điểm danh mới hoặc chọn một buổi bên dưới để xem chi tiết và quét thẻ
+            </p>
+          </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Đóng (Esc)"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleCreate} className="p-6 space-y-4 border-b border-slate-100 dark:border-slate-800">
-          <div>
+        <form
+          onSubmit={handleCreate}
+          className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 shrink-0"
+        >
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Tên buổi điểm danh"
+              placeholder="Nhập tên buổi điểm danh mới..."
               autoFocus
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:border-[#1e3a5f] focus:ring-2 focus:ring-[#1e3a5f]/20 outline-none"
+              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:border-[#1e3a5f] focus:ring-2 focus:ring-[#1e3a5f]/20 outline-none"
             />
-          </div>
-          <div className="flex items-center justify-between gap-3">
             <select
               value={sessionType}
               onChange={(e) => setSessionType(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+              className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0"
             >
               <option value="CHECK_IN_OUT">Đầu ca &amp; Cuối ca (2 lượt)</option>
               <option value="SINGLE_ROUND">Điểm danh 1 lượt</option>
             </select>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={!name.trim() || creating}
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] disabled:opacity-50 text-white text-sm font-semibold transition"
-              >
-                <Plus className="w-4 h-4" />
-                {creating ? 'Đang tạo...' : 'Tạo'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={!name.trim() || creating}
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] disabled:opacity-50 text-white text-sm font-semibold transition shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              {creating ? 'Đang tạo...' : 'Tạo buổi'}
+            </button>
           </div>
         </form>
 
-        <div className="p-6 pt-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
-            Danh sách buổi điểm danh của tôi ({sessions.length})
+        <div className="flex flex-col flex-1 min-h-0 px-6 py-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 shrink-0">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Danh sách buổi điểm danh ({filteredSessions.length}
+              {searchQuery.trim() ? ` / ${sessions.length}` : ''})
+            </div>
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nhanh theo tên buổi, ngày..."
+                className="w-full pl-9 pr-8 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-800 focus:border-[#1e3a5f] focus:ring-2 focus:ring-[#1e3a5f]/15 outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-          <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+
+          <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
             {loading ? (
-              <div className="text-center py-8 text-sm text-slate-400">Đang tải...</div>
-            ) : sessions.length === 0 ? (
-              <div className="text-center py-8 text-sm text-slate-400">Chưa có buổi điểm danh nào</div>
+              <div className="text-center py-12 text-sm text-slate-400">Đang tải danh sách buổi điểm danh...</div>
+            ) : filteredSessions.length === 0 ? (
+              <div className="text-center py-12 text-sm text-slate-400">
+                {searchQuery.trim()
+                  ? `Không tìm thấy buổi điểm danh nào khớp với "${searchQuery}"`
+                  : 'Chưa có buổi điểm danh nào'}
+              </div>
             ) : (
-              sessions.map((s) => (
+              filteredSessions.map((s) => (
                 <div
                   key={s.id}
                   onClick={() => {
                     onClose();
                     navigate(`/admin/attendance/${s.id}`);
                   }}
-                  className="group flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1e3a5f] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition"
+                  className="group flex items-start sm:items-center justify-between gap-4 px-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#1e3a5f] hover:bg-slate-50/90 dark:hover:bg-slate-800/60 cursor-pointer transition"
                 >
-                  <div className="min-w-0 pr-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">{s.name}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-[15px] leading-snug text-slate-900 dark:text-white break-words">
+                      {s.name}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2 text-xs text-slate-500">
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                        className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${
                           s.sessionType === 'SINGLE_ROUND' || s.sessionType === 'FREE'
                             ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
                             : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
@@ -169,7 +227,7 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
                         {s.sessionType === 'SINGLE_ROUND' || s.sessionType === 'FREE' ? '1 lượt' : 'Đầu / Cuối ca'}
                       </span>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                        className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${
                           s.status === 'OPEN'
                             ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
                             : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
@@ -177,19 +235,17 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
                       >
                         {s.status === 'OPEN' ? 'Đang mở' : s.status === 'PAUSED' ? 'Tạm dừng' : 'Đã kết thúc'}
                       </span>
-                    </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5" />
                         {formatDateTimeVN(s.createdAt)}
                       </span>
-                      <span className="inline-flex items-center gap-1 font-medium text-[#1e3a5f] dark:text-sky-400">
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#1e3a5f] dark:text-sky-400">
                         <Users className="w-3.5 h-3.5" />
-                        {s._count.attendanceRecords} SV
+                        {s._count.attendanceRecords} lượt
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0 pt-0.5 sm:pt-0">
                     <button
                       type="button"
                       onClick={(e) => {

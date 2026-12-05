@@ -20,6 +20,10 @@ import {
   Unlock,
   Award,
   Clock,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
 import { api } from '../services/api';
@@ -58,7 +62,12 @@ export default function AttendanceDetailPage() {
   const [selectedRoundId, setSelectedRoundId] = useState<string>('');
   const [records, setRecords] = useState<any[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [recordsPage, setRecordsPage] = useState(1);
+  const [recordsLimit, setRecordsLimit] = useState(50);
+  const [recordsTotalPages, setRecordsTotalPages] = useState(1);
   const [summaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
+  const [summaryPage, setSummaryPage] = useState(1);
+  const [summaryLimit, setSummaryLimit] = useState(50);
   const [stats, setStats] = useState<SummaryStats>({
     totalStudents: 0,
     checkedInCount: 0,
@@ -91,27 +100,54 @@ export default function AttendanceDetailPage() {
     }
   };
 
-  const loadRecords = async () => {
+  const loadRecordsRef = useRef<() => void>(() => {});
+
+  const loadRecords = async (pageOverride?: number, limitOverride?: number) => {
     if (!id) return;
-    const qs = new URLSearchParams({ limit: '200', ...(search ? { search } : {}) });
+    const p = pageOverride ?? recordsPage;
+    const lim = limitOverride ?? recordsLimit;
+    const recQs = new URLSearchParams({
+      page: String(p),
+      limit: String(lim),
+      ...(search ? { search } : {}),
+    });
+    const sumQs = new URLSearchParams({
+      ...(search ? { search } : {}),
+    });
     const [recRes, sumRes] = await Promise.all([
-      api.get(`/attendance/sessions/${id}/records?${qs}`),
-      api.get(`/attendance/sessions/${id}/summary?${qs}`),
+      api.get(`/attendance/sessions/${id}/records?${recQs}`),
+      api.get(`/attendance/sessions/${id}/summary?${sumQs}`),
     ]);
     setRecords(recRes.data || []);
     setTotalRecords(recRes.pagination?.total || 0);
+    setRecordsTotalPages(Math.max(1, recRes.pagination?.totalPages || 1));
     setSummaryRows(sumRes.data || []);
     if (sumRes.stats) setStats(sumRes.stats);
   };
 
-  useEffect(() => {
-    loadSession();
+  loadRecordsRef.current = () => {
     loadRecords();
+  };
+
+  useEffect(() => {
+    setSelectedRoundId('');
+    setRecordsPage(1);
+    setSummaryPage(1);
+    loadSession();
   }, [id]);
 
   useEffect(() => {
-    loadRecords();
+    setRecordsPage(1);
+    setSummaryPage(1);
   }, [search]);
+
+  useEffect(() => {
+    setSummaryPage(1);
+  }, [statusFilter, summaryLimit]);
+
+  useEffect(() => {
+    loadRecords();
+  }, [id, search, recordsPage, recordsLimit]);
 
   useEffect(() => {
     if (!id) return;
@@ -119,7 +155,7 @@ export default function AttendanceDetailPage() {
     socket.emit('join:session', id);
     const onCreated = (payload: any) => {
       if (payload?.sessionId === id) {
-        loadRecords();
+        loadRecordsRef.current();
       }
     };
     socket.on('attendance:created', onCreated);
@@ -243,6 +279,122 @@ export default function AttendanceDetailPage() {
     if (statusFilter === 'MISSING_CHECK_OUT') return r.status === 'MISSING_CHECK_OUT';
     return true;
   });
+
+  const summaryTotalPages = Math.max(1, Math.ceil(filteredSummary.length / summaryLimit));
+  const safeSummaryPage = Math.min(summaryPage, summaryTotalPages);
+  const paginatedSummary = filteredSummary.slice(
+    (safeSummaryPage - 1) * summaryLimit,
+    safeSummaryPage * summaryLimit
+  );
+
+  const getPageNumbers = (current: number, total: number): (number | '...')[] => {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages: (number | '...')[] = [1];
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    if (start > 2) pages.push('...');
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < total - 1) pages.push('...');
+    pages.push(total);
+    return pages;
+  };
+
+  const renderPagination = (
+    currentPage: number,
+    totalPages: number,
+    totalItems: number,
+    limit: number,
+    onPageChange: (p: number) => void,
+    onLimitChange: (l: number) => void
+  ) => {
+    if (totalItems === 0) return null;
+    const from = (currentPage - 1) * limit + 1;
+    const to = Math.min(totalItems, currentPage * limit);
+    return (
+      <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-3">
+          <span>
+            Hiển thị <strong className="text-slate-900 dark:text-white">{from}–{to}</strong> /{' '}
+            <strong className="text-slate-900 dark:text-white">{totalItems}</strong> sinh viên
+          </span>
+          <label className="inline-flex items-center gap-1.5">
+            <span>Mỗi trang:</span>
+            <select
+              value={limit}
+              onChange={(e) => onLimitChange(Number(e.target.value))}
+              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none"
+            >
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={200}>200</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => onPageChange(1)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Trang đầu"
+          >
+            <ChevronsLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => onPageChange(currentPage - 1)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Trang trước"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+
+          {getPageNumbers(currentPage, totalPages).map((item, i) =>
+            item === '...' ? (
+              <span key={`dots-${i}`} className="px-2 py-1 text-slate-400">
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onPageChange(item)}
+                className={`min-w-[28px] px-2 py-1 rounded-lg font-semibold transition ${
+                  item === currentPage
+                    ? 'bg-[#1e3a5f] text-white'
+                    : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {item}
+              </button>
+            )
+          )}
+
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => onPageChange(currentPage + 1)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Trang sau"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => onPageChange(totalPages)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Trang cuối"
+          >
+            <ChevronsRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const formatTimeOnly = (iso: string | null) => {
     if (!iso) return '—';
@@ -629,16 +781,18 @@ export default function AttendanceDetailPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredSummary.length === 0 ? (
+                    {paginatedSummary.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-12 text-center text-slate-400">
                           Chưa có dữ liệu điểm danh phù hợp
                         </td>
                       </tr>
                     ) : (
-                      filteredSummary.map((row, idx) => (
+                      paginatedSummary.map((row, idx) => (
                         <tr key={row.studentId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-2.5 px-3 text-slate-500">{idx + 1}</td>
+                          <td className="py-2.5 px-3 text-slate-500">
+                            {(safeSummaryPage - 1) * summaryLimit + idx + 1}
+                          </td>
                           <td className="py-2.5 px-3">
                             <div className="font-semibold text-slate-900 dark:text-white">{row.fullName}</div>
                             <div className="text-[11px] text-slate-500 font-mono">
@@ -705,66 +859,92 @@ export default function AttendanceDetailPage() {
                   </tbody>
                 </table>
               </div>
+              {renderPagination(
+                safeSummaryPage,
+                summaryTotalPages,
+                filteredSummary.length,
+                summaryLimit,
+                (p) => setSummaryPage(p),
+                (l) => {
+                  setSummaryLimit(l);
+                  setSummaryPage(1);
+                }
+              )}
             </>
           )}
 
           {(isSingleRound || viewMode === 'LOGS') && (
-            <div className="overflow-x-auto flex-1">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
-                    <th className="py-2.5 px-3">STT</th>
-                    <th className="py-2.5 px-3">Mã định danh</th>
-                    <th className="py-2.5 px-3">Họ tên</th>
-                    <th className="py-2.5 px-3">Đơn vị</th>
-                    <th className="py-2.5 px-3">Phương thức</th>
-                    <th className="py-2.5 px-3">Lượt</th>
-                    <th className="py-2.5 px-3">Thời gian</th>
-                    <th className="py-2.5 px-3 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {records.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-400">
-                        Chưa có sinh viên nào điểm danh trong buổi này
-                      </td>
+            <>
+              <div className="overflow-x-auto flex-1">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
+                      <th className="py-2.5 px-3">STT</th>
+                      <th className="py-2.5 px-3">Mã định danh</th>
+                      <th className="py-2.5 px-3">Họ tên</th>
+                      <th className="py-2.5 px-3">Đơn vị</th>
+                      <th className="py-2.5 px-3">Phương thức</th>
+                      <th className="py-2.5 px-3">Lượt</th>
+                      <th className="py-2.5 px-3">Thời gian</th>
+                      <th className="py-2.5 px-3 text-right">Thao tác</th>
                     </tr>
-                  ) : (
-                    records.map((r, idx) => (
-                      <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="py-2.5 px-3 text-slate-500">{idx + 1}</td>
-                        <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white">
-                          {r.student.studentNo}
-                        </td>
-                        <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
-                          {r.student.fullName}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
-                          {r.student.department || '—'}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold text-[10px]">
-                            {r.scanType}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{r.round?.roundName}</td>
-                        <td className="py-2.5 px-3 text-slate-500">{formatDateTimeVN(r.attendanceTime)}</td>
-                        <td className="py-2.5 px-3 text-right">
-                          <button
-                            onClick={() => handleDeleteRecord(r.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                            title="Xóa bản ghi"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {records.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-12 text-center text-slate-400">
+                          Chưa có sinh viên nào điểm danh trong buổi này
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ) : (
+                      records.map((r, idx) => (
+                        <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="py-2.5 px-3 text-slate-500">
+                            {(recordsPage - 1) * recordsLimit + idx + 1}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white">
+                            {r.student.studentNo}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                            {r.student.fullName}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
+                            {r.student.department || '—'}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold text-[10px]">
+                              {r.scanType}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{r.round?.roundName}</td>
+                          <td className="py-2.5 px-3 text-slate-500">{formatDateTimeVN(r.attendanceTime)}</td>
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              onClick={() => handleDeleteRecord(r.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Xóa bản ghi"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {renderPagination(
+                recordsPage,
+                recordsTotalPages,
+                totalRecords,
+                recordsLimit,
+                (p) => setRecordsPage(p),
+                (l) => {
+                  setRecordsLimit(l);
+                  setRecordsPage(1);
+                }
+              )}
+            </>
           )}
         </div>
       </div>
