@@ -142,52 +142,63 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
 
   return (
     <div className={compact ? 'space-y-2' : 'space-y-2.5'}>
-      {/* PC Controls: ACR1252 WebUSB + Auto Local Bridge Status */}
+      {/* PC Controls: Auto Local Bridge (zero driver swap) + Direct WebUSB */}
       {isPc && (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {isWebUsbSupported() && (
+          {bridgeConnected ? (
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span className="truncate">{bridgeStatus || 'Đầu đọc ACR1252 đã kết nối — chạm thẻ để quét ngay'}</span>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900 shrink-0">Sẵn sàng</span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href="/downloads/HCMUE-NFC-Portable.exe"
+                download="HCMUE-NFC-Portable.exe"
+                className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition"
+              >
+                <Nfc className="w-4 h-4 shrink-0" />
+                Tải &amp; Mở cầu nối ACR1252 (Windows)
+              </a>
+              {isWebUsbSupported() && (
+                <button
+                  type="button"
+                  onClick={handleToggleAcr1252WebUsb}
+                  className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-semibold transition ${
+                    webUsbConnected
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Usb className="w-3.5 h-3.5 shrink-0" />
+                  {webUsbConnected ? `${webUsbReaderName} (Ngắt)` : 'WebUSB'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleToggleAcr1252WebUsb}
-                className={`flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl border text-xs font-semibold transition ${
-                  webUsbConnected
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                    : 'border-[#1e3a5f] text-[#1e3a5f] dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-slate-800'
-                }`}
+                onClick={() => setShowPcGuide((v) => !v)}
+                className="inline-flex items-center gap-1 py-2.5 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title="Hướng dẫn dùng đầu đọc ACR1252 trên trình duyệt PC"
               >
-                <Usb className="w-4 h-4 shrink-0" />
-                {webUsbConnected ? `ACR1252 WebUSB: ${webUsbReaderName} (Ngắt)` : 'Kết nối đầu đọc ACR1252 trực tiếp (WebUSB)'}
+                <Info className="w-3.5 h-3.5" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowPcGuide((v) => !v)}
-              className="inline-flex items-center gap-1 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              title="Hướng dẫn dùng đầu đọc ACR1252 trên trình duyệt PC"
-            >
-              <Info className="w-3.5 h-3.5" /> ACR1252
-            </button>
-          </div>
-
-          {bridgeConnected && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{bridgeStatus || 'Đầu đọc ACR1252 đã sẵn sàng qua cầu nối cục bộ — chạm thẻ để quét ngay'}</span>
             </div>
           )}
 
           {showPcGuide && (
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 leading-relaxed">
-              <div className="font-bold text-slate-800 dark:text-white">2 cách dùng đầu đọc ACR1252U ngay trên trình duyệt Web PC:</div>
+              <div className="font-bold text-slate-800 dark:text-white">Dùng đầu đọc ACR1252U trực tiếp trên trình duyệt Web PC:</div>
               <div>
-                <strong>Cách 1 (Khuyên dùng — không cần đổi driver Windows):</strong> Mở ứng dụng{' '}
-                <code className="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-700 font-mono">HCMUE-NFC-Portable.exe</code> → trình duyệt tự động kết nối{' '}
-                <code className="font-mono">ws://127.0.0.1:8765</code> và nhận thẻ trực tiếp ngay trên trang này.
+                <strong>Cách 1 (Nhanh nhất trên Windows — không đổi driver):</strong> Tải &amp; mở{' '}
+                <code className="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-700 font-mono">HCMUE-NFC-Portable.exe</code> → bấm{' '}
+                <strong>Chạy Cầu nối ACR1252 cho Trình duyệt Web PC</strong> (không cần đăng nhập lại). Trình duyệt sẽ tự hiện trạng thái xanh{' '}
+                <strong className="text-emerald-700">Sẵn sàng</strong> và quét thẻ trực tiếp ngay trên trang này.
               </div>
               <div>
-                <strong>Cách 2 (WebUSB thuần trình duyệt — không cần mở app):</strong> Dùng Chrome/Edge bấm{' '}
-                <em>Kết nối đầu đọc ACR1252 trực tiếp</em>. Trên macOS/Linux chạy ngay; trên Windows cần chuyển driver ACR1252 sang{' '}
+                <strong>Cách 2 (WebUSB thuần trình duyệt):</strong> Trên macOS/Linux bấm <em>WebUSB</em> chạy ngay; trên Windows cần đổi driver ACR1252 sang{' '}
                 <strong>WinUSB</strong> bằng Zadig.
               </div>
             </div>

@@ -441,6 +441,11 @@ class AuthDialog(QDialog):
         tabs.addTab(pair_tab, "Ghép nối Thiết bị")
         layout.addWidget(tabs)
 
+        btn_bridge = QPushButton("Chạy Cầu nối ACR1252 cho Trình duyệt Web PC (Không cần đăng nhập)")
+        btn_bridge.setStyleSheet("background:#059669;color:white;padding:9px;border-radius:8px;font-weight:bold;border:none;")
+        btn_bridge.clicked.connect(self._use_web_bridge)
+        layout.addWidget(btn_bridge)
+
         lbl_copy = QLabel("© Copyright by Truong Minh Khiem")
         lbl_copy.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_copy.setStyleSheet("color: #94a3b8; font-size: 11px;")
@@ -507,6 +512,11 @@ class AuthDialog(QDialog):
         self.auth_info = {"mode": "DEVICE", "server_url": server, "label": f"Thiết bị: {self.cfg.get('device_name', 'NFC')}", "headers": {"x-device-token": self.cfg["device_token"]}}
         self.accept()
 
+    def _use_web_bridge(self):
+        server = self.server_input.text().strip().rstrip("/") or DEFAULT_SERVER
+        self.auth_info = {"mode": "WEB_BRIDGE", "server_url": server, "label": "Cầu nối ACR1252 -> Trình duyệt Web PC", "headers": {}}
+        self.accept()
+
 
 class NfcPortableWindow(QMainWindow):
     def __init__(self, auth_info: dict, http_session: requests.Session):
@@ -522,11 +532,17 @@ class NfcPortableWindow(QMainWindow):
         self.setWindowTitle("HCMUE — Điểm danh NFC")
         self.resize(1000, 660)
         self._build_ui()
-        self._load_sessions()
-
-        self.session_timer = QTimer(self)
-        self.session_timer.timeout.connect(self._load_sessions)
-        self.session_timer.start(10000)
+        if self.auth_info.get("mode") == "WEB_BRIDGE":
+            self.chk_web_bridge.setChecked(True)
+            self.chk_web_only.setChecked(True)
+            self.lbl_open_count.setText("Chế độ Cầu nối Web PC (ws://127.0.0.1:8765)")
+            self.session_combo.addItem("— Điều khiển trực tiếp trên Trình duyệt Web —", None)
+            self.round_combo.addItem("— Chọn lượt Vào/Ra trên Trình duyệt Web —", None)
+        else:
+            self._load_sessions()
+            self.session_timer = QTimer(self)
+            self.session_timer.timeout.connect(self._load_sessions)
+            self.session_timer.start(10000)
 
         self.ws_bridge = LocalBrowserWsBridge()
         self.ws_bridge.start()
