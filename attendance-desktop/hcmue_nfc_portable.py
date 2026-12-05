@@ -3,10 +3,15 @@
 HCMUE Management System - Portable NFC Attendance Tool (NFC ONLY)
 © Copyright by Truong Minh Khiem
 """
+import base64
+import hashlib
 import json
 import os
 import platform
+import socket
+import struct
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -17,6 +22,7 @@ from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QIcon, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -96,9 +102,140 @@ def has_any_permission(perms: Any) -> bool:
     return any(v is True for v in perms.values())
 
 
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+class LocalBrowserWsBridge:
+    """Zero-dependency RFC 6455 WebSocket server on 127.0.0.1:8765 for PC browsers (ACR1252)."""
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 8765):
+        self.host = host
+        self.port = port
+        self._clients: set[socket.socket] = set()
+        self._lock = threading.Lock()
+        self._server: Optional[socket.socket] = None
+        self._running = False
+        self._last_status: dict[str, Any] = {"type": "status", "ready": False, "reader": "", "message": "Đang khởi tạo..."}
+
+    def start(self):
+        if self._running:
+            return
+        self._running = True
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def stop(self):
+        self._running = False
+        try:
+            if self._server:
+                self._server.close()
+        except Exception:
+            pass
+        with self._lock:
+            for c in list(self._clients):
+                try:
+                    c.close()
+                except Exception:
+                    pass
+            self._clients.clear()
+
+    def _encode_frame(self, text: str) -> bytes:
+        data = text.encode("utf-8")
+        length = len(data)
+        if length < 126:
+            header = bytes([0x81, length])
+        elif length < 65536:
+            header = struct.pack("!BBH", 0x81, 126, length)
+        else:
+            header = struct.pack("!BBQ", 0x81, 127, length)
+        return header + data
+
+    def broadcast(self, payload: dict[str, Any]):
+        if payload.get("type") == "status":
+            self._last_status = payload
+        frame = self._encode_frame(json.dumps(payload, ensure_ascii=False))
+        dead = []
+        with self._lock:
+            for c in list(self._clients):
+                try:
+                    c.sendall(frame)
+                except Exception:
+                    dead.append(c)
+            for c in dead:
+                self._clients.discard(c)
+                try:
+                    c.close()
+                except Exception:
+                    pass
+
+    def _serve(self):
+        try:
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind((self.host, self.port))
+            srv.listen(16)
+            srv.settimeout(1.0)
+            self._server = srv
+        except Exception:
+            self._running = False
+            return
+
+        while self._running:
+            try:
+                conn, _ = srv.accept()
+                threading.Thread(target=self._handle_client, args=(conn,), daemon=True).start()
+            except socket.timeout:
+                continue
+            except Exception:
+                break
+
+    def _handle_client(self, conn: socket.socket):
+        try:
+            conn.settimeout(5.0)
+            req = conn.recv(4096).decode("utf-8", errors="ignore")
+            key = ""
+            for line in req.splitlines():
+                if line.lower().startswith("sec-websocket-key:"):
+                    key = line.split(":", 1)[1].strip()
+                    break
+            if not key:
+                conn.close()
+                return
+            accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+            resp = (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            )
+            conn.sendall(resp.encode("ascii"))
+            with self._lock:
+                self._clients.add(conn)
+            try:
+                conn.sendall(self._encode_frame(json.dumps(self._last_status, ensure_ascii=False)))
+            except Exception:
+                pass
+            conn.settimeout(None)
+            while self._running:
+                chunk = conn.recv(1024)
+                if not chunk:
+                    break
+                opcode = chunk[0] & 0x0F
+                if opcode == 0x08:  # close
+                    break
+        except Exception:
+            pass
+        finally:
+            with self._lock:
+                self._clients.discard(conn)
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 class NfcReaderThread(QThread):
-    uid_detected = pyqtSignal(str)
-    reader_status = pyqtSignal(str)
+    uid_detected = pyqtSignal(str, str)
+    reader_status = pyqtSignal(str, str, bool)
 
     def __init__(self, debounce_sec: float = 3.0):
         super().__init__()
@@ -113,7 +250,7 @@ class NfcReaderThread(QThread):
 
     def run(self):
         if not HAS_PYSCARD:
-            self.reader_status.emit("Thiếu thư viện pyscard")
+            self.reader_status.emit("Thiếu thư viện pyscard", "", False)
             return
 
         last_status = ""
@@ -123,15 +260,19 @@ class NfcReaderThread(QThread):
                 if not rlist:
                     msg = "Chưa phát hiện đầu đọc NFC PC/SC"
                     if msg != last_status:
-                        self.reader_status.emit(msg)
+                        self.reader_status.emit(msg, "", False)
                         last_status = msg
                     time.sleep(1.0)
                     continue
 
-                reader = rlist[0]
-                msg = f"NFC sẵn sàng: {reader}"
+                # Prioritize ACS ACR1252U PICC contactless reader if present
+                acr_picc = [r for r in rlist if ("acr1252" in str(r).lower() or "arc1252" in str(r).lower()) and "picc" in str(r).lower()]
+                acr_any = [r for r in rlist if "acr1252" in str(r).lower() or "arc1252" in str(r).lower()]
+                reader = acr_picc[0] if acr_picc else (acr_any[0] if acr_any else rlist[0])
+                reader_name = str(reader)
+                msg = f"NFC sẵn sàng: {reader_name}"
                 if msg != last_status:
-                    self.reader_status.emit(msg)
+                    self.reader_status.emit(msg, reader_name, True)
                     last_status = msg
 
                 conn = reader.createConnection()
@@ -144,7 +285,7 @@ class NfcReaderThread(QThread):
                         if uid and (uid != self._last_uid or (now - self._last_ts) >= self.debounce_sec):
                             self._last_uid = uid
                             self._last_ts = now
-                            self.uid_detected.emit(uid)
+                            self.uid_detected.emit(uid, reader_name)
                 except Exception:
                     pass
                 finally:
@@ -155,7 +296,7 @@ class NfcReaderThread(QThread):
             except Exception as e:
                 msg = f"Lỗi đầu đọc NFC: {e}"
                 if msg != last_status:
-                    self.reader_status.emit(msg)
+                    self.reader_status.emit(msg, "", False)
                     last_status = msg
                 time.sleep(1.0)
             time.sleep(0.25)
@@ -387,6 +528,9 @@ class NfcPortableWindow(QMainWindow):
         self.session_timer.timeout.connect(self._load_sessions)
         self.session_timer.start(10000)
 
+        self.ws_bridge = LocalBrowserWsBridge()
+        self.ws_bridge.start()
+
         self.nfc_thread = NfcReaderThread(debounce_sec=3.0)
         self.nfc_thread.uid_detected.connect(self._on_nfc_uid)
         self.nfc_thread.reader_status.connect(self._on_nfc_status)
@@ -475,6 +619,15 @@ class NfcPortableWindow(QMainWindow):
         self.round_combo = QComboBox()
         self.round_combo.setMinimumHeight(36)
         c_lay.addWidget(self.round_combo)
+
+        self.chk_web_bridge = QCheckBox("Chuyển tiếp ACR1252 lên trình duyệt Web PC")
+        self.chk_web_bridge.setChecked(True)
+        self.chk_web_bridge.setStyleSheet("color: #334155; font-size: 11px;")
+        self.chk_web_only = QCheckBox("Chỉ quét trên trình duyệt (không tự gửi từ app)")
+        self.chk_web_only.setChecked(False)
+        self.chk_web_only.setStyleSheet("color: #64748b; font-size: 11px;")
+        c_lay.addWidget(self.chk_web_bridge)
+        c_lay.addWidget(self.chk_web_only)
         left_col.addWidget(ctrl_card)
 
         self.result_frame = QFrame()
@@ -615,13 +768,25 @@ class NfcPortableWindow(QMainWindow):
         self.round_combo.setCurrentIndex(restore_idx)
         self.round_combo.blockSignals(False)
 
-    def _on_nfc_status(self, msg: str):
-        is_ready = "sẵn sàng" in msg.lower()
+    def _on_nfc_status(self, msg: str, reader_name: str, is_ready: bool):
         color = "#059669" if is_ready else "#64748b"
         self.lbl_nfc.setText(f"● {msg}")
         self.lbl_nfc.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600; background: transparent; border: none;")
+        if hasattr(self, "ws_bridge"):
+            self.ws_bridge.broadcast({"type": "status", "ready": is_ready, "reader": reader_name, "message": msg})
 
-    def _on_nfc_uid(self, uid: str):
+    def _on_nfc_uid(self, uid: str, reader_name: str):
+        if self.chk_web_bridge.isChecked() and hasattr(self, "ws_bridge"):
+            self.ws_bridge.broadcast({"type": "uid", "uid": uid, "reader": reader_name})
+        if self.chk_web_only.isChecked():
+            play_beep("ok")
+            self.result_frame.setStyleSheet("#resultCard { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #1e3a5f; border-radius: 12px; }")
+            self.lbl_result_badge.setText("ĐÃ CHUYỂN LÊN TRÌNH DUYỆT WEB PC")
+            self.lbl_result_badge.setStyleSheet("color: #1e3a5f; font-size: 11px; font-weight: 700; background: transparent; border: none;")
+            self.lbl_result_status.setText(uid)
+            self.lbl_result_detail.setText(f"Đã gửi UID qua ws://127.0.0.1:8765 ({reader_name})")
+            return
+
         worker = NfcScanWorker(
             self.http_session,
             self.auth_info["server_url"],
@@ -697,6 +862,8 @@ class NfcPortableWindow(QMainWindow):
         self.lbl_kpi_err.setText("0")
 
     def closeEvent(self, event):
+        if hasattr(self, "ws_bridge"):
+            self.ws_bridge.stop()
         if hasattr(self, "nfc_thread"):
             self.nfc_thread.stop()
         event.accept()

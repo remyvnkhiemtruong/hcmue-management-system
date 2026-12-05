@@ -1,0 +1,379 @@
+import { normalizeWebNfcUid } from '../utils/format';
+
+export type NfcSourceKind = 'ACR1252_WEBUSB' | 'ACR1252_BRIDGE' | 'WEB_NFC_ANDROID' | 'IOS_CALLBACK';
+
+export interface NfcReaderCallbacks {
+  onUid: (uid: string, source: NfcSourceKind, readerName?: string) => void;
+  onStatus?: (status: { connected: boolean; readerName?: string; message: string }) => void;
+  onError?: (message: string) => void;
+}
+
+/**
+ * Detect iOS / iPadOS devices (including iPadOS requesting desktop Safari UA)
+ */
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  if (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1) return true;
+  return false;
+}
+
+export function isAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+export function isWebUsbSupported(): boolean {
+  return typeof navigator !== 'undefined' && 'usb' in navigator;
+}
+
+export function isWebNfcSupported(): boolean {
+  return typeof window !== 'undefined' && 'NDEFReader' in window;
+}
+
+/**
+ * Build custom URL scheme to trigger the native HCMUE NFC iOS CoreNFC companion app
+ * and bounce back to the exact current Safari page with ?nfcUid=<HEX_UID>
+ */
+export function buildIosNfcAppUrl(extra?: { sessionId?: string; roundId?: string }): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('nfcUid');
+  url.searchParams.delete('uid');
+  if (extra?.sessionId) url.searchParams.set('sessionId', extra.sessionId);
+  if (extra?.roundId) url.searchParams.set('roundId', extra.roundId);
+
+  const params = new URLSearchParams({ callback: url.toString() });
+  if (extra?.sessionId) params.set('sessionId', extra.sessionId);
+  if (extra?.roundId) params.set('roundId', extra.roundId);
+  return `hcmue-nfc://scan?${params.toString()}`;
+}
+
+/**
+ * Read ?nfcUid= or ?uid= from URL (returned from iOS CoreNFC app or Apple Shortcuts / NFC Tools)
+ * and clean the query param from history so page reload does not re-trigger.
+ */
+export function consumeNfcUidFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const raw = url.searchParams.get('nfcUid') || url.searchParams.get('uid');
+  if (!raw || !raw.trim()) return null;
+  url.searchParams.delete('nfcUid');
+  url.searchParams.delete('uid');
+  window.history.replaceState({}, '', url.toString());
+  return normalizeWebNfcUid(raw.trim());
+}
+
+/**
+ * Direct WebUSB CCID Driver for ACS ACR1252U (and ACR122U / USB CCID NFC Readers)
+ * Protocol: USB Smart Card Device Class (CCID) Rev 1.1
+ *   - PC_to_RDR_GetSlotStatus (0x65)
+ *   - PC_to_RDR_IccPowerOn    (0x62)
+ *   - PC_to_RDR_XfrBlock      (0x6F) with APDU FF CA 00 00 00 (Get UID)
+ *   - PC_to_RDR_IccPowerOff   (0x63)
+ */
+export class Acr1252WebUsbReader {
+  private device: any = null;
+  private interfaceNumber = -1;
+  private epIn = -1;
+  private epOut = -1;
+  private seq = 0;
+  private running = false;
+  private cardPresent = false;
+  private lastUid = '';
+  private lastUidTs = 0;
+
+  get isConnected(): boolean {
+    return this.running && this.device !== null;
+  }
+
+  get readerName(): string {
+    if (!this.device) return '';
+    return this.device.productName || 'ACS ACR1252U (WebUSB)';
+  }
+
+  private nextSeq(): number {
+    this.seq = (this.seq + 1) & 0xff;
+    return this.seq;
+  }
+
+  private buildCcidPacket(msgType: number, data: number[] = [], slot = 0, param = 0): Uint8Array {
+    const len = data.length;
+    const buf = new Uint8Array(10 + len);
+    buf[0] = msgType;
+    buf[1] = len & 0xff;
+    buf[2] = (len >> 8) & 0xff;
+    buf[3] = (len >> 16) & 0xff;
+    buf[4] = (len >> 24) & 0xff;
+    buf[5] = slot;
+    buf[6] = this.nextSeq();
+    buf[7] = param & 0xff;
+    buf[8] = (param >> 8) & 0xff;
+    buf[9] = 0x00;
+    for (let i = 0; i < len; i++) buf[10 + i] = data[i];
+    return buf;
+  }
+
+  private async exchange(packet: Uint8Array): Promise<Uint8Array | null> {
+    if (!this.device || this.epOut < 0 || this.epIn < 0) return null;
+    await this.device.transferOut(this.epOut, packet);
+    const res = await this.device.transferIn(this.epIn, 512);
+    if (!res?.data || res.data.byteLength < 10) return null;
+    return new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+  }
+
+  async connect(callbacks: NfcReaderCallbacks): Promise<boolean> {
+    if (!isWebUsbSupported()) {
+      callbacks.onError?.('Trình duyệt không hỗ trợ WebUSB (vui lòng dùng Google Chrome hoặc Microsoft Edge trên PC).');
+      return false;
+    }
+
+    try {
+      const usb = (navigator as any).usb;
+      const dev = await usb.requestDevice({
+        filters: [
+          { vendorId: 0x072f }, // Advanced Card Systems (ACR1252U, ACR122U, etc.)
+          { classCode: 0x0b },  // USB CCID Smart Card Class
+        ],
+      });
+
+      await dev.open();
+      if (!dev.configuration) {
+        await dev.selectConfiguration(1);
+      }
+
+      // Locate CCID interface (class 0x0B)
+      let foundIface = -1;
+      let foundAlt = 0;
+      let foundIn = -1;
+      let foundOut = -1;
+
+      for (const iface of dev.configuration.interfaces) {
+        for (const alt of iface.alternates) {
+          if (alt.interfaceClass === 0x0b) {
+            const epInObj = alt.endpoints.find((e: any) => e.direction === 'in' && e.type === 'bulk');
+            const epOutObj = alt.endpoints.find((e: any) => e.direction === 'out' && e.type === 'bulk');
+            if (epInObj && epOutObj) {
+              foundIface = iface.interfaceNumber;
+              foundAlt = alt.alternateSetting;
+              foundIn = epInObj.endpointNumber;
+              foundOut = epOutObj.endpointNumber;
+              break;
+            }
+          }
+        }
+        if (foundIface >= 0) break;
+      }
+
+      if (foundIface < 0) {
+        await dev.close();
+        callbacks.onError?.('Thiết bị USB được chọn không có giao diện CCID NFC.');
+        return false;
+      }
+
+      try {
+        await dev.claimInterface(foundIface);
+        if (foundAlt !== 0) {
+          await dev.selectAlternateInterface(foundIface, foundAlt);
+        }
+      } catch (claimErr: any) {
+        try {
+          await dev.close();
+        } catch {
+          // ignore
+        }
+        callbacks.onError?.(
+          'Windows đang giữ quyền điều khiển ACR1252 qua driver CCID mặc định. Hãy mở ứng dụng HCMUE-NFC-Portable.exe để tự động kết nối ngay vào trình duyệt Web (ws://127.0.0.1:8765), hoặc chuyển driver ACR1252 sang WinUSB bằng Zadig để dùng WebUSB trực tiếp.'
+        );
+        return false;
+      }
+
+      this.device = dev;
+      this.interfaceNumber = foundIface;
+      this.epIn = foundIn;
+      this.epOut = foundOut;
+      this.running = true;
+      this.cardPresent = false;
+
+      const name = this.readerName;
+      callbacks.onStatus?.({ connected: true, readerName: name, message: `Đã kết nối WebUSB: ${name}` });
+      this.pollLoop(callbacks);
+      return true;
+    } catch (err: any) {
+      if (err?.name === 'NotFoundError') {
+        // User cancelled the USB picker dialog
+        return false;
+      }
+      callbacks.onError?.(err?.message || 'Không thể kết nối ACR1252 qua WebUSB');
+      return false;
+    }
+  }
+
+  private async pollLoop(callbacks: NfcReaderCallbacks): Promise<void> {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    while (this.running && this.device) {
+      try {
+        // 1. Check slot status (0x65)
+        const slotResp = await this.exchange(this.buildCcidPacket(0x65));
+        if (!slotResp) {
+          await sleep(250);
+          continue;
+        }
+        const bStatus = slotResp[7];
+        const iccStatus = bStatus & 0x03; // 0 = present & active, 1 = present & inactive, 2 = no card
+
+        if (iccStatus === 2) {
+          this.cardPresent = false;
+          await sleep(220);
+          continue;
+        }
+
+        if (!this.cardPresent) {
+          // 2. Power on card (0x62)
+          await this.exchange(this.buildCcidPacket(0x62, [], 0, 0x00));
+          // 3. Transmit Get UID APDU [FF CA 00 00 00] via PC_to_RDR_XfrBlock (0x6F)
+          const xfrResp = await this.exchange(this.buildCcidPacket(0x6f, [0xff, 0xca, 0x00, 0x00, 0x00], 0, 0x00));
+          if (xfrResp && xfrResp[0] === 0x80) {
+            const dataLen = xfrResp[1] | (xfrResp[2] << 8) | (xfrResp[3] << 16) | (xfrResp[4] << 24);
+            if (dataLen >= 6 && xfrResp.length >= 10 + dataLen) {
+              const payload = xfrResp.slice(10, 10 + dataLen);
+              const sw1 = payload[payload.length - 2];
+              const sw2 = payload[payload.length - 1];
+              if (sw1 === 0x90 && sw2 === 0x00) {
+                const uidBytes = payload.slice(0, payload.length - 2);
+                const uid = Array.from(uidBytes)
+                  .map((b) => b.toString(16).padStart(2, '0'))
+                  .join('')
+                  .toUpperCase();
+                const now = Date.now();
+                if (uid && (uid !== this.lastUid || now - this.lastUidTs > 2500)) {
+                  this.lastUid = uid;
+                  this.lastUidTs = now;
+                  callbacks.onUid(uid, 'ACR1252_WEBUSB', this.readerName);
+                }
+                this.cardPresent = true;
+              }
+            }
+          }
+        }
+      } catch {
+        // Handle unplug or transient transfer error
+        if (!this.device?.opened) {
+          this.running = false;
+          callbacks.onStatus?.({ connected: false, message: 'Đầu đọc ACR1252 WebUSB đã ngắt kết nối' });
+          break;
+        }
+      }
+      await sleep(220);
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    this.running = false;
+    if (this.device) {
+      try {
+        await this.exchange(this.buildCcidPacket(0x63));
+      } catch {
+        // ignore
+      }
+      try {
+        if (this.interfaceNumber >= 0) await this.device.releaseInterface(this.interfaceNumber);
+        await this.device.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.device = null;
+    this.interfaceNumber = -1;
+    this.epIn = -1;
+    this.epOut = -1;
+    this.cardPresent = false;
+  }
+}
+
+/**
+ * Localhost WebSocket Client (ws://127.0.0.1:8765)
+ * Auto-connects to HCMUE-NFC-Portable.exe or nfc-bridge/python/bridge.py
+ * Works with the default Windows ACR1252U driver with ZERO driver changes!
+ */
+export class LocalNfcBridgeClient {
+  private ws: WebSocket | null = null;
+  private reconnectTimer: number | null = null;
+  private stopped = false;
+  private callbacks: NfcReaderCallbacks;
+
+  constructor(callbacks: NfcReaderCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  start(): void {
+    this.stopped = false;
+    this.connect();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+  }
+
+  private connect(): void {
+    if (this.stopped || typeof WebSocket === 'undefined') return;
+    try {
+      const ws = new WebSocket('ws://127.0.0.1:8765');
+      this.ws = ws;
+
+      ws.onopen = () => {
+        this.callbacks.onStatus?.({
+          connected: true,
+          readerName: 'ACR1252 Local Bridge',
+          message: 'Đã kết nối cầu nối ACR1252 trên máy tính',
+        });
+      };
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(String(ev.data || '{}'));
+          if (msg.type === 'uid' && msg.uid) {
+            this.callbacks.onUid(normalizeWebNfcUid(String(msg.uid)), 'ACR1252_BRIDGE', msg.reader || 'ACR1252');
+          } else if (msg.type === 'status') {
+            this.callbacks.onStatus?.({
+              connected: true,
+              readerName: msg.reader || 'ACR1252',
+              message: msg.message || (msg.ready ? `Sẵn sàng: ${msg.reader}` : 'Đang chờ cắm đầu đọc ACR1252...'),
+            });
+          }
+        } catch {
+          // ignore malformed messages
+        }
+      };
+
+      ws.onerror = () => {
+        // Silent — bridge might not be running on this machine
+      };
+
+      ws.onclose = () => {
+        this.ws = null;
+        this.callbacks.onStatus?.({
+          connected: false,
+          message: 'Chưa kết nối cầu nối ACR1252 cục bộ',
+        });
+        if (!this.stopped) {
+          this.reconnectTimer = window.setTimeout(() => this.connect(), 5000);
+        }
+      };
+    } catch {
+      // Blocked or unsupported
+    }
+  }
+}

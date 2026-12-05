@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Nfc, Calendar, CheckCircle2, Printer } from 'lucide-react';
+import { Search, Calendar, CheckCircle2, Printer } from 'lucide-react';
 import PublicLayout from '../layouts/PublicLayout';
+import NfcHardwareBar from '../components/NfcHardwareBar';
 import { api } from '../services/api';
-import { formatDateVN, normalizeWebNfcUid } from '../utils/format';
+import { formatDateVN } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function VolunteerLookupPage() {
@@ -56,23 +57,6 @@ export default function VolunteerLookupPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     doLookup({ studentNo: studentNo.trim(), fullName: fullName.trim() });
-  };
-
-  const handleNfcLookup = async () => {
-    if (!('NDEFReader' in window)) {
-      toast.error('Trình duyệt không hỗ trợ Web NFC. Vui lòng nhập MSSV + Họ tên.');
-      return;
-    }
-    try {
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      toast.info('Đưa thẻ sinh viên vào mặt sau điện thoại...');
-      ndef.onreading = (ev: any) => {
-        if (ev.serialNumber) doLookup({ uid: normalizeWebNfcUid(ev.serialNumber) });
-      };
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật NFC');
-    }
   };
 
   return (
@@ -139,13 +123,7 @@ export default function VolunteerLookupPage() {
           </form>
 
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={handleNfcLookup}
-              className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <Nfc className="w-4 h-4 text-[#1e3a5f]" /> Chạm thẻ NFC
-            </button>
+            <NfcHardwareBar onUid={(uid) => doLookup({ uid })} compact />
           </div>
         </div>
 

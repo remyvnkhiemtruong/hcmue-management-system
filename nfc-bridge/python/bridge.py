@@ -6,9 +6,14 @@ Runs on the local computer (Windows / Linux / macOS / Raspberry Pi) with a USB/i
 and forwards normalized UIDs over HTTPS to the HCMUE MS backend.
 """
 import argparse
+import base64
+import hashlib
 import json
 import os
 import platform
+import socket
+import struct
+import threading
 import time
 import uuid
 import requests
@@ -17,6 +22,96 @@ from smartcard.util import toHexString
 
 APDU_GET_UID = [0xFF, 0xCA, 0x00, 0x00, 0x00]
 CONFIG_PATH = os.path.expanduser("~/.hcmue_nfc_bridge.json")
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+class BrowserWsServer:
+    """Broadcasts ACR1252 NFC UIDs directly to PC Web Browsers via ws://127.0.0.1:8765."""
+
+    def __init__(self, host="127.0.0.1", port=8765):
+        self.host = host
+        self.port = port
+        self._clients = set()
+        self._lock = threading.Lock()
+        self._last_status = {"type": "status", "ready": False, "reader": "", "message": "Đang chờ đầu đọc ACR1252..."}
+
+    def start(self):
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _encode(self, text: str) -> bytes:
+        data = text.encode("utf-8")
+        n = len(data)
+        if n < 126:
+            return bytes([0x81, n]) + data
+        if n < 65536:
+            return struct.pack("!BBH", 0x81, 126, n) + data
+        return struct.pack("!BBQ", 0x81, 127, n) + data
+
+    def broadcast(self, payload: dict):
+        if payload.get("type") == "status":
+            self._last_status = payload
+        frame = self._encode(json.dumps(payload, ensure_ascii=False))
+        dead = []
+        with self._lock:
+            for c in list(self._clients):
+                try:
+                    c.sendall(frame)
+                except Exception:
+                    dead.append(c)
+            for c in dead:
+                self._clients.discard(c)
+                try:
+                    c.close()
+                except Exception:
+                    pass
+
+    def _serve(self):
+        try:
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind((self.host, self.port))
+            srv.listen(16)
+            print(f"[HCMUE Bridge] Local Browser WebSocket listening on ws://{self.host}:{self.port}")
+        except Exception as e:
+            print(f"[HCMUE Bridge] WebSocket bind skipped: {e}")
+            return
+        while True:
+            try:
+                conn, _ = srv.accept()
+                threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+            except Exception:
+                break
+
+    def _handle(self, conn: socket.socket):
+        try:
+            req = conn.recv(4096).decode("utf-8", errors="ignore")
+            key = ""
+            for line in req.splitlines():
+                if line.lower().startswith("sec-websocket-key:"):
+                    key = line.split(":", 1)[1].strip()
+                    break
+            if not key:
+                conn.close()
+                return
+            acc = base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+            conn.sendall(
+                f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n\r\n".encode("ascii")
+            )
+            with self._lock:
+                self._clients.add(conn)
+            conn.sendall(self._encode(json.dumps(self._last_status, ensure_ascii=False)))
+            while True:
+                if not conn.recv(1024):
+                    break
+        except Exception:
+            pass
+        finally:
+            with self._lock:
+                self._clients.discard(conn)
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def normalize_uid(raw_bytes) -> str:
@@ -97,7 +192,11 @@ def main():
     parser.add_argument("--session", help="Optional Attendance Session ID")
     parser.add_argument("--reader-index", type=int, default=0, help="PC/SC reader index")
     parser.add_argument("--debounce", type=float, default=3.0, help="Duplicate scan debounce seconds")
+    parser.add_argument("--browser-only", action="store_true", help="Only stream UIDs to PC browser via ws://127.0.0.1:8765 (no pairing required)")
     args = parser.parse_args()
+
+    ws_server = BrowserWsServer()
+    ws_server.start()
 
     cfg = load_config()
     if args.pair:
@@ -105,28 +204,38 @@ def main():
             raise SystemExit("--server is required when using --pair")
         cfg = pair_device(args.server, args.pair, args.name)
 
-    if not cfg.get("token") or not cfg.get("server_url"):
-        raise SystemExit("Device not paired. Run with --server <URL> --pair <CODE> first.")
+    if not args.browser_only and (not cfg.get("token") or not cfg.get("server_url")):
+        print("[HCMUE Bridge] Running in PC Browser WebSocket mode only (ws://127.0.0.1:8765).")
+        args.browser_only = True
 
-    print(f"[HCMUE Bridge] Starting PC/SC listener -> {cfg['server_url']}")
+    print(f"[HCMUE Bridge] Starting PC/SC listener (ACR1252 ready) -> {'Browser WS only' if args.browser_only else cfg['server_url']}")
     last_uid = ""
     last_ts = 0.0
     last_hb = 0.0
+    last_reader_name = ""
 
     while True:
         now = time.time()
-        if now - last_hb > 30:
+        if not args.browser_only and now - last_hb > 30:
             send_heartbeat(cfg)
             last_hb = now
 
         try:
             avail = readers()
             if not avail:
+                if last_reader_name != "__NONE__":
+                    last_reader_name = "__NONE__"
+                    ws_server.broadcast({"type": "status", "ready": False, "reader": "", "message": "Chưa phát hiện đầu đọc ACR1252"})
                 time.sleep(1.5)
                 continue
-            # Auto-detect ACR1252 / ARC1252 NFC reader on PC
+            # Auto-detect ACR1252 / ARC1252 PICC NFC reader on PC
+            acr_picc = [r for r in avail if ("acr1252" in str(r).lower() or "arc1252" in str(r).lower()) and "picc" in str(r).lower()]
             acr_readers = [r for r in avail if "acr1252" in str(r).lower() or "arc1252" in str(r).lower()]
-            reader = acr_readers[0] if acr_readers else avail[min(args.reader_index, len(avail) - 1)]
+            reader = acr_picc[0] if acr_picc else (acr_readers[0] if acr_readers else avail[min(args.reader_index, len(avail) - 1)])
+            rname = str(reader)
+            if rname != last_reader_name:
+                last_reader_name = rname
+                ws_server.broadcast({"type": "status", "ready": True, "reader": rname, "message": f"ACR1252 sẵn sàng: {rname}"})
             conn = reader.createConnection()
             try:
                 conn.connect()
@@ -136,7 +245,9 @@ def main():
                     if uid and (uid != last_uid or now - last_ts > args.debounce):
                         last_uid = uid
                         last_ts = now
-                        send_uid(cfg, uid, args.session)
+                        ws_server.broadcast({"type": "uid", "uid": uid, "reader": rname})
+                        if not args.browser_only:
+                            send_uid(cfg, uid, args.session)
             finally:
                 try:
                     conn.disconnect()

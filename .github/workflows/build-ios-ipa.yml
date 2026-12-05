@@ -1,0 +1,51 @@
+name: Build HCMUE iOS CoreNFC IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'mobile/ios/**'
+      - '.github/workflows/build-ios-ipa.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: mobile/ios/HCMUE-NFC
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app bundle
+        working-directory: mobile/ios/HCMUE-NFC
+        run: |
+          xcodebuild \
+            -project HCMUE-NFC.xcodeproj \
+            -scheme HCMUE-NFC \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Package unsigned IPA
+        working-directory: mobile/ios/HCMUE-NFC
+        run: |
+          mkdir -p ipa_out/Payload
+          cp -R "build/Build/Products/Release-iphoneos/HCMUE NFC.app" ipa_out/Payload/
+          cd ipa_out
+          zip -r ../HCMUE-DiemDanh-iOS.ipa Payload
+          ls -lh ../HCMUE-DiemDanh-iOS.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HCMUE-DiemDanh-iOS
+          path: mobile/ios/HCMUE-NFC/HCMUE-DiemDanh-iOS.ipa

@@ -1,10 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Nfc,
-  QrCode,
-  Keyboard,
-  Camera,
   CheckCircle2,
   AlertTriangle,
   Volume2,
@@ -13,9 +9,9 @@ import {
   RefreshCw,
   Smartphone,
 } from 'lucide-react';
-import QrCameraScanner from '../components/QrCameraScanner';
+import NfcHardwareBar from '../components/NfcHardwareBar';
 import { api } from '../services/api';
-import { normalizeWebNfcUid, playBeep, formatDateTimeVN } from '../utils/format';
+import { playBeep, formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function MobileScanPage() {
@@ -26,10 +22,8 @@ export default function MobileScanPage() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [pairCode, setPairCode] = useState('');
 
-  const [mode, setMode] = useState<'NFC' | 'QR' | 'MANUAL'>('NFC');
+  const [mode, setMode] = useState<'NFC' | 'QR' | 'MANUAL'>('MANUAL');
   const [manualInput, setManualInput] = useState('');
-  const [nfcActive, setNfcActive] = useState(false);
-  const [cameraActive, setCameraActive] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [scanning, setScanning] = useState(false);
 
@@ -44,9 +38,17 @@ export default function MobileScanPage() {
       setSessions(list);
       setNeedsAuth(false);
       if (list.length > 0 && !sessionId) {
-        setSessionId(list[0].id);
-        setRounds(list[0].rounds || []);
-        if (list[0].rounds?.length > 0) setRoundId(list[0].rounds[0].id);
+        const qs = new URLSearchParams(window.location.search);
+        const qsSess = qs.get('sessionId');
+        const qsRound = qs.get('roundId');
+        const picked = (qsSess && list.find((s: any) => s.id === qsSess)) || list[0];
+        setSessionId(picked.id);
+        setRounds(picked.rounds || []);
+        if (qsRound && picked.rounds?.some((r: any) => r.id === qsRound)) {
+          setRoundId(qsRound);
+        } else if (picked.rounds?.length > 0) {
+          setRoundId(picked.rounds[0].id);
+        }
       }
     } catch {
       setNeedsAuth(true);
@@ -113,34 +115,6 @@ export default function MobileScanPage() {
     } finally {
       setScanning(false);
     }
-  };
-
-  const startNfc = async () => {
-    if (!('NDEFReader' in window)) {
-      toast.error('Trình duyệt không hỗ trợ Web NFC (cần Chrome trên Android + HTTPS)');
-      return;
-    }
-    try {
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      setNfcActive(true);
-      toast.success('NFC đã sẵn sàng! Chạm thẻ sinh viên vào mặt sau điện thoại.');
-      ndef.onreading = (ev: any) => {
-        if (ev.serialNumber) submitScan('NFC', normalizeWebNfcUid(ev.serialNumber));
-      };
-      ndef.onreadingerror = () => toast.error('Không đọc được thẻ, vui lòng chạm lại');
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật NFC');
-    }
-  };
-
-  const toggleCamera = () => {
-    if (cameraActive) {
-      setCameraActive(false);
-      return;
-    }
-    setMode('QR');
-    setCameraActive(true);
   };
 
   return (
@@ -220,35 +194,12 @@ export default function MobileScanPage() {
               )}
             </div>
 
-            {/* Big Touch Action Buttons */}
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={startNfc}
-                className={`py-5 px-3 rounded-2xl flex flex-col items-center justify-center gap-2 font-bold text-sm shadow-sm transition active:scale-95 ${
-                  nfcActive
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-[#1e3a5f] text-white'
-                }`}
-              >
-                <Nfc className="w-8 h-8" />
-                <span>{nfcActive ? 'Đang chờ thẻ NFC...' : 'Quét thẻ NFC'}</span>
-              </button>
-              <button
-                onClick={toggleCamera}
-                className={`py-5 px-3 rounded-2xl flex flex-col items-center justify-center gap-2 font-bold text-sm shadow-sm transition active:scale-95 ${
-                  cameraActive
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-white dark:bg-slate-900 text-[#1e3a5f] dark:text-sky-400 border-2 border-[#1e3a5f]'
-                }`}
-              >
-                <Camera className="w-8 h-8" />
-                <span>{cameraActive ? 'Tắt Camera QR' : 'Quét mã QR'}</span>
-              </button>
-            </div>
-
-            {cameraActive && (
-              <QrCameraScanner onScan={(text) => submitScan('QR', text)} continuous />
-            )}
+            {/* Unified NFC Hardware Bar (Android Web NFC / iOS CoreNFC / PC ACR1252) */}
+            <NfcHardwareBar
+              sessionId={sessionId}
+              roundId={roundId}
+              onUid={(uid) => submitScan('NFC', uid)}
+            />
 
             {/* Quick Manual Input */}
             <form

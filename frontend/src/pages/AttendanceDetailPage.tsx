@@ -5,7 +5,6 @@ import {
   Nfc,
   QrCode,
   Keyboard,
-  Camera,
   Volume2,
   VolumeX,
   Download,
@@ -16,10 +15,10 @@ import {
   PlayCircle,
   Search,
 } from 'lucide-react';
-import QrCameraScanner from '../components/QrCameraScanner';
+import NfcHardwareBar from '../components/NfcHardwareBar';
 import { api } from '../services/api';
 import { getSocket } from '../services/socket';
-import { formatDateTimeVN, normalizeWebNfcUid, playBeep } from '../utils/format';
+import { formatDateTimeVN, playBeep } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function AttendanceDetailPage() {
@@ -34,8 +33,6 @@ export default function AttendanceDetailPage() {
   const [inputVal, setInputVal] = useState('');
   const [scanning, setScanning] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [nfcActive, setNfcActive] = useState(false);
 
   const [lastResult, setLastResult] = useState<any>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -131,43 +128,6 @@ export default function AttendanceDetailPage() {
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     submitScan(tab, inputVal);
-  };
-
-  const toggleWebNfc = async () => {
-    if (!('NDEFReader' in window)) {
-      toast.error('Trình duyệt này không hỗ trợ Web NFC (hỗ trợ Chrome trên Android HTTPS hoặc dùng NFC Bridge/App)');
-      return;
-    }
-    if (nfcActive) {
-      setNfcActive(false);
-      return;
-    }
-    try {
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      setNfcActive(true);
-      toast.success('Đã bật đọc NFC trên điện thoại. Hãy đưa thẻ vào mặt sau thiết bị.');
-      ndef.onreading = (event: any) => {
-        if (event.serialNumber) {
-          const uid = normalizeWebNfcUid(event.serialNumber);
-          submitScan('NFC', uid);
-        }
-      };
-      ndef.onreadingerror = () => {
-        toast.error('Không đọc được thẻ NFC, vui lòng thử lại');
-      };
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật Web NFC (cần quyền NFC & HTTPS)');
-    }
-  };
-
-  const toggleCameraQr = () => {
-    if (cameraActive) {
-      setCameraActive(false);
-      return;
-    }
-    setTab('QR');
-    setCameraActive(true);
   };
 
   const toggleSessionStatus = async () => {
@@ -322,38 +282,14 @@ export default function AttendanceDetailPage() {
               </button>
             </form>
 
-            <div className="grid grid-cols-2 gap-2 mt-3">
-              <button
-                type="button"
-                onClick={toggleWebNfc}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-semibold transition ${
-                  nfcActive
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Nfc className="w-4 h-4" />
-                {nfcActive ? 'Đang đọc NFC' : 'Bật NFC'}
-              </button>
-              <button
-                type="button"
-                onClick={toggleCameraQr}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-semibold transition ${
-                  cameraActive
-                    ? 'border-rose-500 bg-rose-50 text-rose-700'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Camera className="w-4 h-4" />
-                {cameraActive ? 'Tắt Camera' : 'Bật Camera'}
-              </button>
+            <div className="mt-3">
+              <NfcHardwareBar
+                sessionId={id}
+                roundId={selectedRoundId}
+                onUid={(uid) => submitScan('NFC', uid)}
+                compact
+              />
             </div>
-
-            {cameraActive && (
-              <div className="mt-3">
-                <QrCameraScanner onScan={(text) => submitScan('QR', text)} continuous />
-              </div>
-            )}
           </div>
 
           {/* Card Thông tin người dùng */}

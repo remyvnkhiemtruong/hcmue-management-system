@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Nfc, QrCode, ShieldCheck, CheckCircle2, AlertTriangle, Link2 } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, AlertTriangle, Link2 } from 'lucide-react';
+import NfcHardwareBar from '../components/NfcHardwareBar';
 import { api } from '../services/api';
-import { normalizeWebNfcUid, playBeep } from '../utils/format';
+import { playBeep } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function ScanKioskPage() {
   const [sessions, setSessions] = useState<any[]>([]);
   const [sessionId, setSessionId] = useState('');
+  const [rounds, setRounds] = useState<any[]>([]);
+  const [roundId, setRoundId] = useState('');
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<'NFC' | 'QR' | 'MANUAL'>('NFC');
   const [result, setResult] = useState<any>(null);
@@ -17,8 +20,22 @@ export default function ScanKioskPage() {
   const loadSessions = async () => {
     try {
       const res = await api.get('/attendance/sessions?status=OPEN');
-      setSessions(res.data || []);
-      if (res.data?.length > 0 && !sessionId) setSessionId(res.data[0].id);
+      const list = res.data || [];
+      setSessions(list);
+      const urlParams = new URLSearchParams(window.location.search);
+      const qsSession = urlParams.get('sessionId');
+      const qsRound = urlParams.get('roundId');
+      const targetSession = (qsSession && list.find((s: any) => s.id === qsSession)) || (!sessionId && list[0]) || list.find((s: any) => s.id === sessionId);
+      if (targetSession) {
+        setSessionId(targetSession.id);
+        const rList = targetSession.rounds || [];
+        setRounds(rList);
+        if (qsRound && rList.some((r: any) => r.id === qsRound)) {
+          setRoundId(qsRound);
+        } else if (rList.length > 0 && !roundId) {
+          setRoundId(rList[0].id);
+        }
+      }
       setNeedsAuth(false);
     } catch {
       setNeedsAuth(true);
@@ -28,6 +45,14 @@ export default function ScanKioskPage() {
   useEffect(() => {
     loadSessions();
   }, []);
+
+  const handleSessionChange = (newId: string) => {
+    setSessionId(newId);
+    const found = sessions.find((s) => s.id === newId);
+    const rList = found?.rounds || [];
+    setRounds(rList);
+    setRoundId(rList[0]?.id || '');
+  };
 
   const handlePair = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,32 +76,19 @@ export default function ScanKioskPage() {
     try {
       const endpoint = scanMode === 'NFC' ? '/scan/nfc' : scanMode === 'QR' ? '/scan/qr' : '/scan/student-no';
       const key = scanMode === 'NFC' ? 'uid' : scanMode === 'QR' ? 'qr' : 'studentNo';
-      const res = await api.post(endpoint, { [key]: val.trim(), sessionId: sessionId || undefined });
+      const res = await api.post(endpoint, {
+        [key]: val.trim(),
+        sessionId: sessionId || undefined,
+        roundId: roundId || undefined,
+      });
       setResult(res);
-      playBeep('success');
+      playBeep(res.attendance?.status === 'DUPLICATE' ? 'warning' : 'success');
       setInput('');
       setTimeout(() => setResult(null), 5000);
     } catch (err: any) {
       setResult({ success: false, message: err?.message || 'Không tìm thấy sinh viên' });
       playBeep('error');
       setInput('');
-    }
-  };
-
-  const startWebNfc = async () => {
-    if (!('NDEFReader' in window)) {
-      toast.error('Trình duyệt không hỗ trợ Web NFC');
-      return;
-    }
-    try {
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      toast.success('Đã bật NFC — hãy chạm thẻ sinh viên');
-      ndef.onreading = (ev: any) => {
-        if (ev.serialNumber) handleScan('NFC', normalizeWebNfcUid(ev.serialNumber));
-      };
-    } catch (err: any) {
-      toast.error(err?.message || 'Lỗi bật Web NFC');
     }
   };
 
@@ -121,11 +133,11 @@ export default function ScanKioskPage() {
           </form>
         ) : (
           <>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Buổi điểm danh đang mở</label>
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-600">Buổi điểm danh đang mở</label>
               <select
                 value={sessionId}
-                onChange={(e) => setSessionId(e.target.value)}
+                onChange={(e) => handleSessionChange(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
               >
                 <option value="">Chỉ nhận diện (không gắn buổi điểm danh)</option>
@@ -135,6 +147,19 @@ export default function ScanKioskPage() {
                   </option>
                 ))}
               </select>
+              {rounds.length > 0 && (
+                <select
+                  value={roundId}
+                  onChange={(e) => setRoundId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold"
+                >
+                  {rounds.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      Lượt {r.roundNumber}: {r.roundName}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
@@ -171,12 +196,11 @@ export default function ScanKioskPage() {
               </button>
             </form>
 
-            <button
-              onClick={startWebNfc}
-              className="w-full py-2.5 rounded-xl border border-[#1e3a5f] text-[#1e3a5f] dark:text-sky-400 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-blue-50"
-            >
-              <Nfc className="w-4 h-4" /> Bật đọc NFC trên điện thoại Android
-            </button>
+            <NfcHardwareBar
+              sessionId={sessionId}
+              roundId={roundId}
+              onUid={(uid) => handleScan('NFC', uid)}
+            />
 
             {result && (
               <div
