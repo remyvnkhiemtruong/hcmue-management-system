@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { hasAnyDelegatedPermission, requireAdmin } from '../../middleware/auth.middleware';
 import { SettingsService } from '../../services/settings.service';
 import { recordAuditLog } from '../../services/audit.service';
 
@@ -20,7 +20,14 @@ router.get('/health', async (_req, res) => {
   }
 });
 
-router.get('/dashboard/stats', requireAdmin, async (_req, res) => {
+router.get('/dashboard/stats', requireAdmin, async (req, res) => {
+  if (req.admin?.isDelegatedStudent && !hasAnyDelegatedPermission(req.admin.permissions)) {
+    res.status(403).json({
+      success: false,
+      message: 'Sinh viên thường không có quyền xem trang tổng quan Dashboard',
+    });
+    return;
+  }
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 

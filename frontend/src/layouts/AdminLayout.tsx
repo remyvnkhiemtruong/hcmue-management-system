@@ -108,11 +108,22 @@ export default function AdminLayout() {
       .catch(() => navigate('/login'));
   }, [navigate]);
 
-  const isSuperAdmin = !admin || admin.username === 'admin' || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN';
+  const isSuperAdmin = Boolean(admin && (admin.username === 'admin' || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN'));
   const adminPerms = admin?.permissions || {};
+  const hasAnyPerm = Object.values(adminPerms).some(Boolean);
+  const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
+
+  useEffect(() => {
+    if (isRegularStudent && (location.pathname === '/admin' || location.pathname === '/admin/')) {
+      navigate('/admin/portal', { replace: true });
+    }
+  }, [isRegularStudent, location.pathname, navigate]);
+
   const canSeeItem = (item: NavGroup['items'][number]) => {
+    if (!admin) return false;
     if (isSuperAdmin) return true;
     if (item.superAdminOnly) return false;
+    if (item.path === '/admin' && isRegularStudent) return false;
     if (!item.requiredPerms || item.requiredPerms.length === 0) return true;
     return item.requiredPerms.some((k) => Boolean(adminPerms[k]));
   };
