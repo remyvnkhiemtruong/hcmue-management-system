@@ -120,11 +120,12 @@ router.post('/login', async (req, res) => {
 
     const rawStPerms = (student.permissions as Record<string, boolean>) || {};
     const { canManageRooms: _omitRm, ...safeStPerms } = rawStPerms;
+    const isDelegated = hasAnyDelegatedPermission(safeStPerms);
     res.json({
       success: true,
       accountType: 'STUDENT',
       role: 'SINH_VIEN',
-      redirectTo: '/admin',
+      redirectTo: isDelegated ? '/admin' : '/admin/portal',
       student: {
         id: student.id,
         studentNo: student.studentNo,

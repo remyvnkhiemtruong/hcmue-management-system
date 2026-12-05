@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Users,
   CreditCard,
@@ -15,6 +15,7 @@ import { api } from '../services/api';
 import { formatDateTimeVN, vnLabel } from '../utils/format';
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -22,6 +23,10 @@ export default function DashboardPage() {
     try {
       const res = await api.get('/dashboard/stats');
       setData(res);
+    } catch (err: any) {
+      if (err?.status === 403 || String(err?.message || '').includes('không có quyền')) {
+        navigate('/admin/portal', { replace: true });
+      }
     } finally {
       setLoading(false);
     }
