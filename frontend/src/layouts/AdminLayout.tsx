@@ -196,9 +196,7 @@ export default function AdminLayout() {
       >
         <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
           <Link to="/admin" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-9 h-9 rounded-xl bg-[#1e3a5f] text-white flex items-center justify-center font-bold text-sm shrink-0">
-              HM
-            </div>
+            <img src="/logo_hcmue.png" alt="HCMUE" className="w-9 h-9 object-contain shrink-0" />
             {!collapsed && (
               <div className="leading-tight">
                 <div className="font-bold text-slate-900 dark:text-white text-sm">HCMUE MS</div>

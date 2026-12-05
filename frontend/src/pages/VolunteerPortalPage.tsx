@@ -11,6 +11,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import QrCameraScanner from '../components/QrCameraScanner';
+import PublicLayout from '../layouts/PublicLayout';
 import { api } from '../services/api';
 import { formatDateVN, formatDateTimeVN, normalizeWebNfcUid, vnLabel } from '../utils/format';
 import { toast } from 'sonner';
@@ -64,35 +65,11 @@ export default function VolunteerPortalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Top Institutional Navbar */}
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded bg-[#1e3a5f] text-white flex items-center justify-center font-bold text-xs">
-              HM
-            </div>
-            <span className="font-semibold text-sm tracking-tight">HCMUE Tình nguyện</span>
-          </div>
-          <nav className="flex items-center gap-4 text-xs font-medium text-slate-600 dark:text-slate-300">
-            <Link to="/volunteer-lookup" className="hover:text-[#1e3a5f]">Tra cứu ngày TN</Link>
-            <Link to="/student" className="hover:text-[#1e3a5f]">Đăng nhập SV</Link>
-            <Link to="/admin" className="text-[#1e3a5f] dark:text-sky-400 font-semibold">Quản trị</Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        {/* Clean Editorial Page Heading */}
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Hoạt động & Lịch ca tình nguyện
-          </h1>
-          <p className="text-sm text-slate-500">
-            Trường Đại học Sư phạm Thành phố Hồ Chí Minh
-          </p>
-        </div>
-
+    <PublicLayout
+      title="Hoạt động & Lịch ca tình nguyện"
+      subtitle="Trường Đại học Sư phạm Thành phố Hồ Chí Minh"
+    >
+      <div className="space-y-6">
         {/* Underline Tabs */}
         <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-sm">
           <button
@@ -280,7 +257,7 @@ export default function VolunteerPortalPage() {
             )}
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </PublicLayout>
   );
 }

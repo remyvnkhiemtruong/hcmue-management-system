@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { Search, Nfc, Camera, Calendar, CheckCircle2, Printer } from 'lucide-react';
-import QrCameraScanner from '../components/QrCameraScanner';
+import React, { useEffect, useState } from 'react';
+import { Search, Nfc, Calendar, CheckCircle2, Printer } from 'lucide-react';
 import PublicLayout from '../layouts/PublicLayout';
 import { api } from '../services/api';
 import { formatDateVN, normalizeWebNfcUid } from '../utils/format';
@@ -13,7 +12,28 @@ export default function VolunteerLookupPage() {
   const [toDate, setToDate] = useState('');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<any>(null);
-  const [cameraOn, setCameraOn] = useState(false);
+  const [isAutoLoadedStudent, setIsAutoLoadedStudent] = useState(false);
+
+  // Auto-load volunteer days immediately if the student is already logged in
+  useEffect(() => {
+    api
+      .get('/auth/student/me')
+      .then((res) => {
+        if (res?.student) {
+          setStudentNo(res.student.studentNo || '');
+          setFullName(res.student.fullName || '');
+          setIsAutoLoadedStudent(true);
+          setData({
+            student: res.student,
+            totalVolunteerDays: res.totalVolunteerDays ?? 0,
+            records: res.volunteerRecords || [],
+          });
+        }
+      })
+      .catch(() => {
+        // Not logged in as student — keep public lookup form
+      });
+  }, []);
 
   const doLookup = async (payload: Record<string, string>) => {
     setLoading(true);
@@ -40,7 +60,7 @@ export default function VolunteerLookupPage() {
 
   const handleNfcLookup = async () => {
     if (!('NDEFReader' in window)) {
-      toast.error('Trình duyệt không hỗ trợ Web NFC. Vui lòng nhập MSSV + Họ tên hoặc quét QR.');
+      toast.error('Trình duyệt không hỗ trợ Web NFC. Vui lòng nhập MSSV + Họ tên.');
       return;
     }
     try {
@@ -55,14 +75,14 @@ export default function VolunteerLookupPage() {
     }
   };
 
-  const toggleQr = () => {
-    setCameraOn((prev) => !prev);
-  };
-
   return (
     <PublicLayout
       title="Tra cứu ngày tình nguyện"
-      subtitle="Trường Đại học Sư phạm Thành phố Hồ Chí Minh — Nhập MSSV kèm Họ tên hoặc quét thẻ NFC / mã QR"
+      subtitle={
+        isAutoLoadedStudent
+          ? 'Hiển thị trực tiếp kết quả ngày tình nguyện của tài khoản đang đăng nhập'
+          : 'Trường Đại học Sư phạm Thành phố Hồ Chí Minh — Nhập MSSV kèm Họ tên hoặc chạm thẻ NFC'
+      }
     >
       <div className="space-y-6">
         <div className="bg-slate-50/60 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 print:hidden">
