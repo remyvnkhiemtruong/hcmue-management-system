@@ -25,6 +25,7 @@ import {
   ChevronRight,
   ShieldCheck,
   Stethoscope,
+  Download,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
@@ -72,6 +73,12 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Cổng đăng ký tình nguyện', path: '/admin/portal', icon: CheckSquare },
       { label: 'Tra cứu ngày tình nguyện', path: '/admin/volunteer-lookup', icon: Search },
       { label: 'Đăng ký mượn phòng', path: '/admin/rooms', icon: CalendarCheck, requiredPerms: ['canBookRoom', 'canManageRooms'] },
+    ],
+  },
+  {
+    label: 'CÔNG CỤ',
+    items: [
+      { label: 'Tải công cụ', path: '/admin/tools', icon: Download, requiredPerms: ['canManageAttendance', 'canInputHealthCheckup'] },
     ],
   },
   {
