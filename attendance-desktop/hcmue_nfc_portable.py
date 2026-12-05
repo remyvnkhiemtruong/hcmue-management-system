@@ -327,6 +327,32 @@ class SessionsFetchWorker(QThread):
             self.loaded.emit([], str(e))
 
 
+class SummaryFetchWorker(QThread):
+    loaded = pyqtSignal(dict, list, str)
+
+    def __init__(self, session: requests.Session, server_url: str, headers: dict, session_id: str):
+        super().__init__()
+        self.session = session
+        self.server_url = server_url.rstrip("/")
+        self.headers = headers
+        self.session_id = session_id
+
+    def run(self):
+        try:
+            res = self.session.get(
+                f"{self.server_url}/api/attendance/sessions/{self.session_id}/summary",
+                headers=self.headers,
+                timeout=8,
+            )
+            data = res.json()
+            if res.ok and data.get("success"):
+                self.loaded.emit(data.get("stats") or {}, data.get("data") or [], "")
+            else:
+                self.loaded.emit({}, [], data.get("message") or f"HTTP {res.status_code}")
+        except Exception as e:
+            self.loaded.emit({}, [], str(e))
+
+
 class NfcScanWorker(QThread):
     finished = pyqtSignal(str, dict)
 
@@ -627,13 +653,26 @@ class NfcPortableWindow(QMainWindow):
         sess_row.addWidget(btn_refresh)
         c_lay.addLayout(sess_row)
 
-        lbl_r = QLabel("Lượt điểm danh (Vào / Ra)")
+        lbl_r = QLabel("Lượt điểm danh (Đầu ca / Cuối ca)")
         lbl_r.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         lbl_r.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         c_lay.addWidget(lbl_r)
 
+        round_btns = QHBoxLayout()
+        round_btns.setSpacing(8)
+        self.btn_round_in = QPushButton("Đầu ca (Check-in)")
+        self.btn_round_in.setMinimumHeight(36)
+        self.btn_round_in.clicked.connect(lambda: self._select_round_kind("IN"))
+        self.btn_round_out = QPushButton("Cuối ca (Check-out)")
+        self.btn_round_out.setMinimumHeight(36)
+        self.btn_round_out.clicked.connect(lambda: self._select_round_kind("OUT"))
+        round_btns.addWidget(self.btn_round_in, 1)
+        round_btns.addWidget(self.btn_round_out, 1)
+        c_lay.addLayout(round_btns)
+
         self.round_combo = QComboBox()
-        self.round_combo.setMinimumHeight(36)
+        self.round_combo.setMinimumHeight(34)
+        self.round_combo.currentIndexChanged.connect(self._sync_round_buttons)
         c_lay.addWidget(self.round_combo)
 
         self.chk_web_bridge = QCheckBox("Chuyển tiếp ACR1252 lên trình duyệt Web PC")
@@ -686,12 +725,14 @@ class NfcPortableWindow(QMainWindow):
             lay.addWidget(lbl)
             return card, val
 
-        c_ok, self.lbl_kpi_ok = make_kpi("Thành công", "#059669")
-        c_dup, self.lbl_kpi_dup = make_kpi("Trùng lượt", "#d97706")
-        c_err, self.lbl_kpi_err = make_kpi("Lỗi", "#dc2626")
-        kpi_row.addWidget(c_ok)
-        kpi_row.addWidget(c_dup)
-        kpi_row.addWidget(c_err)
+        c_in, self.lbl_kpi_in = make_kpi("Đầu ca", "#1e3a5f")
+        c_out, self.lbl_kpi_out = make_kpi("Cuối ca", "#4f46e5")
+        c_done, self.lbl_kpi_done = make_kpi("Đủ Vào/Ra", "#059669")
+        c_miss, self.lbl_kpi_miss = make_kpi("Thiếu Ra", "#d97706")
+        kpi_row.addWidget(c_in)
+        kpi_row.addWidget(c_out)
+        kpi_row.addWidget(c_done)
+        kpi_row.addWidget(c_miss)
         left_col.addLayout(kpi_row)
         left_col.addStretch()
         body.addLayout(left_col)
@@ -700,35 +741,83 @@ class NfcPortableWindow(QMainWindow):
         table_card.setObjectName("tableCard")
         table_card.setStyleSheet("#tableCard { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
         t_lay = QVBoxLayout(table_card)
-        t_lay.setContentsMargins(18, 16, 18, 16)
+        t_lay.setContentsMargins(14, 14, 14, 14)
         t_lay.setSpacing(10)
 
+        tbl_css = (
+            "QTableWidget { background: #ffffff; border: none; outline: none; }"
+            "QTableWidget::item { border-bottom: 1px solid #f1f5f9; padding: 6px 8px; }"
+            "QHeaderView::section { background: #f8fafc; color: #475569; padding: 8px; border: none; border-bottom: 1px solid #e2e8f0; font-weight: 600; font-size: 12px; }"
+        )
+
+        self.right_tabs = QTabWidget()
+
+        # Tab 1: Paired Check-in / Check-out Summary
+        sum_tab = QWidget()
+        s_lay = QVBoxLayout(sum_tab)
+        s_lay.setContentsMargins(6, 10, 6, 6)
+        s_lay.setSpacing(8)
+
+        s_hdr = QHBoxLayout()
+        self.lbl_sum_title = QLabel("Tổng hợp Đầu ca & Cuối ca")
+        self.lbl_sum_title.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        self.lbl_sum_title.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        btn_sum_ref = QPushButton("Làm mới")
+        btn_sum_ref.clicked.connect(self._load_summary)
+        self.btn_approve_done = QPushButton("Duyệt & Cộng ngày TN (0 SV đủ)")
+        self.btn_approve_done.setStyleSheet("background:#059669;color:white;border:none;border-radius:6px;padding:6px 12px;font-weight:bold;")
+        self.btn_approve_done.clicked.connect(self._approve_completed)
+        self.btn_approve_done.setVisible(False)
+        s_hdr.addWidget(self.lbl_sum_title)
+        s_hdr.addStretch()
+        s_hdr.addWidget(self.btn_approve_done)
+        s_hdr.addWidget(btn_sum_ref)
+        s_lay.addLayout(s_hdr)
+
+        self.summary_table = QTableWidget(0, 6)
+        self.summary_table.setHorizontalHeaderLabels(["MSSV", "Họ và tên", "Đầu ca (Vào)", "Cuối ca (Ra)", "Thời lượng", "Trạng thái"])
+        self.summary_table.verticalHeader().setVisible(False)
+        self.summary_table.verticalHeader().setDefaultSectionSize(36)
+        self.summary_table.setShowGrid(False)
+        self.summary_table.setStyleSheet(tbl_css)
+        self.summary_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.summary_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        s_lay.addWidget(self.summary_table, 1)
+
+        # Tab 2: Live NFC Scan History
+        hist_tab = QWidget()
+        h2_lay = QVBoxLayout(hist_tab)
+        h2_lay.setContentsMargins(6, 10, 6, 6)
+        h2_lay.setSpacing(8)
+
         t_hdr = QHBoxLayout()
-        lbl_hist = QLabel("Lịch sử quét thẻ NFC")
-        lbl_hist.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        lbl_hist = QLabel("Nhật ký quét thẻ NFC")
+        lbl_hist.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         lbl_hist.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         btn_clear = QPushButton("Xóa bảng tạm")
         btn_clear.clicked.connect(self._clear_table)
         t_hdr.addWidget(lbl_hist)
         t_hdr.addStretch()
         t_hdr.addWidget(btn_clear)
-        t_lay.addLayout(t_hdr)
+        h2_lay.addLayout(t_hdr)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Thời gian", "MSSV / UID", "Họ và tên", "Trạng thái", "Chi tiết"])
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(38)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setShowGrid(False)
-        self.table.setStyleSheet(
-            "QTableWidget { background: #ffffff; border: none; outline: none; }"
-            "QTableWidget::item { border-bottom: 1px solid #f1f5f9; padding: 6px 8px; }"
-            "QHeaderView::section { background: #f8fafc; color: #475569; padding: 8px; border: none; border-bottom: 1px solid #e2e8f0; font-weight: 600; font-size: 12px; }"
-        )
+        self.table.setStyleSheet(tbl_css)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        t_lay.addWidget(self.table, 1)
+        h2_lay.addWidget(self.table, 1)
+
+        self.right_tabs.addTab(sum_tab, "Tổng hợp Đầu / Cuối ca")
+        self.right_tabs.addTab(hist_tab, "Nhật ký quét thẻ NFC")
+        t_lay.addWidget(self.right_tabs, 1)
 
         body.addWidget(table_card, 1)
         root.addLayout(body, 1)
@@ -783,6 +872,108 @@ class NfcPortableWindow(QMainWindow):
                     restore_idx = idx
         self.round_combo.setCurrentIndex(restore_idx)
         self.round_combo.blockSignals(False)
+        self._sync_round_buttons()
+        self._load_summary()
+
+    def _select_round_kind(self, kind: str):
+        sid = self.session_combo.currentData()
+        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
+        rounds = (sess.get("rounds") or []) if sess else []
+        for idx, r in enumerate(rounds):
+            rt = str(r.get("roundType") or "").upper()
+            rn = r.get("roundNumber") or 0
+            rname = str(r.get("roundName") or "").lower()
+            is_out = rt == "CHECK_OUT" or rn == 2 or "cuối ca" in rname or "check-out" in rname
+            if (kind == "IN" and not is_out) or (kind == "OUT" and is_out):
+                self.round_combo.setCurrentIndex(idx)
+                break
+        self._sync_round_buttons()
+
+    def _sync_round_buttons(self):
+        idx = self.round_combo.currentIndex()
+        sid = self.session_combo.currentData()
+        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
+        rounds = (sess.get("rounds") or []) if sess else []
+        is_out = False
+        if 0 <= idx < len(rounds):
+            r = rounds[idx]
+            rt = str(r.get("roundType") or "").upper()
+            rn = r.get("roundNumber") or 0
+            rname = str(r.get("roundName") or "").lower()
+            is_out = rt == "CHECK_OUT" or rn == 2 or "cuối ca" in rname or "check-out" in rname
+        if is_out:
+            self.btn_round_in.setStyleSheet("background:#ffffff;color:#475569;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;")
+            self.btn_round_out.setStyleSheet("background:#4f46e5;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
+        else:
+            self.btn_round_in.setStyleSheet("background:#1e3a5f;color:#ffffff;border:none;border-radius:8px;font-weight:bold;")
+            self.btn_round_out.setStyleSheet("background:#ffffff;color:#475569;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;")
+
+    def _load_summary(self):
+        if self.auth_info.get("mode") == "WEB_BRIDGE":
+            return
+        sid = self.session_combo.currentData()
+        if not sid:
+            return
+        if getattr(self, "_sum_worker", None) and self._sum_worker.isRunning():
+            return
+        self._sum_worker = SummaryFetchWorker(self.http_session, self.auth_info["server_url"], self.auth_info["headers"], sid)
+        self._sum_worker.loaded.connect(self._on_summary_loaded)
+        self._sum_worker.start()
+
+    def _on_summary_loaded(self, stats: dict, rows: list, err: str):
+        if err:
+            return
+        self.lbl_kpi_in.setText(str(stats.get("checkedInCount", 0)))
+        self.lbl_kpi_out.setText(str(stats.get("checkedOutCount", 0)))
+        done_cnt = int(stats.get("completedCount", 0))
+        self.lbl_kpi_done.setText(str(done_cnt))
+        self.lbl_kpi_miss.setText(str(stats.get("missingCheckOutCount", 0)))
+
+        sid = self.session_combo.currentData()
+        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
+        has_act = bool(sess and sess.get("activityId"))
+        can_approve = has_act and self.auth_info.get("mode") == "ADMIN"
+        self.btn_approve_done.setVisible(can_approve)
+        self.btn_approve_done.setText(f"Duyệt & Cộng ngày TN ({done_cnt} SV đủ)")
+        self.btn_approve_done.setEnabled(done_cnt > 0)
+
+        self.summary_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            cin = str(r.get("checkInTime") or "")[11:19] if r.get("checkInTime") else "—"
+            cout = str(r.get("checkOutTime") or "")[11:19] if r.get("checkOutTime") else "Chưa ra"
+            dur = f"{r['durationMinutes']}p" if r.get("durationMinutes") is not None else "—"
+            st = r.get("status", "")
+            st_txt = "Đủ Vào & Ra" if st == "COMPLETED" else "Thiếu Cuối ca"
+            if r.get("approvedVolunteer"):
+                st_txt += " (Đã cộng TN)"
+            for col, val in enumerate([r.get("studentNo", ""), r.get("fullName", ""), cin, cout, dur, st_txt]):
+                it = QTableWidgetItem(str(val))
+                if col == 5:
+                    it.setForeground(QColor("#059669" if st == "COMPLETED" else "#d97706"))
+                    f = it.font()
+                    f.setBold(True)
+                    it.setFont(f)
+                self.summary_table.setItem(i, col, it)
+
+    def _approve_completed(self):
+        sid = self.session_combo.currentData()
+        if not sid:
+            return
+        try:
+            res = self.http_session.post(
+                f"{self.auth_info['server_url']}/api/attendance/sessions/{sid}/approve-completed",
+                headers=self.auth_info["headers"],
+                json={},
+                timeout=20,
+            )
+            data = res.json()
+            if res.ok and data.get("success"):
+                QMessageBox.information(self, "Thành công", data.get("message", "Đã duyệt & cộng ngày tình nguyện"))
+                self._load_summary()
+            else:
+                QMessageBox.warning(self, "Thông báo", data.get("message", "Không thể duyệt"))
+        except Exception as e:
+            QMessageBox.critical(self, "Lỗi", str(e))
 
     def _on_nfc_status(self, msg: str, reader_name: str, is_ready: bool):
         color = "#059669" if is_ready else "#64748b"
@@ -827,7 +1018,8 @@ class NfcPortableWindow(QMainWindow):
         student_no = student.get("studentNo") or uid
 
         is_dup = "DUPLICATE" in status
-        is_ok = not is_dup and (status in ("SUCCESS", "RECORDED", "OK", "RFID_REGISTERED", "RFID_REPLACED") or data.get("success") is True)
+        is_blocked = status in ("MISSING_CHECK_IN", "ROUND_CLOSED", "SESSION_CLOSED", "NOT_REGISTERED")
+        is_ok = not is_dup and not is_blocked and (status in ("SUCCESS", "RECORDED", "OK", "RFID_REGISTERED", "RFID_REPLACED") or data.get("success") is True)
 
         if is_dup:
             self.count_dup += 1
@@ -845,19 +1037,17 @@ class NfcPortableWindow(QMainWindow):
             self.lbl_result_badge.setStyleSheet("color: #059669; font-size: 11px; font-weight: 700; background: transparent; border: none;")
             self.lbl_result_status.setText(f"{full_name} ({student_no})")
             badge_color = QColor("#059669")
+            self._load_summary()
         else:
             self.count_err += 1
             play_beep("err")
             self.result_frame.setStyleSheet("#resultCard { background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #ef4444; border-radius: 12px; }")
-            self.lbl_result_badge.setText("KHÔNG THÀNH CÔNG")
+            self.lbl_result_badge.setText("CHƯA ĐIỂM DANH ĐẦU CA" if status == "MISSING_CHECK_IN" else "KHÔNG THÀNH CÔNG")
             self.lbl_result_badge.setStyleSheet("color: #dc2626; font-size: 11px; font-weight: 700; background: transparent; border: none;")
-            self.lbl_result_status.setText(uid)
+            self.lbl_result_status.setText(f"{full_name} ({student_no})" if full_name != "—" else uid)
             badge_color = QColor("#dc2626")
 
         self.lbl_result_detail.setText(message)
-        self.lbl_kpi_ok.setText(str(self.count_ok))
-        self.lbl_kpi_dup.setText(str(self.count_dup))
-        self.lbl_kpi_err.setText(str(self.count_err))
 
         self.table.insertRow(0)
         now_str = datetime.now().strftime("%H:%M:%S")
@@ -873,9 +1063,6 @@ class NfcPortableWindow(QMainWindow):
     def _clear_table(self):
         self.table.setRowCount(0)
         self.count_ok = self.count_dup = self.count_err = 0
-        self.lbl_kpi_ok.setText("0")
-        self.lbl_kpi_dup.setText("0")
-        self.lbl_kpi_err.setText("0")
 
     def closeEvent(self, event):
         if hasattr(self, "ws_bridge"):
