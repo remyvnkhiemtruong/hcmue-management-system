@@ -114,12 +114,40 @@ export class Acr1252WebUsbReader {
     return buf;
   }
 
+  private async readResponse(): Promise<Uint8Array | null> {
+    if (!this.device || this.epIn < 0) return null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await this.device.transferIn(this.epIn, 512);
+      if (!res?.data || res.data.byteLength < 10) return null;
+      const bytes = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+      const cmdStatus = (bytes[7] >> 6) & 0x03;
+      // cmdStatus === 2 means Time Extension requested by CCID reader — read next packet
+      if (cmdStatus === 2) continue;
+      return bytes;
+    }
+    return null;
+  }
+
   private async exchange(packet: Uint8Array): Promise<Uint8Array | null> {
     if (!this.device || this.epOut < 0 || this.epIn < 0) return null;
     await this.device.transferOut(this.epOut, packet);
-    const res = await this.device.transferIn(this.epIn, 512);
-    if (!res?.data || res.data.byteLength < 10) return null;
-    return new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+    return this.readResponse();
+  }
+
+  /**
+   * Auto-connect to an already-authorized ACR1252U WebUSB device (zero clicks on reload!)
+   */
+  async tryAutoConnect(callbacks: NfcReaderCallbacks): Promise<boolean> {
+    if (!isWebUsbSupported()) return false;
+    try {
+      const usb = (navigator as any).usb;
+      const devices: any[] = await usb.getDevices();
+      const target = devices.find((d) => d.vendorId === 0x072f) || devices[0];
+      if (!target) return false;
+      return await this.openDevice(target, callbacks, true);
+    } catch {
+      return false;
+    }
   }
 
   async connect(callbacks: NfcReaderCallbacks): Promise<boolean> {
@@ -136,19 +164,33 @@ export class Acr1252WebUsbReader {
           { classCode: 0x0b },  // USB CCID Smart Card Class
         ],
       });
+      return await this.openDevice(dev, callbacks, false);
+    } catch (err: any) {
+      if (err?.name === 'NotFoundError') {
+        return false;
+      }
+      callbacks.onError?.(err?.message || 'Không thể kết nối ACR1252 qua WebUSB');
+      return false;
+    }
+  }
 
-      await dev.open();
+  private async openDevice(dev: any, callbacks: NfcReaderCallbacks, silent: boolean): Promise<boolean> {
+    try {
+      if (!dev.opened) {
+        await dev.open();
+      }
       if (!dev.configuration) {
         await dev.selectConfiguration(1);
       }
 
-      // Locate CCID interface (class 0x0B)
+      // Locate CCID interface (class 0x0B); prefer Interface 0 (PICC contactless on ACR1252U)
       let foundIface = -1;
       let foundAlt = 0;
       let foundIn = -1;
       let foundOut = -1;
 
-      for (const iface of dev.configuration.interfaces) {
+      const sortedIfaces = [...dev.configuration.interfaces].sort((a: any, b: any) => a.interfaceNumber - b.interfaceNumber);
+      for (const iface of sortedIfaces) {
         for (const alt of iface.alternates) {
           if (alt.interfaceClass === 0x0b) {
             const epInObj = alt.endpoints.find((e: any) => e.direction === 'in' && e.type === 'bulk');
@@ -166,8 +208,12 @@ export class Acr1252WebUsbReader {
       }
 
       if (foundIface < 0) {
-        await dev.close();
-        callbacks.onError?.('Thiết bị USB được chọn không có giao diện CCID NFC.');
+        try {
+          await dev.close();
+        } catch {
+          // ignore
+        }
+        if (!silent) callbacks.onError?.('Thiết bị USB được chọn không có giao diện CCID NFC.');
         return false;
       }
 
@@ -176,15 +222,17 @@ export class Acr1252WebUsbReader {
         if (foundAlt !== 0) {
           await dev.selectAlternateInterface(foundIface, foundAlt);
         }
-      } catch (claimErr: any) {
+      } catch {
         try {
           await dev.close();
         } catch {
           // ignore
         }
-        callbacks.onError?.(
-          'Windows đang giữ quyền điều khiển ACR1252 qua driver CCID mặc định. Hãy mở ứng dụng HCMUE-NFC-Portable.exe để tự động kết nối ngay vào trình duyệt Web (ws://127.0.0.1:8765), hoặc chuyển driver ACR1252 sang WinUSB bằng Zadig để dùng WebUSB trực tiếp.'
-        );
+        if (!silent) {
+          callbacks.onError?.(
+            'Windows đang khóa cổng USB ACR1252 bằng driver SmartCard mặc định (WUDFUsbccidDriver). Để kết nối TRỰC TIẾP trên trình duyệt mà không cần bất kỳ phần mềm chạy nền nào, hãy chuyển driver ACR1252 sang WinUSB 1 lần duy nhất bằng Zadig (sau đó dùng mãi trên Chrome/Edge không cần app).'
+          );
+        }
         return false;
       }
 
@@ -196,15 +244,11 @@ export class Acr1252WebUsbReader {
       this.cardPresent = false;
 
       const name = this.readerName;
-      callbacks.onStatus?.({ connected: true, readerName: name, message: `Đã kết nối WebUSB: ${name}` });
+      callbacks.onStatus?.({ connected: true, readerName: name, message: `Đã kết nối trực tiếp: ${name}` });
       this.pollLoop(callbacks);
       return true;
     } catch (err: any) {
-      if (err?.name === 'NotFoundError') {
-        // User cancelled the USB picker dialog
-        return false;
-      }
-      callbacks.onError?.(err?.message || 'Không thể kết nối ACR1252 qua WebUSB');
+      if (!silent) callbacks.onError?.(err?.message || 'Không thể mở thiết bị ACR1252 qua WebUSB');
       return false;
     }
   }
