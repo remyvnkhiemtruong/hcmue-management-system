@@ -25,6 +25,7 @@ import {
   ChevronsRight,
 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
+import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api } from '../services/api';
 import { getSocket } from '../services/socket';
 import { formatDateTimeVN, playBeep } from '../utils/format';
@@ -221,7 +222,8 @@ export default function AttendanceDetailPage() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    submitScan(tab, inputVal);
+    const effectiveMode = tab !== 'QR' && looksLikeQrPayload(inputVal) ? 'QR' : tab;
+    submitScan(effectiveMode, inputVal);
   };
 
   const toggleSessionStatus = async () => {
@@ -613,6 +615,7 @@ export default function AttendanceDetailPage() {
                 sessionId={id}
                 roundId={selectedRoundId}
                 onUid={(uid) => submitScan('NFC', uid)}
+                onQr={(qr) => submitScan('QR', qr)}
                 compact
               />
             </div>

@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import requests
-from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QIcon, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -59,6 +59,13 @@ try:
     HAS_PYSCARD = True
 except Exception:
     HAS_PYSCARD = False
+
+try:
+    import serial
+    import serial.tools.list_ports as serial_list_ports
+    HAS_PYSERIAL = True
+except Exception:
+    HAS_PYSERIAL = False
 
 DEFAULT_SERVER = "https://tinhnguyen.tmkhiem.id.vn"
 CONFIG_PATH = os.path.expanduser("~/.hcmue_nfc_portable.json")
@@ -114,6 +121,37 @@ def is_round_checkout(r: dict) -> bool:
     rn = r.get("roundNumber") or 0
     rname = str(r.get("roundName") or "").lower()
     return rn == 2 or "cuối ca" in rname or "check-out" in rname or "(ra)" in rname
+
+
+def looks_like_qr(raw: str) -> bool:
+    s = str(raw or "").strip()
+    if not s:
+        return False
+    low = s.lower()
+    if low.startswith("http://") or low.startswith("https://"):
+        return True
+    if "?q=" in low or "&q=" in low:
+        return True
+    if len(s.split("-")) >= 5:
+        return True
+    if len(s) >= 24 and re.search(r"[^0-9A-Fa-f]", s):
+        return True
+    return False
+
+
+def list_kaw_com_ports() -> list[tuple[str, str]]:
+    if not HAS_PYSERIAL:
+        return []
+    out = []
+    try:
+        for p in serial_list_ports.comports():
+            desc = f"{p.description or ''} {p.manufacturer or ''}".strip()
+            if "bluetooth" in desc.lower():
+                continue
+            out.append((p.device, desc or p.device))
+    except Exception:
+        pass
+    return out
 
 
 def play_beep(kind: str):
@@ -354,6 +392,126 @@ class NfcReaderThread(QThread):
             time.sleep(0.25)
 
 
+class KawQrSerialThread(QThread):
+    """Background USB Virtual COM (VCP) reader for KAW 2D QR scanners (immune to UniKey IME)."""
+
+    qr_detected = pyqtSignal(str, str)
+    qr_status = pyqtSignal(str, str, bool)
+
+    def __init__(self, port_mode: str = "AUTO", baudrate: int = 9600, debounce_sec: float = 2.2):
+        super().__init__()
+        self.port_mode = port_mode  # "OFF", "AUTO", or "COMx"
+        self.baudrate = baudrate
+        self.debounce_sec = debounce_sec
+        self._running = True
+        self._reload_flag = False
+        self._last_qr = ""
+        self._last_ts = 0.0
+
+    def configure(self, port_mode: str, baudrate: int):
+        self.port_mode = port_mode
+        self.baudrate = baudrate
+        self._reload_flag = True
+
+    def stop(self):
+        self._running = False
+        self._reload_flag = True
+        self.wait(1500)
+
+    def _pick_port(self) -> tuple[str, str]:
+        if self.port_mode == "OFF":
+            return "", ""
+        ports = list_kaw_com_ports()
+        if self.port_mode == "AUTO":
+            if not ports:
+                return "", ""
+            # Prefer USB Serial / KAW / CH340 / CP210x / CDC devices
+            for dev, desc in ports:
+                low = desc.lower()
+                if any(k in low for k in ("kaw", "barcode", "scanner", "qr", "usb", "ch340", "cp210", "cdc", "serial")):
+                    return dev, desc
+            return ports[0]
+        for dev, desc in ports:
+            if dev.upper() == self.port_mode.upper():
+                return dev, desc
+        return self.port_mode, self.port_mode
+
+    def _emit_clean(self, raw: str, label: str):
+        cleaned = re.sub(r"[\x00-\x1F\x7F]+", "", raw).strip()
+        if len(cleaned) < 4:
+            return
+        now = time.time()
+        if cleaned == self._last_qr and (now - self._last_ts) < self.debounce_sec:
+            return
+        self._last_qr = cleaned
+        self._last_ts = now
+        self.qr_detected.emit(cleaned, label)
+
+    def run(self):
+        if not HAS_PYSERIAL:
+            self.qr_status.emit("QR KAW: USB HID sẵn sàng", "", False)
+            return
+
+        last_status = ""
+        while self._running:
+            self._reload_flag = False
+            if self.port_mode == "OFF":
+                msg = "QR KAW: USB HID sẵn sàng"
+                if msg != last_status:
+                    self.qr_status.emit(msg, "", False)
+                    last_status = msg
+                time.sleep(0.5)
+                continue
+
+            dev, desc = self._pick_port()
+            if not dev:
+                msg = "QR KAW: USB HID sẵn sàng (chưa có cổng COM)"
+                if msg != last_status:
+                    self.qr_status.emit(msg, "", False)
+                    last_status = msg
+                time.sleep(1.5)
+                continue
+
+            ser = None
+            try:
+                ser = serial.Serial(dev, baudrate=self.baudrate, timeout=0.12)
+                label = f"KAW QR ({dev})"
+                msg = f"QR KAW sẵn sàng: {dev} ({self.baudrate})"
+                if msg != last_status:
+                    self.qr_status.emit(msg, label, True)
+                    last_status = msg
+
+                buf = ""
+                last_rx = 0.0
+                while self._running and not self._reload_flag:
+                    chunk = ser.read(256)
+                    if chunk:
+                        buf += chunk.decode("utf-8", errors="ignore")
+                        last_rx = time.time()
+                        if "\r" in buf or "\n" in buf:
+                            parts = re.split(r"[\r\n]+", buf)
+                            buf = parts.pop()
+                            for line in parts:
+                                if line.strip():
+                                    self._emit_clean(line, label)
+                    elif buf and (time.time() - last_rx) >= 0.14:
+                        payload = buf
+                        buf = ""
+                        self._emit_clean(payload, label)
+            except Exception as e:
+                msg = f"QR KAW ({dev}): lỗi cổng COM ({e})"
+                if msg != last_status:
+                    self.qr_status.emit(msg, "", False)
+                    last_status = msg
+                time.sleep(1.5)
+            finally:
+                if ser:
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+
+
 class SessionsFetchWorker(QThread):
     loaded = pyqtSignal(list, str)
 
@@ -439,6 +597,10 @@ class ScanWorker(QThread):
             if self.mode == "NFC":
                 payload["uid"] = self.value
                 endpoint = "/api/scan/nfc"
+            elif self.mode == "QR":
+                payload["qr"] = self.value
+                payload["platform"] = f"DESKTOP_QR_KAW_{platform.system().upper()}"
+                endpoint = "/api/scan/qr"
             else:
                 payload["studentNo"] = self.value
                 endpoint = "/api/scan/student-no"
@@ -709,8 +871,18 @@ class NfcPortableWindow(QMainWindow):
         self.summary_page = 1
         self.summary_limit = 50
 
-        self.setWindowTitle("HCMUE — Điểm danh NFC")
-        self.resize(1180, 740)
+        # KAW USB HID wedge buffer state
+        self._hid_buf = ""
+        self._hid_start_ts = 0.0
+        self._hid_last_ts = 0.0
+        self._hid_last_qr = ""
+        self._hid_last_emit_ts = 0.0
+        self._hid_flush_timer = QTimer(self)
+        self._hid_flush_timer.setSingleShot(True)
+        self._hid_flush_timer.timeout.connect(self._flush_hid_buffer)
+
+        self.setWindowTitle("HCMUE — Điểm danh NFC & QR KAW")
+        self.resize(1200, 760)
         self._build_ui()
 
         if self.auth_info.get("mode") == "WEB_BRIDGE":
@@ -718,7 +890,7 @@ class NfcPortableWindow(QMainWindow):
             self.chk_web_only.setChecked(True)
             self.lbl_open_count.setText("Chế độ Cầu nối Web PC (ws://127.0.0.1:8765)")
             self.lbl_session_name.setText("Điều khiển trực tiếp trên Trình duyệt Web PC")
-            self.lbl_session_meta.setText("Đặt thẻ lên ACR1252 — UID sẽ tự gửi qua ws://127.0.0.1:8765")
+            self.lbl_session_meta.setText("Đặt thẻ ACR1252 hoặc quét QR KAW — tự gửi qua ws://127.0.0.1:8765")
             self.btn_pick_session.setEnabled(False)
             self.btn_export_excel.setVisible(False)
         else:
@@ -734,6 +906,19 @@ class NfcPortableWindow(QMainWindow):
         self.nfc_thread.uid_detected.connect(self._on_nfc_uid)
         self.nfc_thread.reader_status.connect(self._on_nfc_status)
         self.nfc_thread.start()
+
+        cfg = load_config()
+        kaw_port = cfg.get("kaw_com_port", "AUTO")
+        kaw_baud = int(cfg.get("kaw_baud", 9600))
+        self._refresh_kaw_ports(select_port=kaw_port, select_baud=kaw_baud)
+        self.qr_thread = KawQrSerialThread(port_mode=kaw_port, baudrate=kaw_baud, debounce_sec=2.2)
+        self.qr_thread.qr_detected.connect(self._on_kaw_qr)
+        self.qr_thread.qr_status.connect(self._on_kaw_status)
+        self.qr_thread.start()
+
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
     def _build_ui(self):
         central = QWidget()
@@ -760,7 +945,7 @@ class NfcPortableWindow(QMainWindow):
 
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        lbl_title = QLabel("HCMUE — Điểm danh NFC")
+        lbl_title = QLabel("HCMUE — Điểm danh NFC & QR KAW")
         lbl_title.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         lbl_title.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         lbl_sub = QLabel(f"{self.auth_info['label']}  •  {self.auth_info['server_url']}")
@@ -770,9 +955,17 @@ class NfcPortableWindow(QMainWindow):
         h_lay.addLayout(title_box)
         h_lay.addStretch()
 
+        hw_box = QVBoxLayout()
+        hw_box.setSpacing(2)
         self.lbl_nfc = QLabel("● NFC: Đang kiểm tra...")
-        self.lbl_nfc.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 600; background: transparent; border: none;")
-        h_lay.addWidget(self.lbl_nfc)
+        self.lbl_nfc.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.lbl_nfc.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+        self.lbl_kaw = QLabel("● QR KAW: USB HID sẵn sàng")
+        self.lbl_kaw.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.lbl_kaw.setStyleSheet("color: #0f766e; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+        hw_box.addWidget(self.lbl_nfc)
+        hw_box.addWidget(self.lbl_kaw)
+        h_lay.addLayout(hw_box)
         root.addWidget(header)
 
         body = QHBoxLayout()
@@ -849,11 +1042,11 @@ class NfcPortableWindow(QMainWindow):
         round_btns.addWidget(self.btn_round_out, 1)
         c_lay.addLayout(round_btns)
 
-        # Quick manual MSSV input (unified with Web & APK)
+        # Quick manual MSSV / KAW QR input (unified with Web & APK)
         mssv_row = QHBoxLayout()
         mssv_row.setSpacing(6)
         self.mssv_input = QLineEdit()
-        self.mssv_input.setPlaceholderText("Hoặc nhập MSSV rồi nhấn Enter...")
+        self.mssv_input.setPlaceholderText("Hoặc nhập MSSV / quét QR KAW rồi Enter...")
         self.mssv_input.setMinimumHeight(34)
         self.mssv_input.returnPressed.connect(self._submit_manual_mssv)
         btn_mssv = QPushButton("Điểm danh")
@@ -864,7 +1057,33 @@ class NfcPortableWindow(QMainWindow):
         mssv_row.addWidget(btn_mssv)
         c_lay.addLayout(mssv_row)
 
-        self.chk_web_bridge = QCheckBox("Chuyển tiếp ACR1252 lên trình duyệt Web PC")
+        # KAW 2D QR Scanner USB COM Port selector (HID always works automatically!)
+        kaw_lbl = QLabel("Máy quét QR KAW (USB HID tự động + USB COM)")
+        kaw_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        kaw_lbl.setStyleSheet("color: #0f766e; background: transparent; border: none;")
+        c_lay.addWidget(kaw_lbl)
+
+        kaw_row = QHBoxLayout()
+        kaw_row.setSpacing(6)
+        self.kaw_port_combo = QComboBox()
+        self.kaw_port_combo.setMinimumHeight(30)
+        self.kaw_port_combo.currentIndexChanged.connect(self._on_kaw_config_changed)
+        self.kaw_baud_combo = QComboBox()
+        self.kaw_baud_combo.setMinimumHeight(30)
+        self.kaw_baud_combo.addItem("9600", 9600)
+        self.kaw_baud_combo.addItem("115200", 115200)
+        self.kaw_baud_combo.currentIndexChanged.connect(self._on_kaw_config_changed)
+        btn_kaw_ref = QPushButton("↻")
+        btn_kaw_ref.setFixedWidth(32)
+        btn_kaw_ref.setMinimumHeight(30)
+        btn_kaw_ref.setToolTip("Quét lại danh sách cổng COM")
+        btn_kaw_ref.clicked.connect(lambda: self._refresh_kaw_ports())
+        kaw_row.addWidget(self.kaw_port_combo, 1)
+        kaw_row.addWidget(self.kaw_baud_combo)
+        kaw_row.addWidget(btn_kaw_ref)
+        c_lay.addLayout(kaw_row)
+
+        self.chk_web_bridge = QCheckBox("Chuyển tiếp ACR1252 & QR KAW lên Web PC")
         self.chk_web_bridge.setChecked(True)
         self.chk_web_bridge.setStyleSheet("color: #334155; font-size: 11px;")
         self.chk_web_only = QCheckBox("Chỉ quét trên trình duyệt (không tự gửi từ app)")
@@ -883,13 +1102,13 @@ class NfcPortableWindow(QMainWindow):
         r_lay.setContentsMargins(16, 14, 16, 14)
         r_lay.setSpacing(5)
 
-        self.lbl_result_badge = QLabel("SẴN SÀNG QUÉT THẺ NFC")
+        self.lbl_result_badge = QLabel("SẴN SÀNG QUÉT THẺ NFC & QR KAW")
         self.lbl_result_badge.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 700; background: transparent; border: none;")
-        self.lbl_result_status = QLabel("Chờ chạm thẻ sinh viên hoặc nhập MSSV...")
+        self.lbl_result_status = QLabel("Chờ chạm thẻ NFC, quét QR KAW hoặc nhập MSSV...")
         self.lbl_result_status.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         self.lbl_result_status.setWordWrap(True)
         self.lbl_result_status.setStyleSheet("color: #0f172a; background: transparent; border: none;")
-        self.lbl_result_detail = QLabel("Đặt thẻ NFC lên đầu đọc PC/SC để ghi nhận điểm danh.")
+        self.lbl_result_detail = QLabel("Hỗ trợ đầu đọc NFC ACR1252 và máy quét QR KAW (USB HID / USB COM).")
         self.lbl_result_detail.setWordWrap(True)
         self.lbl_result_detail.setStyleSheet("color: #64748b; font-size: 12px; background: transparent; border: none;")
         r_lay.addWidget(self.lbl_result_badge)
@@ -1340,12 +1559,130 @@ class NfcPortableWindow(QMainWindow):
         if not val:
             return
         self.mssv_input.clear()
-        self._dispatch_scan("MSSV", val)
+        if looks_like_qr(val):
+            self._on_kaw_qr(val, "KAW QR (USB HID)")
+        else:
+            self._dispatch_scan("MSSV", val)
+
+    def _refresh_kaw_ports(self, select_port: Optional[str] = None, select_baud: Optional[int] = None):
+        cur_port = select_port if select_port is not None else (self.kaw_port_combo.currentData() or "AUTO")
+        self.kaw_port_combo.blockSignals(True)
+        self.kaw_port_combo.clear()
+        self.kaw_port_combo.addItem("Tự động COM (KAW)", "AUTO")
+        self.kaw_port_combo.addItem("Chỉ USB HID (tắt COM)", "OFF")
+        for dev, desc in list_kaw_com_ports():
+            short = desc if len(desc) <= 30 else desc[:27] + "..."
+            self.kaw_port_combo.addItem(f"{dev} — {short}", dev)
+        idx = self.kaw_port_combo.findData(cur_port)
+        self.kaw_port_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.kaw_port_combo.blockSignals(False)
+
+        if select_baud is not None:
+            self.kaw_baud_combo.blockSignals(True)
+            bidx = self.kaw_baud_combo.findData(select_baud)
+            if bidx >= 0:
+                self.kaw_baud_combo.setCurrentIndex(bidx)
+            self.kaw_baud_combo.blockSignals(False)
+
+    def _on_kaw_config_changed(self, _idx: int):
+        port_mode = str(self.kaw_port_combo.currentData() or "AUTO")
+        baud = int(self.kaw_baud_combo.currentData() or 9600)
+        cfg = load_config()
+        cfg["kaw_com_port"] = port_mode
+        cfg["kaw_baud"] = baud
+        save_config(cfg)
+        if hasattr(self, "qr_thread"):
+            self.qr_thread.configure(port_mode, baud)
+
+    def _on_kaw_status(self, msg: str, _port_label: str, is_ready: bool):
+        color = "#059669" if is_ready else "#0f766e"
+        self.lbl_kaw.setText(f"● {msg}")
+        self.lbl_kaw.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+
+    def _on_kaw_qr(self, qr_text: str, reader_name: str):
+        cleaned = re.sub(r"[\x00-\x1F\x7F]+", "", str(qr_text or "")).strip()
+        if len(cleaned) < 4:
+            return
+        if self.chk_web_bridge.isChecked() and hasattr(self, "ws_bridge"):
+            self.ws_bridge.broadcast({"type": "qr", "qr": cleaned, "reader": reader_name})
+        if self.chk_web_only.isChecked():
+            play_beep("ok")
+            self.result_frame.setStyleSheet("#resultCard { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #0f766e; border-radius: 12px; }")
+            self.lbl_result_badge.setText("ĐÃ CHUYỂN QR KAW LÊN WEB PC")
+            self.lbl_result_badge.setStyleSheet("color: #0f766e; font-size: 11px; font-weight: 700; background: transparent; border: none;")
+            self.lbl_result_status.setText(cleaned[:48] + ("..." if len(cleaned) > 48 else ""))
+            self.lbl_result_detail.setText(f"Đã gửi QR qua ws://127.0.0.1:8765 ({reader_name})")
+            return
+        self._dispatch_scan("QR", cleaned)
+
+    def _reset_hid_buffer(self):
+        self._hid_buf = ""
+        self._hid_start_ts = 0.0
+        self._hid_last_ts = 0.0
+        self._hid_flush_timer.stop()
+
+    def _emit_hid_qr(self, payload: str):
+        cleaned = payload.strip()
+        if len(cleaned) < 5:
+            return
+        now = time.time()
+        if cleaned == self._hid_last_qr and (now - self._hid_last_emit_ts) < 2.2:
+            return
+        self._hid_last_qr = cleaned
+        self._hid_last_emit_ts = now
+        self._on_kaw_qr(cleaned, "KAW QR (USB HID)")
+
+    def _flush_hid_buffer(self):
+        buf = self._hid_buf
+        n = len(buf)
+        avg = (self._hid_last_ts - self._hid_start_ts) / max(1, n - 1) if n > 1 else 999.0
+        self._reset_hid_buffer()
+        if n >= 8 and avg < 0.055:
+            self._emit_hid_qr(buf)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.KeyPress and self.isActiveWindow():
+            focus_w = QApplication.focusWidget()
+            # Let QLineEdit fields handle normal typing directly
+            if isinstance(focus_w, QLineEdit):
+                return super().eventFilter(obj, event)
+
+            mods = event.modifiers()
+            if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier):
+                return super().eventFilter(obj, event)
+
+            key = event.key()
+            text = event.text() or ""
+            now = time.monotonic()
+
+            if self._hid_buf and (now - self._hid_last_ts) > 0.085:
+                self._reset_hid_buffer()
+
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab):
+                n = len(self._hid_buf)
+                avg = (now - self._hid_start_ts) / max(1, n - 1) if n > 1 else 999.0
+                if n >= 5 and avg < 0.070:
+                    payload = self._hid_buf
+                    self._reset_hid_buffer()
+                    self._emit_hid_qr(payload)
+                    return True
+                self._reset_hid_buffer()
+                return super().eventFilter(obj, event)
+
+            if len(text) == 1 and ord(text) >= 32:
+                if not self._hid_buf:
+                    self._hid_start_ts = now
+                self._hid_buf += text
+                self._hid_last_ts = now
+                self._hid_flush_timer.start(160)
+                return False
+
+        return super().eventFilter(obj, event)
 
     def _on_nfc_status(self, msg: str, reader_name: str, is_ready: bool):
         color = "#059669" if is_ready else "#64748b"
         self.lbl_nfc.setText(f"● {msg}")
-        self.lbl_nfc.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600; background: transparent; border: none;")
+        self.lbl_nfc.setStyleSheet(f"color: {color}; font-size: 11px; font-weight: 600; background: transparent; border: none;")
         if hasattr(self, "ws_bridge"):
             self.ws_bridge.broadcast({"type": "status", "ready": is_ready, "reader": reader_name, "message": msg})
 
@@ -1435,6 +1772,8 @@ class NfcPortableWindow(QMainWindow):
             self.ws_bridge.stop()
         if hasattr(self, "nfc_thread"):
             self.nfc_thread.stop()
+        if hasattr(self, "qr_thread"):
+            self.qr_thread.stop()
         event.accept()
 
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, CheckCircle2, AlertTriangle, Link2 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
+import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api } from '../services/api';
 import { playBeep } from '../utils/format';
 import { toast } from 'sonner';
@@ -179,7 +180,8 @@ export default function ScanKioskPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleScan(mode, input);
+                const effectiveMode = mode !== 'QR' && looksLikeQrPayload(input) ? 'QR' : mode;
+                handleScan(effectiveMode, input);
               }}
               className="flex gap-2"
             >
@@ -200,6 +202,7 @@ export default function ScanKioskPage() {
               sessionId={sessionId}
               roundId={roundId}
               onUid={(uid) => handleScan('NFC', uid)}
+              onQr={(qr) => handleScan('QR', qr)}
             />
 
             {result && (

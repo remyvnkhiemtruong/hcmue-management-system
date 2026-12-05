@@ -1,9 +1,17 @@
 import { normalizeWebNfcUid } from '../utils/format';
 
 export type NfcSourceKind = 'ACR1252_WEBUSB' | 'ACR1252_BRIDGE' | 'WEB_NFC_ANDROID' | 'IOS_CALLBACK';
+export type QrSourceKind = 'KAW_QR_HID' | 'KAW_QR_SERIAL' | 'KAW_QR_BRIDGE';
 
 export interface NfcReaderCallbacks {
   onUid: (uid: string, source: NfcSourceKind, readerName?: string) => void;
+  onQr?: (qr: string, source: QrSourceKind, readerName?: string) => void;
+  onStatus?: (status: { connected: boolean; readerName?: string; message: string }) => void;
+  onError?: (message: string) => void;
+}
+
+export interface QrReaderCallbacks {
+  onQr: (qr: string, source: QrSourceKind, readerName?: string) => void;
   onStatus?: (status: { connected: boolean; readerName?: string; message: string }) => void;
   onError?: (message: string) => void;
 }
@@ -28,8 +36,25 @@ export function isWebUsbSupported(): boolean {
   return typeof navigator !== 'undefined' && 'usb' in navigator;
 }
 
+export function isWebSerialSupported(): boolean {
+  return typeof navigator !== 'undefined' && 'serial' in navigator;
+}
+
 export function isWebNfcSupported(): boolean {
   return typeof window !== 'undefined' && 'NDEFReader' in window;
+}
+
+/**
+ * Detect whether a scanned string is a QR payload rather than a raw RFID UID / plain MSSV
+ */
+export function looksLikeQrPayload(raw: string): boolean {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  if (/^https?:\/\//i.test(s)) return true;
+  if (s.includes('?q=') || s.includes('&q=')) return true;
+  if (s.split('-').length >= 5) return true;
+  if (s.length >= 24 && /[^0-9A-Fa-f]/.test(s)) return true;
+  return false;
 }
 
 /**
@@ -390,6 +415,8 @@ export class LocalNfcBridgeClient {
           const msg = JSON.parse(String(ev.data || '{}'));
           if (msg.type === 'uid' && msg.uid) {
             this.callbacks.onUid(normalizeWebNfcUid(String(msg.uid)), 'ACR1252_BRIDGE', msg.reader || 'ACR1252');
+          } else if (msg.type === 'qr' && msg.qr) {
+            this.callbacks.onQr?.(String(msg.qr).trim(), 'KAW_QR_BRIDGE', msg.reader || 'KAW QR');
           } else if (msg.type === 'status') {
             this.callbacks.onStatus?.({
               connected: true,
@@ -418,6 +445,271 @@ export class LocalNfcBridgeClient {
       };
     } catch {
       // Blocked or unsupported
+    }
+  }
+}
+
+/**
+ * Direct Web Serial Driver for KAW 2D QR Scanners in USB Virtual COM (VCP) mode.
+ * Immune to Windows UniKey Vietnamese IME interference.
+ */
+export class KawQrSerialReader {
+  private port: any = null;
+  private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private running = false;
+  private lastQr = '';
+  private lastQrTs = 0;
+
+  get isConnected(): boolean {
+    return this.running && this.port !== null;
+  }
+
+  private getPortLabel(port: any): string {
+    try {
+      const info = port.getInfo?.() || {};
+      if (info.usbVendorId) {
+        const vid = Number(info.usbVendorId).toString(16).padStart(4, '0').toUpperCase();
+        const pid = Number(info.usbProductId || 0).toString(16).padStart(4, '0').toUpperCase();
+        return `KAW QR COM (${vid}:${pid})`;
+      }
+    } catch {
+      // ignore
+    }
+    return 'Máy quét QR KAW (USB COM)';
+  }
+
+  async tryAutoConnect(callbacks: QrReaderCallbacks, baudRate = 9600): Promise<boolean> {
+    if (!isWebSerialSupported()) return false;
+    try {
+      const ports: any[] = await (navigator as any).serial.getPorts();
+      if (!ports || ports.length === 0) return false;
+      return await this.openPort(ports[0], callbacks, baudRate, true);
+    } catch {
+      return false;
+    }
+  }
+
+  async connect(callbacks: QrReaderCallbacks, baudRate = 9600): Promise<boolean> {
+    if (!isWebSerialSupported()) {
+      callbacks.onError?.('Trình duyệt không hỗ trợ Web Serial (hãy dùng Chrome hoặc Edge trên máy tính, hoặc cắm KAW ở chế độ USB HID mặc định).');
+      return false;
+    }
+    try {
+      const port = await (navigator as any).serial.requestPort();
+      return await this.openPort(port, callbacks, baudRate, false);
+    } catch (err: any) {
+      if (err?.name === 'NotFoundError') return false;
+      callbacks.onError?.(err?.message || 'Không thể mở cổng USB COM cho máy quét QR KAW');
+      return false;
+    }
+  }
+
+  private async openPort(port: any, callbacks: QrReaderCallbacks, baudRate: number, silent: boolean): Promise<boolean> {
+    try {
+      await port.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' });
+      this.port = port;
+      this.running = true;
+      const label = this.getPortLabel(port);
+      callbacks.onStatus?.({ connected: true, readerName: label, message: `Đã kết nối ${label} (${baudRate} bps)` });
+      this.readLoop(callbacks, label);
+      return true;
+    } catch (err: any) {
+      if (!silent) {
+        callbacks.onError?.(
+          err?.message || 'Không thể mở cổng COM (có thể phần mềm khác đang chiếm cổng COM này).'
+        );
+      }
+      return false;
+    }
+  }
+
+  private emitQr(raw: string, callbacks: QrReaderCallbacks, label: string) {
+    const cleaned = raw.replace(/[\x00-\x1F\x7F]+/g, '').trim();
+    if (cleaned.length < 4) return;
+    const now = Date.now();
+    if (cleaned === this.lastQr && now - this.lastQrTs < 2200) return;
+    this.lastQr = cleaned;
+    this.lastQrTs = now;
+    callbacks.onQr(cleaned, 'KAW_QR_SERIAL', label);
+  }
+
+  private async readLoop(callbacks: QrReaderCallbacks, label: string): Promise<void> {
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let flushTimer: number | null = null;
+
+    const scheduleFlush = () => {
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+      flushTimer = window.setTimeout(() => {
+        if (buffer.trim()) {
+          const payload = buffer;
+          buffer = '';
+          this.emitQr(payload, callbacks, label);
+        }
+      }, 130);
+    };
+
+    try {
+      while (this.running && this.port?.readable) {
+        const reader = this.port.readable.getReader();
+        this.reader = reader;
+        try {
+          while (this.running) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split(/[\r\n]+/);
+            if (parts.length > 1) {
+              buffer = parts.pop() || '';
+              for (const line of parts) {
+                if (line.trim()) this.emitQr(line, callbacks, label);
+              }
+            }
+            if (buffer.trim()) {
+              scheduleFlush();
+            }
+          }
+        } finally {
+          reader.releaseLock();
+          this.reader = null;
+        }
+      }
+    } catch {
+      if (this.running) {
+        this.running = false;
+        callbacks.onStatus?.({ connected: false, message: 'Máy quét QR KAW (USB COM) đã ngắt kết nối' });
+      }
+    } finally {
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    this.running = false;
+    try {
+      if (this.reader) await this.reader.cancel();
+    } catch {
+      // ignore
+    }
+    try {
+      if (this.port) await this.port.close();
+    } catch {
+      // ignore
+    }
+    this.reader = null;
+    this.port = null;
+  }
+}
+
+/**
+ * Global USB HID Keyboard-Wedge Detector for KAW 2D QR Scanners.
+ * Works plug-and-play without requiring focus inside an input field!
+ * Distinguishes fast hardware scanner bursts (< 65ms/char) from human typing.
+ */
+export class KawQrHidListener {
+  private buffer = '';
+  private lastKeyTs = 0;
+  private startTs = 0;
+  private flushTimer: number | null = null;
+  private lastQr = '';
+  private lastQrTs = 0;
+  private callbacks: QrReaderCallbacks;
+  private boundHandler: (e: KeyboardEvent) => void;
+
+  constructor(callbacks: QrReaderCallbacks) {
+    this.callbacks = callbacks;
+    this.boundHandler = this.handleKeyDown.bind(this);
+  }
+
+  start(): void {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('keydown', this.boundHandler, true);
+  }
+
+  stop(): void {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('keydown', this.boundHandler, true);
+    if (this.flushTimer !== null) {
+      window.clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+  }
+
+  private reset() {
+    this.buffer = '';
+    this.startTs = 0;
+    this.lastKeyTs = 0;
+    if (this.flushTimer !== null) {
+      window.clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+  }
+
+  private emit(raw: string) {
+    const cleaned = raw.trim();
+    if (cleaned.length < 5) return;
+    const now = Date.now();
+    if (cleaned === this.lastQr && now - this.lastQrTs < 2200) return;
+    this.lastQr = cleaned;
+    this.lastQrTs = now;
+    this.callbacks.onQr(cleaned, 'KAW_QR_HID', 'Máy quét QR KAW (USB HID)');
+  }
+
+  private isEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return target.isContentEditable;
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+    const editable = this.isEditableTarget(e.target);
+    // Let dedicated input boxes handle their own typing & Enter submission normally
+    if (editable) return;
+
+    const now = performance.now();
+    if (this.buffer.length > 0 && now - this.lastKeyTs > 85) {
+      this.reset();
+    }
+
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      const elapsed = now - this.startTs;
+      const avgInterval = this.buffer.length > 1 ? elapsed / (this.buffer.length - 1) : 999;
+      if (this.buffer.length >= 5 && avgInterval < 70) {
+        e.preventDefault();
+        e.stopPropagation();
+        const payload = this.buffer;
+        this.reset();
+        this.emit(payload);
+      } else {
+        this.reset();
+      }
+      return;
+    }
+
+    if (e.key.length === 1) {
+      if (this.buffer.length === 0) {
+        this.startTs = now;
+      }
+      this.buffer += e.key;
+      this.lastKeyTs = now;
+
+      // Auto-flush if KAW scanner is configured without trailing Enter
+      if (this.flushTimer !== null) window.clearTimeout(this.flushTimer);
+      this.flushTimer = window.setTimeout(() => {
+        const len = this.buffer.length;
+        const avg = len > 1 ? (this.lastKeyTs - this.startTs) / (len - 1) : 999;
+        if (len >= 8 && avg < 55) {
+          const payload = this.buffer;
+          this.reset();
+          this.emit(payload);
+        } else {
+          this.reset();
+        }
+      }, 160);
     }
   }
 }

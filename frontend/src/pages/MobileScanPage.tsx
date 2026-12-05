@@ -10,6 +10,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
+import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api } from '../services/api';
 import { playBeep, formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
@@ -194,18 +195,20 @@ export default function MobileScanPage() {
               )}
             </div>
 
-            {/* Unified NFC Hardware Bar (Android Web NFC / iOS CoreNFC / PC ACR1252) */}
+            {/* Unified NFC & KAW QR Hardware Bar (Android Web NFC / iOS CoreNFC / PC ACR1252 + KAW QR) */}
             <NfcHardwareBar
               sessionId={sessionId}
               roundId={roundId}
               onUid={(uid) => submitScan('NFC', uid)}
+              onQr={(qr) => submitScan('QR', qr)}
             />
 
             {/* Quick Manual Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                submitScan(mode, manualInput);
+                const effectiveMode = mode !== 'QR' && looksLikeQrPayload(manualInput) ? 'QR' : mode;
+                submitScan(effectiveMode, manualInput);
               }}
               className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 shadow-xs border border-slate-200 dark:border-slate-800 flex gap-2"
             >

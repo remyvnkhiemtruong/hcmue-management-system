@@ -1,29 +1,36 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Nfc, Usb, Smartphone, CheckCircle2, Info, ExternalLink } from 'lucide-react';
+import { Nfc, Usb, Smartphone, CheckCircle2, Info, ExternalLink, QrCode } from 'lucide-react';
 import { toast } from 'sonner';
 import { normalizeWebNfcUid } from '../utils/format';
 import {
   Acr1252WebUsbReader,
+  KawQrHidListener,
+  KawQrSerialReader,
   LocalNfcBridgeClient,
   NfcSourceKind,
+  QrSourceKind,
   buildIosNfcAppUrl,
   consumeNfcUidFromUrl,
   isAndroidDevice,
   isIosDevice,
   isWebNfcSupported,
+  isWebSerialSupported,
   isWebUsbSupported,
 } from '../services/nfcHardware';
 
 interface NfcHardwareBarProps {
   onUid: (uid: string, source: NfcSourceKind) => void;
+  onQr?: (qr: string, source: QrSourceKind) => void;
   sessionId?: string;
   roundId?: string;
   compact?: boolean;
 }
 
-export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = false }: NfcHardwareBarProps) {
+export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compact = false }: NfcHardwareBarProps) {
   const onUidRef = useRef(onUid);
   onUidRef.current = onUid;
+  const onQrRef = useRef(onQr);
+  onQrRef.current = onQr;
 
   const isIos = isIosDevice();
   const isAndroid = isAndroidDevice();
@@ -32,12 +39,19 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
   const [androidNfcActive, setAndroidNfcActive] = useState(false);
   const [webUsbConnected, setWebUsbConnected] = useState(false);
   const [webUsbReaderName, setWebUsbReaderName] = useState('');
+  const [kawSerialConnected, setKawSerialConnected] = useState(false);
+  const [kawSerialName, setKawSerialName] = useState('');
+  const [kawBaudRate, setKawBaudRate] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('hcmue_kaw_baud') || '9600');
+    return saved === 115200 ? 115200 : 9600;
+  });
   const [bridgeConnected, setBridgeConnected] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState('');
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [showPcGuide, setShowPcGuide] = useState(false);
 
   const webUsbRef = useRef<Acr1252WebUsbReader | null>(null);
+  const kawSerialRef = useRef<KawQrSerialReader | null>(null);
 
   // 1. Automatically consume ?nfcUid= returned from iOS CoreNFC App / Apple Shortcuts / NFC Tools
   useEffect(() => {
@@ -48,7 +62,7 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
     }
   }, []);
 
-  // 2. On PC, auto-connect to previously authorized WebUSB ACR1252 AND silently listen for optional local WS bridge
+  // 2. On PC, auto-connect WebUSB ACR1252, Web Serial KAW QR, global KAW USB HID wedge, and optional local WS bridge
   useEffect(() => {
     if (!isPc) return;
     const usbReader = new Acr1252WebUsbReader();
@@ -61,9 +75,30 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
       },
     });
 
+    const kawSerial = new KawQrSerialReader();
+    kawSerial.tryAutoConnect(
+      {
+        onQr: (qr, src) => onQrRef.current?.(qr, src),
+        onStatus: (st) => {
+          setKawSerialConnected(st.connected);
+          setKawSerialName(st.readerName || '');
+          if (st.connected) kawSerialRef.current = kawSerial;
+        },
+      },
+      kawBaudRate
+    );
+
+    const kawHid = new KawQrHidListener({
+      onQr: (qr, src) => onQrRef.current?.(qr, src),
+    });
+    kawHid.start();
+
     const bridge = new LocalNfcBridgeClient({
       onUid: (uid, src) => {
         onUidRef.current(uid, src);
+      },
+      onQr: (qr, src) => {
+        onQrRef.current?.(qr, src);
       },
       onStatus: (st) => {
         setBridgeConnected(st.connected);
@@ -72,9 +107,12 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
     });
     bridge.start();
     return () => {
+      kawHid.stop();
       bridge.stop();
       usbReader.disconnect();
       webUsbRef.current?.disconnect();
+      kawSerial.disconnect();
+      kawSerialRef.current?.disconnect();
     };
   }, [isPc]);
 
@@ -135,6 +173,38 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
     }
   };
 
+  const handleToggleKawQrSerial = async () => {
+    if (kawSerialConnected && kawSerialRef.current) {
+      await kawSerialRef.current.disconnect();
+      kawSerialRef.current = null;
+      setKawSerialConnected(false);
+      setKawSerialName('');
+      toast.info('Đã ngắt kết nối máy quét QR KAW (USB COM)');
+      return;
+    }
+
+    const reader = new KawQrSerialReader();
+    kawSerialRef.current = reader;
+    const ok = await reader.connect(
+      {
+        onQr: (qr, src) => onQrRef.current?.(qr, src),
+        onStatus: (st) => {
+          setKawSerialConnected(st.connected);
+          setKawSerialName(st.readerName || '');
+          if (st.connected) toast.success(st.message);
+        },
+        onError: (msg) => {
+          setKawSerialConnected(false);
+          toast.error(msg, { duration: 6000 });
+        },
+      },
+      kawBaudRate
+    );
+    if (!ok) {
+      kawSerialRef.current = null;
+    }
+  };
+
   const handleIosNfcLaunch = () => {
     const deepLink = buildIosNfcAppUrl({ sessionId, roundId });
     window.location.href = deepLink;
@@ -184,25 +254,74 @@ export default function NfcHardwareBar({ onUid, sessionId, roundId, compact = fa
                 type="button"
                 onClick={() => setShowPcGuide((v) => !v)}
                 className="inline-flex items-center gap-1 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                title="Hướng dẫn thiết lập ACR1252 trực tiếp trên trình duyệt"
+                title="Hướng dẫn thiết lập ACR1252 và máy quét QR KAW"
               >
                 <Info className="w-3.5 h-3.5" /> Hướng dẫn
               </button>
             </div>
           )}
 
+          {/* KAW 2D QR Scanner Controls: Plug-and-play USB HID + Optional USB COM (Web Serial) */}
+          {onQr && (
+            <div className="flex flex-wrap items-center gap-2">
+              {isWebSerialSupported() ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleToggleKawQrSerial}
+                    className={`flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                      kawSerialConnected
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : 'border-teal-600 bg-teal-50/70 text-teal-800 hover:bg-teal-100/80 dark:bg-teal-950/30 dark:text-teal-300 dark:border-teal-700'
+                    }`}
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    {kawSerialConnected ? `${kawSerialName} (Ngắt)` : 'Kết nối máy quét QR KAW (USB COM)'}
+                  </button>
+                  <select
+                    value={kawBaudRate}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setKawBaudRate(val);
+                      localStorage.setItem('hcmue_kaw_baud', String(val));
+                    }}
+                    disabled={kawSerialConnected}
+                    title="Tốc độ baud máy quét QR KAW USB COM"
+                    className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-300 disabled:opacity-50"
+                  >
+                    <option value={9600}>9600</option>
+                    <option value={115200}>115200</option>
+                  </select>
+                </>
+              ) : null}
+              <div className="w-full flex items-center gap-1.5 text-[11px] text-teal-700 dark:text-teal-300 px-1">
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Máy quét QR <strong>KAW USB HID</strong> luôn sẵn sàng (cắm là quét mọi lúc, không cần bấm ô nhập).
+                </span>
+              </div>
+            </div>
+          )}
+
           {showPcGuide && (
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 leading-relaxed">
-              <div className="font-bold text-slate-800 dark:text-white">Kết nối ACR1252U trực tiếp trên Chrome/Edge không cần chạy app nền:</div>
+              <div className="font-bold text-slate-800 dark:text-white">1. Đầu đọc NFC ACR1252U trên Chrome/Edge:</div>
               <div>
-                <strong>1. Trên macOS / Linux / Chromebook:</strong> Cắm ACR1252U và bấm <strong>Kết nối ACR1252 trực tiếp (WebUSB)</strong> — chạy ngay, tự nhớ thiết bị cho các lần sau.
+                • <strong>macOS / Linux / Chromebook:</strong> Bấm <strong>Kết nối ACR1252 trực tiếp (WebUSB)</strong>.
               </div>
               <div>
-                <strong>2. Trên Windows (chỉ thiết lập driver 1 lần duy nhất):</strong> Mở{' '}
+                • <strong>Windows (1 lần duy nhất):</strong> Mở{' '}
                 <a href="https://zadig.akeo.ie/" target="_blank" rel="noreferrer" className="underline font-semibold text-[#1e3a5f] dark:text-sky-400">
                   Zadig
                 </a>{' '}
-                → Options → List All Devices → chọn <strong>ACS ACR1252 1S CL Reader (Interface 0 / PICC)</strong> → đổi driver sang <strong>WinUSB</strong> → Replace Driver. Từ đó về sau cắm là dùng trực tiếp trong Chrome/Edge, không cần mở bất kỳ phần mềm nào.
+                → chọn <strong>ACS ACR1252 1S CL Reader (Interface 0 / PICC)</strong> → đổi sang <strong>WinUSB</strong>. Hoặc chạy app <strong>HCMUE-NFC-Portable.exe</strong>.
+              </div>
+              <div className="font-bold text-slate-800 dark:text-white pt-1">2. Máy quét QR KAW (USB HID &amp; USB COM):</div>
+              <div>
+                • <strong>Chế độ USB HID (mặc định):</strong> Cắm dây USB là quét trực tiếp mọi lúc trên trang này. Nên chuyển <strong>UniKey sang chế độ E (tiếng Anh)</strong> để không bị lỗi ký tự khi quét mã QR URL/Base64.
+              </div>
+              <div>
+                • <strong>Chế độ USB COM (VCP):</strong> Bấm <strong>Kết nối máy quét QR KAW (USB COM)</strong> và chọn cổng COM của KAW — hoàn toàn không bị ảnh hưởng bởi UniKey.
               </div>
             </div>
           )}
