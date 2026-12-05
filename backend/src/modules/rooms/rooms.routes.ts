@@ -1,8 +1,24 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../../utils/prisma';
 import { requireAdmin } from '../../middleware/auth.middleware';
 
 const router = Router();
+
+function requireRoomManager(req: Request, res: Response, next: NextFunction): void {
+  const admin = req.admin;
+  if (!admin) {
+    res.status(401).json({ success: false, message: 'Chưa đăng nhập' });
+    return;
+  }
+  const role = (admin.role || '').toUpperCase();
+  const isSuper = admin.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const perms = (admin.permissions || {}) as Record<string, boolean>;
+  if (!isSuper && !perms.canManageRooms) {
+    res.status(403).json({ success: false, message: 'Bạn không có quyền quản lý cơ sở & phòng' });
+    return;
+  }
+  next();
+}
 
 async function ensureInitialCatalog() {
   const count = await prisma.campus.count();
@@ -33,7 +49,7 @@ router.get('/catalog', requireAdmin, async (_req, res) => {
   res.json({ success: true, data: campuses });
 });
 
-router.post('/campuses', requireAdmin, async (req, res) => {
+router.post('/campuses', requireAdmin, requireRoomManager, async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const address = req.body?.address ? String(req.body.address).trim() : null;
   if (!name) {
@@ -44,12 +60,12 @@ router.post('/campuses', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, data: created });
 });
 
-router.delete('/campuses/:id', requireAdmin, async (req, res) => {
+router.delete('/campuses/:id', requireAdmin, requireRoomManager, async (req, res) => {
   await prisma.campus.delete({ where: { id: String(req.params.id) } });
   res.json({ success: true, message: 'Đã xóa cơ sở' });
 });
 
-router.post('/catalog', requireAdmin, async (req, res) => {
+router.post('/catalog', requireAdmin, requireRoomManager, async (req, res) => {
   const { campusId, name, capacity } = req.body || {};
   if (!campusId || !name) {
     res.status(400).json({ success: false, message: 'Vui lòng chọn cơ sở và nhập tên phòng' });
@@ -61,7 +77,7 @@ router.post('/catalog', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, data: created });
 });
 
-router.delete('/catalog/:id', requireAdmin, async (req, res) => {
+router.delete('/catalog/:id', requireAdmin, requireRoomManager, async (req, res) => {
   await prisma.room.delete({ where: { id: String(req.params.id) } });
   res.json({ success: true, message: 'Đã xóa phòng' });
 });
@@ -125,7 +141,7 @@ router.post('/', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, message: 'Đã gửi đăng ký mượn phòng thành công', data: created });
 });
 
-router.patch('/:id/status', requireAdmin, async (req, res) => {
+router.patch('/:id/status', requireAdmin, requireRoomManager, async (req, res) => {
   const status = String(req.body?.status || 'APPROVED');
   const updated = await prisma.roomBooking.update({
     where: { id: String(req.params.id) },
@@ -134,7 +150,7 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
   res.json({ success: true, data: updated });
 });
 
-router.delete('/:id', requireAdmin, async (req, res) => {
+router.delete('/:id', requireAdmin, requireRoomManager, async (req, res) => {
   await prisma.roomBooking.delete({ where: { id: String(req.params.id) } });
   res.json({ success: true, message: 'Đã xóa lịch mượn phòng' });
 });

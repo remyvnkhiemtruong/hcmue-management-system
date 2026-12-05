@@ -153,6 +153,7 @@ export default function RoomBookingPage() {
   const [tab, setTab] = useState<'BOOK' | 'LOOKUP' | 'MINE' | 'MANAGE'>('BOOK');
   const [bookings, setBookings] = useState<any[]>([]);
   const [campuses, setCampuses] = useState<CampusItem[]>([]);
+  const [canManageRooms, setCanManageRooms] = useState(false);
   const [loadingBookings, setLoadingBookings] = useState(false);
 
   // Manage campus & room
@@ -240,6 +241,15 @@ export default function RoomBookingPage() {
   useEffect(() => {
     loadCatalog();
     loadBookings();
+    api
+      .get<{ admin?: { username?: string; role?: string; permissions?: Record<string, boolean> | null } }>('/auth/me')
+      .then((res) => {
+        const a = res?.admin;
+        const role = (a?.role || '').toUpperCase();
+        const isSuper = a?.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN';
+        setCanManageRooms(Boolean(isSuper || a?.permissions?.canManageRooms));
+      })
+      .catch(() => setCanManageRooms(false));
   }, []);
 
   const handleBook = async (e: React.FormEvent) => {
@@ -383,14 +393,14 @@ export default function RoomBookingPage() {
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">
+      <div className={`grid grid-cols-2 ${canManageRooms ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2 print:hidden`}>
         {(
           [
             ['BOOK', 'Đăng ký mượn phòng'],
             ['LOOKUP', 'Tra cứu lịch mượn'],
             ['MINE', 'Đăng ký của tôi'],
-            ['MANAGE', 'Quản lý Cơ sở & Phòng'],
-          ] as const
+            ...(canManageRooms ? [['MANAGE', 'Quản lý Cơ sở & Phòng'] as const] : []),
+          ] as ReadonlyArray<readonly ['BOOK' | 'LOOKUP' | 'MINE' | 'MANAGE', string]>
         ).map(([id, label]) => (
           <button
             key={id}
@@ -588,7 +598,7 @@ export default function RoomBookingPage() {
                   <th className="py-2.5 px-3 font-semibold">Đơn vị / Người phụ trách</th>
                   <th className="py-2.5 px-3 font-semibold">Mục đích</th>
                   <th className="py-2.5 px-3 font-semibold">Trạng thái</th>
-                  <th className="py-2.5 px-3 font-semibold text-right print:hidden">Thao tác</th>
+                  {canManageRooms && <th className="py-2.5 px-3 font-semibold text-right print:hidden">Thao tác</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -627,35 +637,37 @@ export default function RoomBookingPage() {
                           {vnLabel(b.status)}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap print:hidden">
-                        <div className="inline-flex items-center gap-1">
-                          {b.status !== 'APPROVED' && (
+                      {canManageRooms && (
+                        <td className="py-3 px-3 text-right whitespace-nowrap print:hidden">
+                          <div className="inline-flex items-center gap-1">
+                            {b.status !== 'APPROVED' && (
+                              <button
+                                onClick={() => handleUpdateStatus(b.id, 'APPROVED')}
+                                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                                title="Duyệt"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {b.status !== 'REJECTED' && (
+                              <button
+                                onClick={() => handleUpdateStatus(b.id, 'REJECTED')}
+                                className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50"
+                                title="Từ chối"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
-                              onClick={() => handleUpdateStatus(b.id, 'APPROVED')}
-                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
-                              title="Duyệt"
+                              onClick={() => handleDeleteBooking(b.id)}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                              title="Xóa"
                             >
-                              <CheckCircle2 className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
-                          )}
-                          {b.status !== 'REJECTED' && (
-                            <button
-                              onClick={() => handleUpdateStatus(b.id, 'REJECTED')}
-                              className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50"
-                              title="Từ chối"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          )}
-                          <button
-                            onClick={() => handleDeleteBooking(b.id)}
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                            title="Xóa"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -708,7 +720,7 @@ export default function RoomBookingPage() {
       )}
 
       {/* TAB 4: MANAGE CAMPUSES & ROOMS */}
-      {tab === 'MANAGE' && (
+      {tab === 'MANAGE' && canManageRooms && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
           {/* Add Campus & Add Room forms */}
           <div className="space-y-4">
