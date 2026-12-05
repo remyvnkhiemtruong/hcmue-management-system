@@ -118,6 +118,8 @@ router.post('/login', async (req, res) => {
       path: '/',
     });
 
+    const rawStPerms = (student.permissions as Record<string, boolean>) || {};
+    const { canManageRooms: _omitRm, ...safeStPerms } = rawStPerms;
     res.json({
       success: true,
       accountType: 'STUDENT',
@@ -129,7 +131,7 @@ router.post('/login', async (req, res) => {
         fullName: student.fullName,
         department: student.department,
         cohort: student.cohort,
-        permissions: student.permissions || {},
+        permissions: safeStPerms,
       },
     });
     return;
@@ -194,6 +196,8 @@ router.patch('/profile', requireAdmin, async (req, res) => {
         permissions: true,
       },
     });
+    const { canManageRooms: _omitProfileRm, ...safeProfilePerms } =
+      ((updatedStudent.permissions as Record<string, boolean>) || {});
     res.json({
       success: true,
       message: 'Đã cập nhật thông tin tài khoản',
@@ -201,7 +205,7 @@ router.patch('/profile', requireAdmin, async (req, res) => {
         id: updatedStudent.id,
         username: updatedStudent.studentNo,
         role: 'SINH_VIEN',
-        permissions: updatedStudent.permissions || {},
+        permissions: safeProfilePerms,
         fullName: updatedStudent.fullName,
         staffCode: updatedStudent.studentNo,
         position: updatedStudent.position,
@@ -335,12 +339,16 @@ router.post('/admins', requireAdmin, requireSuperAdmin, async (req, res) => {
   }
 
   const passwordHash = await bcrypt.hash(d.password, 12);
+  const safeAdminPerms =
+    d.role === 'SINH_VIEN' && d.permissions
+      ? Object.fromEntries(Object.entries(d.permissions).filter(([k]) => k !== 'canManageRooms'))
+      : d.permissions;
   const created = await prisma.admin.create({
     data: {
       username: d.username.trim(),
       passwordHash,
       role: d.role || 'PHONG_CHUC_NANG',
-      permissions: d.permissions || undefined,
+      permissions: safeAdminPerms || undefined,
       fullName: d.fullName.trim(),
       staffCode: d.staffCode?.trim() || null,
       position: d.position?.trim() || null,
@@ -479,7 +487,8 @@ router.get('/student-accounts', requireAdmin, async (req, res) => {
 
 router.patch('/student-accounts/:id/permissions', requireAdmin, async (req, res) => {
   const id = String(req.params.id);
-  const permissions = req.body?.permissions || {};
+  const rawPermissions = (req.body?.permissions || {}) as Record<string, boolean>;
+  const { canManageRooms: _blocked, ...permissions } = rawPermissions;
   const updated = await prisma.student.update({
     where: { id },
     data: { permissions },

@@ -373,7 +373,8 @@ class RoomsPage(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.can_manage = bool(app.is_super or app.perms.get("canManageRooms"))
+        is_student = bool(app.user.get("isDelegatedStudent")) or str(app.user.get("role", "")).upper() == "SINH_VIEN"
+        self.can_manage = (not is_student) and bool(app.is_super or app.perms.get("canManageRooms"))
         self.campuses: list[dict] = []
         self.bookings: list[dict] = []
 

@@ -11,6 +11,10 @@ function requireRoomManager(req: Request, res: Response, next: NextFunction): vo
     return;
   }
   const role = (admin.role || '').toUpperCase();
+  if (admin.isDelegatedStudent || role === 'SINH_VIEN') {
+    res.status(403).json({ success: false, message: 'Sinh viên chỉ có quyền đăng ký mượn phòng, không có quyền quản lý cơ sở & phòng' });
+    return;
+  }
   const isSuper = admin.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN';
   const perms = (admin.permissions || {}) as Record<string, boolean>;
   if (!isSuper && !perms.canManageRooms) {

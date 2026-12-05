@@ -251,7 +251,7 @@ export default function AccountsPage() {
             <div className="flex flex-wrap gap-3">
               {[
                 { key: 'canBookRoom', label: 'Đăng ký mượn phòng' },
-                { key: 'canManageRooms', label: 'Quản lý phòng & cơ sở' },
+                ...(role !== 'SINH_VIEN' ? [{ key: 'canManageRooms', label: 'Quản lý phòng & cơ sở' }] : []),
                 { key: 'canManageVolunteer', label: 'Nhập/sửa ngày tình nguyện' },
                 { key: 'canCreateActivity', label: 'Tạo hoạt động tình nguyện' },
                 { key: 'canManageAttendance', label: 'Quản lý điểm danh' },
@@ -450,7 +450,6 @@ export default function AccountsPage() {
                 { key: 'canManageAttendance', label: 'Điểm danh hoạt động' },
                 { key: 'canCreateActivity', label: 'Tạo hoạt động tình nguyện' },
                 { key: 'canManageVolunteer', label: 'Nhập/sửa ngày tình nguyện' },
-                { key: 'canManageRooms', label: 'Quản lý phòng & cơ sở' },
               ].map((p) => (
                 <label key={p.key} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer hover:bg-slate-50">
                   <input

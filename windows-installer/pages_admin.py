@@ -349,6 +349,8 @@ class AccountsPage(QWidget):
         lay = QVBoxLayout(dlg)
         checks = {}
         for key, label in PERM_DEFS:
+            if key == "canManageRooms":
+                continue
             chk = QCheckBox(label)
             chk.setChecked(bool(cur.get(key)))
             checks[key] = chk

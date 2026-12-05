@@ -104,11 +104,13 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       res.status(401).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
       return;
     }
+    const rawStudentPerms = (student.permissions as Record<string, boolean>) || {};
+    const { canManageRooms: _blockedRoomMgr, ...safeStudentPerms } = rawStudentPerms;
     req.admin = {
       id: student.id,
       username: student.studentNo,
       role: 'SINH_VIEN',
-      permissions: (student.permissions as Record<string, boolean>) || {},
+      permissions: safeStudentPerms,
       fullName: student.fullName,
       staffCode: student.studentNo,
       position: student.position || null,

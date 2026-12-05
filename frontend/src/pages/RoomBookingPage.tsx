@@ -242,12 +242,13 @@ export default function RoomBookingPage() {
     loadCatalog();
     loadBookings();
     api
-      .get<{ admin?: { username?: string; role?: string; permissions?: Record<string, boolean> | null } }>('/auth/me')
+      .get<{ admin?: { username?: string; role?: string; isDelegatedStudent?: boolean; permissions?: Record<string, boolean> | null } }>('/auth/me')
       .then((res) => {
         const a = res?.admin;
         const role = (a?.role || '').toUpperCase();
-        const isSuper = a?.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN';
-        setCanManageRooms(Boolean(isSuper || a?.permissions?.canManageRooms));
+        const isStudent = Boolean(a?.isDelegatedStudent) || role === 'SINH_VIEN';
+        const isSuper = !isStudent && (a?.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN');
+        setCanManageRooms(!isStudent && Boolean(isSuper || a?.permissions?.canManageRooms));
       })
       .catch(() => setCanManageRooms(false));
   }, []);
@@ -375,7 +376,9 @@ export default function RoomBookingPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Đăng ký & Quản lý mượn phòng</h1>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+            {canManageRooms ? 'Đăng ký & Quản lý mượn phòng' : 'Đăng ký mượn phòng'}
+          </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {campuses.length} cơ sở / phân hiệu • {totalRooms} phòng hiện có
           </p>
