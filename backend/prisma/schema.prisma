@@ -554,3 +554,42 @@ model RoomBooking {
   @@index([campus])
   @@map("room_bookings")
 }
+
+model HealthCheckup {
+  id                     String   @id @default(cuid())
+  stt                    Int?
+  isExamined             Boolean  @default(false) @map("is_examined")
+  studentNo              String   @unique @map("student_no")
+  studentNoNormalized    String   @unique @map("student_no_normalized")
+  className              String?  @map("class_name")
+  examDate               String?  @map("exam_date")
+  cccd                   String?
+  fullName               String   @map("full_name")
+  fullNameNormalized     String   @map("full_name_normalized")
+  dob                    String?
+  gender                 String?
+  ethnicity              String?
+  phone                  String?
+  address                String?
+  province               String?
+  ward                   String?
+  heightCm               Float?   @map("height_cm")
+  weightKg               Float?   @map("weight_kg")
+  respiratoryRate        Float?   @map("respiratory_rate")
+  pulse                  Float?
+  bpSystolic             Float?   @map("bp_systolic")
+  bpDiastolic            Float?   @map("bp_diastolic")
+  visionUncorrectedRight String?  @map("vision_uncorrected_right")
+  visionUncorrectedLeft  String?  @map("vision_uncorrected_left")
+  visionCorrectedRight   String?  @map("vision_corrected_right")
+  visionCorrectedLeft    String?  @map("vision_corrected_left")
+  diagnoses              Json?
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@index([isExamined])
+  @@index([className])
+  @@index([examDate])
+  @@index([fullNameNormalized])
+  @@map("health_checkups")
+}
