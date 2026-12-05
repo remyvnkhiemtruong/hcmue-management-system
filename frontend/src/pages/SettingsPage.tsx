@@ -9,12 +9,15 @@ import {
   CheckCircle2,
   Sun,
   Moon,
+  Download,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<'SECURITY' | 'DISPLAY' | 'ATTENDANCE' | 'INTEGRATION'>('SECURITY');
+  const [tab, setTab] = useState<'SECURITY' | 'DISPLAY' | 'ATTENDANCE' | 'DOWNLOADS' | 'INTEGRATION'>('SECURITY');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -69,6 +72,7 @@ export default function SettingsPage() {
     { id: 'SECURITY', label: 'Bảo mật & Mật khẩu', icon: KeyRound },
     { id: 'DISPLAY', label: 'Giao diện & Âm thanh', icon: Volume2 },
     { id: 'ATTENDANCE', label: 'Điểm danh & Tình nguyện', icon: CalendarCheck },
+    { id: 'DOWNLOADS', label: 'Tải công cụ (EXE / APK)', icon: Download },
     { id: 'INTEGRATION', label: 'Trạng thái hệ thống', icon: Database },
   ] as const;
 
@@ -248,6 +252,91 @@ export default function SettingsPage() {
             <Save className="w-4 h-4" /> Lưu cài đặt
           </button>
         </form>
+      )}
+
+      {tab === 'DOWNLOADS' && (
+        <div className="max-w-3xl space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Windows NFC EXE */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#1e3a5f]/10 text-[#1e3a5f] dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Công cụ quét NFC Windows</h3>
+                    <div className="text-[11px] font-mono text-slate-500">HCMUE-NFC-Portable.exe</div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Chạy trực tiếp trên máy tính Windows, không cần cài đặt. Hỗ trợ đầu đọc <strong>ACR1252U (PC/SC)</strong>, chọn buổi &amp; lượt điểm danh <strong>Vào / Ra</strong>, và tự động làm cầu nối quét ACR1252 trực tiếp trên trình duyệt Web PC (<code className="font-mono">ws://127.0.0.1:8765</code>).
+                </p>
+              </div>
+              <a
+                href="/downloads/HCMUE-NFC-Portable.exe"
+                download="HCMUE-NFC-Portable.exe"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition"
+              >
+                <Download className="w-4 h-4" /> Tải file .EXE (Windows)
+              </a>
+            </div>
+
+            {/* Android APK */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ứng dụng điểm danh Android</h3>
+                    <div className="text-[11px] font-mono text-slate-500">HCMUE-DiemDanh-Android.apk</div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Ứng dụng Android gốc dành cho điện thoại có NFC. Hỗ trợ chạm thẻ sinh viên trực tiếp vào mặt sau điện thoại hoặc nhập MSSV để điểm danh nhanh theo từng lượt <strong>Vào / Ra</strong>.
+                </p>
+              </div>
+              <a
+                href="/downloads/HCMUE-DiemDanh-Android.apk"
+                download="HCMUE-DiemDanh-Android.apk"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+              >
+                <Download className="w-4 h-4" /> Tải file .APK (Android)
+              </a>
+            </div>
+
+            {/* iOS IPA */}
+            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ứng dụng điểm danh NFC cho iPhone (iOS)</h3>
+                    <div className="text-[11px] font-mono text-slate-500">HCMUE-DiemDanh-iOS.ipa (CoreNFC)</div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Hỗ trợ đọc UID thẻ sinh viên bằng CoreNFC trên iPhone (cài qua AltStore / Sideloadly / Xcode) và trả kết quả trực tiếp về trình duyệt Safari qua liên kết <code className="font-mono">hcmue-nfc://</code>.
+                </p>
+              </div>
+              <a
+                href="/downloads/HCMUE-DiemDanh-iOS.ipa"
+                download="HCMUE-DiemDanh-iOS.ipa"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#1e3a5f] text-[#1e3a5f] dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-semibold shrink-0 transition"
+              >
+                <Download className="w-4 h-4" /> Tải file .IPA (iOS)
+              </a>
+            </div>
+          </div>
+
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 px-1">
+            Lưu ý: Cán bộ / sinh viên được cấp quyền điểm danh có thể đăng nhập trực tiếp trong ứng dụng bằng tài khoản hệ thống hoặc ghép nối bằng mã 6 ký tự tại mục <strong>Quản lý thiết bị</strong>.
+          </div>
+        </div>
       )}
 
       {tab === 'INTEGRATION' && (
