@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Stethoscope,
   Search,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTimeVN } from '../utils/format';
+import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
 
 interface HealthRecord {
@@ -327,10 +329,19 @@ export default function HealthCheckupPage() {
     loadData();
   }, [loadData]);
 
-  // Local ICD-10 search filtered STRICTLY by activeSpecialty (debounced 220ms)
+  const selectSpecialty = (key: string) => {
+    if (key !== activeSpecialty) {
+      setIcdQuery('');
+      setIcdResults([]);
+      setActiveSpecialty(key);
+    }
+  };
+
+  // Local ICD-10 search filtered STRICTLY by activeSpecialty (0ms on specialty switch, 180ms on typing)
   useEffect(() => {
     if (!editing) return;
     let cancelled = false;
+    const delay = icdQuery.trim() ? 180 : 0;
     const t = setTimeout(async () => {
       setIcdLoading(true);
       try {
@@ -348,7 +359,7 @@ export default function HealthCheckupPage() {
       } finally {
         if (!cancelled) setIcdLoading(false);
       }
-    }, 220);
+    }, delay);
     return () => {
       cancelled = true;
       clearTimeout(t);
@@ -380,17 +391,20 @@ export default function HealthCheckupPage() {
   };
 
   const handleCreateVolunteerActivity = async () => {
-    const defaultName = `Tình nguyện viên nhập liệu khám sức khỏe — Ngày ${formatIsoToVN(todayIso())}`;
-    const name = window.prompt('Nhập tên Hoạt động tình nguyện cho đợt nhập liệu khám sức khỏe:', defaultName);
+    const defaultName = `Tình nguyện viên khám sức khỏe — Ngày ${formatIsoToVN(todayIso())}`;
+    const name = window.prompt('Nhập tên Hoạt động tình nguyện (hệ thống tự tạo Ca Sáng/Chiều + Buổi điểm danh):', defaultName);
     if (!name || !name.trim()) return;
     const daysRaw = window.prompt('Số ngày tình nguyện quy đổi (VD: 1 hoặc 0.5):', '1');
     const volunteerDays = Number(daysRaw || '1');
+    const modeChoice = window.confirm('Chọn chế độ điểm danh:\n- OK = Điểm danh Vào/Ra (2 lượt)\n- Cancel = Điểm danh 1 lượt');
     try {
       const res = await api.post<{ data: HealthActivity }>('/health-checkups/activities/create', {
         name: name.trim(),
         volunteerDays: Number.isFinite(volunteerDays) && volunteerDays > 0 ? volunteerDays : 1,
+        mode: modeChoice ? 'CHECK_IN_OUT' : 'SINGLE_ROUND',
+        createDefaultShifts: true,
       });
-      toast.success(`Đã tạo hoạt động tình nguyện: ${res.data.name}`);
+      toast.success(`Đã tạo HĐTN "${res.data.name}" kèm Ca Sáng/Chiều và Buổi điểm danh!`);
       setActivities((prev) => [res.data, ...prev]);
       setSelectedActivityId(res.data.id);
       localStorage.setItem('hcmue_health_activity_id', res.data.id);
@@ -567,14 +581,25 @@ export default function HealthCheckupPage() {
             ))}
           </select>
           {!lookupOnly && (
-            <button
-              type="button"
-              onClick={handleCreateVolunteerActivity}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
-              title="Tạo mới hoạt động tình nguyện cho đợt nhập liệu khám sức khỏe"
-            >
-              <Plus className="w-3.5 h-3.5" /> Tạo HĐTN
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleCreateVolunteerActivity}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+                title="Tạo mới hoạt động tình nguyện kèm ca tình nguyện và buổi điểm danh"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tạo HĐTN
+              </button>
+              {selectedActivityId && (
+                <Link
+                  to={`/admin/activities/${selectedActivityId}`}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 hover:bg-teal-100 text-xs font-semibold transition"
+                  title="Mở trang quản lý ca tình nguyện, đăng ký và điểm danh của hoạt động này"
+                >
+                  Quản lý ca &amp; điểm danh <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+            </>
           )}
           <button
             onClick={pageTab === 'LOGS' ? loadLogs : loadData}
@@ -1244,11 +1269,19 @@ export default function HealthCheckupPage() {
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">Dân tộc</label>
-                    <input
+                    <select
                       value={form.ethnicity}
                       onChange={(e) => setForm({ ...form, ethnicity: e.target.value })}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-                    />
+                    >
+                      <option value="">— Chọn dân tộc —</option>
+                      {VN_ETHNICITIES.map((eth) => (
+                        <option key={eth} value={eth}>{eth}</option>
+                      ))}
+                      {form.ethnicity && !VN_ETHNICITIES.includes(form.ethnicity) && (
+                        <option value={form.ethnicity}>{form.ethnicity}</option>
+                      )}
+                    </select>
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">Số CMND / CCCD</label>
@@ -1429,7 +1462,7 @@ export default function HealthCheckupPage() {
                       <span className="text-[11px] font-semibold text-teal-900 dark:text-teal-200">Thêm vào:</span>
                       <select
                         value={activeSpecialty}
-                        onChange={(e) => setActiveSpecialty(e.target.value)}
+                        onChange={(e) => selectSpecialty(e.target.value)}
                         className="px-2.5 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs font-bold text-teal-800 dark:text-teal-200 outline-none"
                       >
                         {SPECIALTIES.map((sp) => (
@@ -1502,7 +1535,7 @@ export default function HealthCheckupPage() {
                     return (
                       <div
                         key={sp.key}
-                        onClick={() => setActiveSpecialty(sp.key)}
+                        onClick={() => selectSpecialty(sp.key)}
                         className={`p-2.5 rounded-xl border transition ${
                           isActive
                             ? 'border-teal-500 bg-teal-50/40 dark:bg-teal-950/20 ring-1 ring-teal-500/30'
@@ -1531,7 +1564,7 @@ export default function HealthCheckupPage() {
                         </div>
                         <input
                           value={val}
-                          onFocus={() => setActiveSpecialty(sp.key)}
+                          onFocus={() => selectSpecialty(sp.key)}
                           onChange={(e) =>
                             setForm({
                               ...form,

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, Download, CreditCard, Eye, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { api } from '../services/api';
+import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
 
 const HCMUE_ALL_UNITS = [
@@ -59,18 +60,25 @@ export default function StudentsPage() {
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [department, setDepartment] = useState('');
   const [cohort, setCohort] = useState('');
+  const [gender, setGender] = useState('');
+  const [ethnicity, setEthnicity] = useState('');
   const [hasRfid, setHasRfid] = useState('');
   const [page, setPage] = useState(1);
   const [students, setStudents] = useState<any[]>([]);
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1 });
-  const [filters, setFilters] = useState<{ departments: string[]; cohorts: string[] }>({ departments: [], cohorts: [] });
+  const [filters, setFilters] = useState<{ departments: string[]; cohorts: string[]; genders?: string[]; ethnicities?: string[] }>({ departments: [], cohorts: [] });
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [newPersonType, setNewPersonType] = useState('Sinh viên');
   const [newStudentNo, setNewStudentNo] = useState('');
   const [newFullName, setNewFullName] = useState('');
   const [newDepartment, setNewDepartment] = useState('Khoa Công nghệ Thông tin');
+  const [newClassName, setNewClassName] = useState('');
   const [newCohort, setNewCohort] = useState('');
+  const [newGender, setNewGender] = useState('');
+  const [newEthnicity, setNewEthnicity] = useState('Kinh');
+  const [newCccd, setNewCccd] = useState('');
+  const [newPhone, setNewPhone] = useState('');
   const [newRfid, setNewRfid] = useState('');
 
   useEffect(() => {
@@ -86,6 +94,8 @@ export default function StudentsPage() {
         ...(search ? { search } : {}),
         ...(department ? { department } : {}),
         ...(cohort ? { cohort } : {}),
+        ...(gender ? { gender } : {}),
+        ...(ethnicity ? { ethnicity } : {}),
         ...(hasRfid ? { hasRfid } : {}),
       });
       const res = await api.get(`/students?${qs}`);
@@ -100,7 +110,7 @@ export default function StudentsPage() {
 
   useEffect(() => {
     loadStudents();
-  }, [page, department, cohort, hasRfid]);
+  }, [page, department, cohort, gender, ethnicity, hasRfid]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,14 +125,24 @@ export default function StudentsPage() {
         studentNo: newStudentNo.trim(),
         fullName: newFullName.trim(),
         department: newDepartment,
+        className: newClassName.trim() || null,
         cohort: newCohort.trim() || newPersonType,
+        gender: newGender || null,
+        ethnicity: newEthnicity || null,
+        cccd: newCccd.trim() || null,
+        phone: newPhone.trim() || null,
         rfid: newRfid.trim() || null,
       });
       toast.success(`Đã thêm ${newPersonType}: ${newFullName}`);
       setShowAdd(false);
       setNewStudentNo('');
       setNewFullName('');
+      setNewClassName('');
       setNewCohort('');
+      setNewGender('');
+      setNewEthnicity('Kinh');
+      setNewCccd('');
+      setNewPhone('');
       setNewRfid('');
       loadStudents();
     } catch (err: any) {
@@ -199,8 +219,37 @@ export default function StudentsPage() {
             </select>
           </div>
           <div>
+            <label className="block font-semibold mb-1">Lớp</label>
+            <input value={newClassName} onChange={(e) => setNewClassName(e.target.value)} placeholder="VD: 50.01.CNTT.A" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
             <label className="block font-semibold mb-1">Khóa / Chức danh</label>
             <input value={newCohort} onChange={(e) => setNewCohort(e.target.value)} placeholder="Nhập khóa / chức danh" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Giới tính</label>
+            <select value={newGender} onChange={(e) => setNewGender(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+              <option value="">— Chọn —</option>
+              <option value="Nam">Nam</option>
+              <option value="Nữ">Nữ</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Dân tộc</label>
+            <select value={newEthnicity} onChange={(e) => setNewEthnicity(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+              <option value="">— Chọn dân tộc —</option>
+              {VN_ETHNICITIES.map((eth) => (
+                <option key={eth} value={eth}>{eth}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Số CCCD / CMND</label>
+            <input value={newCccd} onChange={(e) => setNewCccd(e.target.value)} placeholder="CCCD 12 số" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 font-mono" />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Số điện thoại</label>
+            <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="09xxxxxxxx" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 font-mono" />
           </div>
           <div>
             <label className="block font-semibold mb-1">RFID (tùy chọn)</label>
@@ -214,14 +263,14 @@ export default function StudentsPage() {
       )}
 
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-4 relative">
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <div className="md:col-span-3 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm MSSV, Họ tên (có/không dấu), RFID..."
+              placeholder="Tìm MSSV, Họ tên, CCCD, Lớp, SĐT, RFID..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
             />
           </div>
@@ -231,7 +280,7 @@ export default function StudentsPage() {
               setDepartment(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-3 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
             <option value="">Tất cả đơn vị / Khoa</option>
             {filters.departments.map((d) => (
@@ -246,12 +295,39 @@ export default function StudentsPage() {
               setCohort(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-1 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
-            <option value="">Tất cả khóa</option>
+            <option value="">Khóa</option>
             {filters.cohorts.map((c) => (
               <option key={c} value={c}>
-                Khóa {c}
+                K{c}
+              </option>
+            ))}
+          </select>
+          <select
+            value={gender}
+            onChange={(e) => {
+              setGender(e.target.value);
+              setPage(1);
+            }}
+            className="md:col-span-1 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+          >
+            <option value="">Giới tính</option>
+            <option value="Nam">Nam</option>
+            <option value="Nữ">Nữ</option>
+          </select>
+          <select
+            value={ethnicity}
+            onChange={(e) => {
+              setEthnicity(e.target.value);
+              setPage(1);
+            }}
+            className="md:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+          >
+            <option value="">Tất cả dân tộc</option>
+            {VN_ETHNICITIES.map((eth) => (
+              <option key={eth} value={eth}>
+                {eth}
               </option>
             ))}
           </select>
@@ -281,26 +357,28 @@ export default function StudentsPage() {
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 z-10">
               <tr className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px] font-semibold">
-                <th className="py-2.5 px-3 w-14 text-center">STT</th>
-                <th className="py-2.5 px-3 w-36">MSSV</th>
+                <th className="py-2.5 px-3 w-12 text-center">STT</th>
+                <th className="py-2.5 px-3 w-32">MSSV</th>
                 <th className="py-2.5 px-3">Họ và tên</th>
-                <th className="py-2.5 px-3">Đơn vị</th>
-                <th className="py-2.5 px-3 w-40">RFID</th>
-                <th className="py-2.5 px-3 w-20 text-center">Khóa</th>
-                <th className="py-2.5 px-3 w-24 text-center">Ngày TN</th>
-                <th className="py-2.5 px-3 w-24 text-right">Thao tác</th>
+                <th className="py-2.5 px-3">Lớp / Đơn vị</th>
+                <th className="py-2.5 px-3 w-20 text-center">Giới tính</th>
+                <th className="py-2.5 px-3 w-24">Dân tộc</th>
+                <th className="py-2.5 px-3 w-32">CCCD / SĐT</th>
+                <th className="py-2.5 px-3 w-36">RFID</th>
+                <th className="py-2.5 px-3 w-20 text-center">Ngày TN</th>
+                <th className="py-2.5 px-3 w-20 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     Đang tải dữ liệu...
                   </td>
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     Không tìm thấy sinh viên phù hợp
                   </td>
                 </tr>
@@ -309,8 +387,20 @@ export default function StudentsPage() {
                   <tr key={s.id} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
                     <td className="py-2.5 px-3 text-center text-slate-400 tabular-nums">{s.stt ?? (page - 1) * 25 + idx + 1}</td>
                     <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap">{s.studentNo}</td>
-                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">{s.fullName}</td>
-                    <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{s.department || '—'}</td>
+                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                      <div>{s.fullName}</div>
+                      {s.dob && <div className="text-[11px] text-slate-400">{s.dob}</div>}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
+                      <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">{s.className || '—'}</div>
+                      <div className="text-[11px] text-slate-400 truncate max-w-[180px]" title={s.department || ''}>{s.department || '—'}</div>
+                    </td>
+                    <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300">{s.gender || '—'}</td>
+                    <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>
+                    <td className="py-2.5 px-3 font-mono text-[11px]">
+                      <div className="text-slate-800 dark:text-slate-200">{s.cccd || '—'}</div>
+                      <div className="text-slate-500">{s.phone || '—'}</div>
+                    </td>
                     <td className="py-2.5 px-3 font-mono whitespace-nowrap">
                       {s.rfid ? (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[11px] font-medium">
@@ -322,7 +412,6 @@ export default function StudentsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300">{s.cohort || '—'}</td>
                     <td className="py-2.5 px-3 text-center font-bold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
                       {s.totalVolunteerDays}
                     </td>

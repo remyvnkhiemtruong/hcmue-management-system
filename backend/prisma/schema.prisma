@@ -85,8 +85,13 @@ model Student {
   fullName            String    @map("full_name")
   fullNameNormalized  String    @map("full_name_normalized")
   department          String?
+  className           String?   @map("class_name")
   cohort              String?
   position            String?
+  dob                 String?
+  gender              String?
+  ethnicity           String?
+  cccd                String?
   email               String?
   phone               String?
   rfid                String?   @unique
@@ -109,7 +114,11 @@ model Student {
 
   @@index([fullNameNormalized])
   @@index([department])
+  @@index([className])
   @@index([cohort])
+  @@index([cccd])
+  @@index([gender])
+  @@index([ethnicity])
   @@index([rfid])
   @@map("students")
 }

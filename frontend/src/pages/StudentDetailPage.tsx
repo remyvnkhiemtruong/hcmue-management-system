@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, CreditCard, CalendarCheck, Award } from 'lucide-react';
+import { ArrowLeft, CreditCard, CalendarCheck, Award, Save } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTimeVN, formatDateVN, vnLabel } from '../utils/format';
+import { VN_ETHNICITIES } from '../constants/ethnicities';
+import { toast } from 'sonner';
 
 export default function StudentDetailPage() {
   const { studentNo } = useParams<{ studentNo: string }>();
@@ -11,15 +13,49 @@ export default function StudentDetailPage() {
   const [rfidHistory, setRfidHistory] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [volunteer, setVolunteer] = useState<any[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [editForm, setEditForm] = useState({
+    className: '',
+    dob: '',
+    gender: '',
+    ethnicity: '',
+    cccd: '',
+    phone: '',
+  });
 
   useEffect(() => {
     if (!studentNo) return;
     const enc = encodeURIComponent(studentNo);
-    api.get(`/students/${enc}`).then((r) => setStudent(r.data));
+    api.get(`/students/${enc}`).then((r) => {
+      setStudent(r.data);
+      setEditForm({
+        className: r.data?.className || '',
+        dob: r.data?.dob || '',
+        gender: r.data?.gender || '',
+        ethnicity: r.data?.ethnicity || '',
+        cccd: r.data?.cccd || '',
+        phone: r.data?.phone || '',
+      });
+    });
     api.get(`/students/${enc}/rfid-history`).then((r) => setRfidHistory(r.data || []));
     api.get(`/students/${enc}/attendance`).then((r) => setAttendance(r.data || []));
     api.get(`/students/${enc}/volunteer`).then((r) => setVolunteer(r.data || []));
   }, [studentNo]);
+
+  const handleSaveInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentNo) return;
+    setSaving(true);
+    try {
+      const res = await api.patch(`/students/${encodeURIComponent(studentNo)}`, editForm);
+      setStudent((prev: any) => ({ ...prev, ...res.data }));
+      toast.success('Đã cập nhật thông tin sinh viên');
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể cập nhật thông tin');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (!student) {
     return <div className="py-12 text-center text-sm text-slate-400">Đang tải hồ sơ sinh viên...</div>;
@@ -75,14 +111,59 @@ export default function StudentDetailPage() {
 
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 text-xs">
         {tab === 'INFO' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><span className="text-slate-500">Họ và tên:</span> <strong className="ml-2">{student.fullName}</strong></div>
-            <div><span className="text-slate-500">MSSV:</span> <strong className="ml-2 font-mono">{student.studentNo}</strong></div>
-            <div><span className="text-slate-500">Đơn vị:</span> <strong className="ml-2">{student.department || '—'}</strong></div>
-            <div><span className="text-slate-500">Khóa:</span> <strong className="ml-2">{student.cohort || '—'}</strong></div>
-            <div><span className="text-slate-500">RFID hiện tại:</span> <strong className="ml-2 font-mono">{student.rfid || 'Chưa có'}</strong></div>
-            <div><span className="text-slate-500">Cập nhật RFID gần nhất:</span> <strong className="ml-2">{formatDateTimeVN(student.rfidUpdatedAt)}</strong></div>
-          </div>
+          <form onSubmit={handleSaveInfo} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div><span className="text-slate-500">Họ và tên:</span> <strong className="ml-2">{student.fullName}</strong></div>
+              <div><span className="text-slate-500">MSSV:</span> <strong className="ml-2 font-mono">{student.studentNo}</strong></div>
+              <div><span className="text-slate-500">Đơn vị:</span> <strong className="ml-2">{student.department || '—'}</strong></div>
+              <div><span className="text-slate-500">Khóa:</span> <strong className="ml-2">{student.cohort || '—'}</strong></div>
+              <div><span className="text-slate-500">RFID hiện tại:</span> <strong className="ml-2 font-mono">{student.rfid || 'Chưa có'}</strong></div>
+              <div><span className="text-slate-500">Cập nhật RFID gần nhất:</span> <strong className="ml-2">{formatDateTimeVN(student.rfidUpdatedAt)}</strong></div>
+            </div>
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Lớp</label>
+                <input value={editForm.className} onChange={(e) => setEditForm({ ...editForm, className: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Số CCCD / CMND</label>
+                <input value={editForm.cccd} onChange={(e) => setEditForm({ ...editForm, cccd: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Số điện thoại</label>
+                <input value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Ngày sinh</label>
+                <input value={editForm.dob} onChange={(e) => setEditForm({ ...editForm, dob: e.target.value })} placeholder="dd/MM/yyyy" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Giới tính</label>
+                <select value={editForm.gender} onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                  <option value="">—</option>
+                  <option value="Nam">Nam</option>
+                  <option value="Nữ">Nữ</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Dân tộc</label>
+                <select value={editForm.ethnicity} onChange={(e) => setEditForm({ ...editForm, ethnicity: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                  <option value="">— Chọn dân tộc —</option>
+                  {VN_ETHNICITIES.map((eth) => (
+                    <option key={eth} value={eth}>{eth}</option>
+                  ))}
+                  {editForm.ethnicity && !VN_ETHNICITIES.includes(editForm.ethnicity) && (
+                    <option value={editForm.ethnicity}>{editForm.ethnicity}</option>
+                  )}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50">
+                <Save className="w-4 h-4" /> {saving ? 'Đang lưu...' : 'Lưu thông tin cá nhân'}
+              </button>
+            </div>
+          </form>
         )}
 
         {tab === 'RFID' && (

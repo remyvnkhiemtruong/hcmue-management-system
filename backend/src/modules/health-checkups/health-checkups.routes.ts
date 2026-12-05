@@ -597,7 +597,7 @@ router.get('/activities', requireAdmin, requireHealthAccess, async (_req, res) =
 });
 
 /**
- * Admin: quickly create a Volunteer Activity specifically for Health Checkup Data Entry
+ * Admin: create a FULL Volunteer Activity for Health Checkup (with Shifts / Ca & AttendanceSession / Điểm danh)
  */
 router.post('/activities/create', requireAdmin, async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
@@ -606,24 +606,78 @@ router.post('/activities/create', requireAdmin, async (req, res) => {
   }
   const name = String(req.body?.name || '').trim();
   const volunteerDays = Number(req.body?.volunteerDays ?? 1);
+  const mode = String(req.body?.mode || 'CHECK_IN_OUT').toUpperCase() === 'SINGLE_ROUND' ? 'SINGLE_ROUND' : 'CHECK_IN_OUT';
+  const createDefaultShifts = req.body?.createDefaultShifts !== false;
+  const location = String(req.body?.location || 'Trường ĐH Sư phạm TP.HCM').trim();
+  const rawDate = req.body?.activityDate ? new Date(String(req.body.activityDate)) : new Date();
+  const actDate = Number.isNaN(rawDate.getTime()) ? new Date() : rawDate;
+
   if (!name) {
     res.status(400).json({ success: false, message: 'Vui lòng nhập tên hoạt động tình nguyện' });
     return;
   }
+
+  const dayNames = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  const vnDate = new Date(actDate.getTime() + 7 * 60 * 60 * 1000);
+  const dayOfWeek = dayNames[vnDate.getUTCDay()];
+
+  const roundsCreate =
+    mode === 'CHECK_IN_OUT'
+      ? [
+          { roundNumber: 1, roundName: 'Điểm danh Vào (Check-in)', roundType: 'CHECK_IN', status: 'OPEN' as const, startTime: new Date() },
+          { roundNumber: 2, roundName: 'Điểm danh Ra (Check-out)', roundType: 'CHECK_OUT', status: 'OPEN' as const },
+        ]
+      : [{ roundNumber: 1, roundName: 'Điểm danh (1 lượt)', roundType: 'SINGLE', status: 'OPEN' as const, startTime: new Date() }];
+
   const act = await prisma.activity.create({
     data: {
       name,
-      description: 'Hoạt động tình nguyện nhập liệu hồ sơ khám sức khỏe sinh viên HCMUE',
+      description: 'Hoạt động tình nguyện hỗ trợ khám sức khỏe và nhập liệu hồ sơ khám sức khỏe sinh viên HCMUE',
+      location,
       organizer: 'Phòng Công tác chính trị và Học sinh, sinh viên',
-      activityDate: new Date(),
+      activityDate: actDate,
       volunteerDays: new Prisma.Decimal(Number.isFinite(volunteerDays) && volunteerDays > 0 ? volunteerDays.toFixed(2) : '1.00'),
-      mode: 'SINGLE_ROUND',
-      requireRegistration: false,
+      mode,
+      requireRegistration: true,
       requireApproval: true,
-      status: 'IN_PROGRESS',
+      requiredAttendanceRounds: mode === 'CHECK_IN_OUT' ? 2 : 1,
+      status: 'REGISTRATION_OPEN',
       createdBy: req.admin!.id,
+      ...(createDefaultShifts
+        ? {
+            shifts: {
+              create: [
+                { shiftDate: actDate, dayOfWeek, sessionLabel: 'Sáng', timeRange: '07:30 - 11:30', location, capacity: 30 },
+                { shiftDate: actDate, dayOfWeek, sessionLabel: 'Chiều', timeRange: '13:30 - 17:00', location, capacity: 30 },
+              ],
+            },
+          }
+        : {}),
+      sessions: {
+        create: [
+          {
+            name: `Điểm danh — ${name}`,
+            description: `Buổi điểm danh tự động cho hoạt động tình nguyện: ${name}`,
+            location,
+            sessionType: mode,
+            requireRegistration: false,
+            status: 'OPEN',
+            createdBy: req.admin!.id,
+            openedAt: new Date(),
+            rounds: { create: roundsCreate },
+          },
+        ],
+      },
     },
-    select: { id: true, name: true, status: true, activityDate: true, volunteerDays: true },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      activityDate: true,
+      volunteerDays: true,
+      mode: true,
+      _count: { select: { shifts: true, sessions: true } },
+    },
   });
   res.status(201).json({ success: true, data: act });
 });
@@ -984,6 +1038,21 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
       lastEditedAt: new Date(),
     },
   });
+
+  // Keep main Student table in sync for administrative fields
+  const studentSyncData: Prisma.StudentUpdateManyMutationInput = {};
+  if (body.className !== undefined) studentSyncData.className = toStr(body.className);
+  if (body.cccd !== undefined) studentSyncData.cccd = toStr(body.cccd);
+  if (body.dob !== undefined) studentSyncData.dob = toStr(body.dob);
+  if (body.gender !== undefined) studentSyncData.gender = toStr(body.gender);
+  if (body.ethnicity !== undefined) studentSyncData.ethnicity = toStr(body.ethnicity);
+  if (body.phone !== undefined) studentSyncData.phone = toStr(body.phone);
+  if (Object.keys(studentSyncData).length > 0) {
+    await prisma.student.updateMany({
+      where: { studentNoNormalized: updated.studentNoNormalized },
+      data: studentSyncData,
+    }).catch(() => {});
+  }
 
   await prisma.healthCheckupLog.create({
     data: {
