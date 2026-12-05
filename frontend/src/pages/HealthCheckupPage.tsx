@@ -200,6 +200,8 @@ export default function HealthCheckupPage() {
   const [rows, setRows] = useState<HealthRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+  const [lookupOnly, setLookupOnly] = useState(false);
+  const [exactQuery, setExactQuery] = useState('');
   const [stats, setStats] = useState({ totalAll: 0, examinedCount: 0, notExaminedCount: 0 });
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
@@ -235,7 +237,6 @@ export default function HealthCheckupPage() {
 
   // Local ICD-10 search state (strictly filtered by activeSpecialty!)
   const [activeSpecialty, setActiveSpecialty] = useState<string>('mat');
-  const [allSpecialtiesSearch, setAllSpecialtiesSearch] = useState(false);
   const [icdQuery, setIcdQuery] = useState('');
   const [icdResults, setIcdResults] = useState<IcdResult[]>([]);
   const [icdLoading, setIcdLoading] = useState(false);
@@ -300,11 +301,13 @@ export default function HealthCheckupPage() {
         ...(classFilter.trim() ? { className: classFilter.trim() } : {}),
       });
       const res = await api.get<{
+        lookupOnly?: boolean;
         data: HealthRecord[];
         stats: { totalAll: number; examinedCount: number; notExaminedCount: number };
         pagination: { total: number; totalPages: number };
       }>(`/health-checkups?${qs}`);
       setForbidden(false);
+      setLookupOnly(Boolean(res.lookupOnly));
       setRows(res.data || []);
       if (res.stats) setStats(res.stats);
       setTotal(res.pagination?.total || 0);
@@ -334,7 +337,6 @@ export default function HealthCheckupPage() {
         const qs = new URLSearchParams({
           q: icdQuery.trim(),
           specialty: activeSpecialty,
-          ...(allSpecialtiesSearch ? { allSpecialties: 'true' } : {}),
         });
         const res = await api.get<{ data: IcdResult[]; source?: string }>(`/health-checkups/icd-search?${qs}`);
         if (!cancelled) {
@@ -351,7 +353,51 @@ export default function HealthCheckupPage() {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [icdQuery, activeSpecialty, allSpecialtiesSearch, editing]);
+  }, [icdQuery, activeSpecialty, editing]);
+
+  const handleExactStudentLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = exactQuery.trim();
+    if (!q) {
+      toast.warning('Vui lòng nhập đúng MSSV hoặc số CCCD');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.get<{ data: HealthRecord[] }>(`/health-checkups?search=${encodeURIComponent(q)}`);
+      const found = res.data || [];
+      setRows(found);
+      if (found.length === 0) {
+        toast.error(`Không tìm thấy hồ sơ nào có đúng MSSV hoặc CCCD "${q}"`);
+      } else if (found.length === 1) {
+        openEditor(found[0]);
+      }
+    } catch {
+      toast.error('Lỗi khi tra cứu hồ sơ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreateVolunteerActivity = async () => {
+    const defaultName = `Tình nguyện viên nhập liệu khám sức khỏe — Ngày ${formatIsoToVN(todayIso())}`;
+    const name = window.prompt('Nhập tên Hoạt động tình nguyện cho đợt nhập liệu khám sức khỏe:', defaultName);
+    if (!name || !name.trim()) return;
+    const daysRaw = window.prompt('Số ngày tình nguyện quy đổi (VD: 1 hoặc 0.5):', '1');
+    const volunteerDays = Number(daysRaw || '1');
+    try {
+      const res = await api.post<{ data: HealthActivity }>('/health-checkups/activities/create', {
+        name: name.trim(),
+        volunteerDays: Number.isFinite(volunteerDays) && volunteerDays > 0 ? volunteerDays : 1,
+      });
+      toast.success(`Đã tạo hoạt động tình nguyện: ${res.data.name}`);
+      setActivities((prev) => [res.data, ...prev]);
+      setSelectedActivityId(res.data.id);
+      localStorage.setItem('hcmue_health_activity_id', res.data.id);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể tạo hoạt động tình nguyện');
+    }
+  };
 
   const openEditor = (rec: HealthRecord) => {
     setEditing(rec);
@@ -520,6 +566,16 @@ export default function HealthCheckupPage() {
               </option>
             ))}
           </select>
+          {!lookupOnly && (
+            <button
+              type="button"
+              onClick={handleCreateVolunteerActivity}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+              title="Tạo mới hoạt động tình nguyện cho đợt nhập liệu khám sức khỏe"
+            >
+              <Plus className="w-3.5 h-3.5" /> Tạo HĐTN
+            </button>
+          )}
           <button
             onClick={pageTab === 'LOGS' ? loadLogs : loadData}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -527,17 +583,20 @@ export default function HealthCheckupPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading || logLoading ? 'animate-spin' : ''}`} />
             Làm mới
           </button>
-          <button
-            onClick={handleExport}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
-          >
-            <Download className="w-4 h-4" />
-            Xuất Excel
-          </button>
+          {!lookupOnly && (
+            <button
+              onClick={handleExport}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+            >
+              <Download className="w-4 h-4" />
+              Xuất Excel
+            </button>
+          )}
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* KPI Cards (Admin only — hidden in student lookup-only mode) */}
+      {!lookupOnly && (
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
           <div>
@@ -585,6 +644,7 @@ export default function HealthCheckupPage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Logs & Volunteer Productivity Tab */}
       {pageTab === 'LOGS' ? (
@@ -717,8 +777,64 @@ export default function HealthCheckupPage() {
             </div>
           </div>
         </div>
+      ) : lookupOnly ? (
+      /* Assigned Volunteer Student Exact MSSV / CCCD Lookup Card */
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+        <div className="max-w-xl mx-auto text-center space-y-2">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            Tra cứu hồ sơ khám sức khỏe để nhập liệu
+          </h2>
+          <p className="text-xs text-slate-500">
+            Để bảo mật thông tin sinh viên, vui lòng nhập chính xác <strong>Mã số sinh viên (MSSV)</strong> hoặc{' '}
+            <strong>số CCCD/CMND</strong> trên phiếu khám giấy để mở hồ sơ nhập liệu.
+          </p>
+          <form onSubmit={handleExactStudentLookup} className="flex gap-2 pt-2">
+            <input
+              type="text"
+              value={exactQuery}
+              onChange={(e) => setExactQuery(e.target.value)}
+              placeholder="Nhập chính xác MSSV (VD: 50.01.104.001) hoặc số CCCD 12 số..."
+              autoFocus
+              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-5 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-sm font-semibold transition"
+            >
+              Tìm hồ sơ
+            </button>
+          </form>
+        </div>
+
+        {rows.length > 0 && (
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2">
+            {rows.map((r) => (
+              <div
+                key={r.id}
+                onClick={() => openEditor(r)}
+                className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-teal-600 cursor-pointer"
+              >
+                <div>
+                  <div className="font-bold text-sm text-slate-900 dark:text-white">{r.fullName}</div>
+                  <div className="text-xs text-slate-500 font-mono">
+                    MSSV: {r.studentNo} • CCCD: {r.cccd || '—'} • Lớp: {r.className || '—'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openEditor(r)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-semibold"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Mở phiếu nhập liệu
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       ) : (
-      /* Filter & Table Card */
+      /* Filter & Table Card (Admin full list) */
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1333,14 +1449,6 @@ export default function HealthCheckupPage() {
                         className="w-full pl-9 pr-3 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs outline-none focus:border-teal-600"
                       />
                     </div>
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-teal-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer shrink-0">
-                      <input
-                        type="checkbox"
-                        checked={allSpecialtiesSearch}
-                        onChange={(e) => setAllSpecialtiesSearch(e.target.checked)}
-                      />
-                      Tìm mọi khoa
-                    </label>
                   </div>
 
                   {/* Local ICD-10 Results */}
@@ -1463,15 +1571,17 @@ export default function HealthCheckupPage() {
                   <Save className="w-3.5 h-3.5" />
                   {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
                 </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => saveForm(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold transition"
-                >
-                  Lưu &amp; SV tiếp theo
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                {!lookupOnly && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => saveForm(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold transition"
+                  >
+                    Lưu &amp; SV tiếp theo
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           </div>
