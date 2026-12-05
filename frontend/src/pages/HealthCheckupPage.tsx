@@ -6,13 +6,18 @@ import {
   CheckCircle2,
   Clock,
   Users,
-  Eye,
+  Edit3,
   X,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   RefreshCw,
+  Save,
+  ArrowRight,
+  ExternalLink,
+  Plus,
+  BookOpen,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
@@ -46,33 +51,110 @@ interface HealthRecord {
   diagnoses: Record<string, string> | null;
 }
 
-const DIAGNOSIS_LABELS: Record<string, string> = {
-  tuanHoan: 'Tuần hoàn',
-  hoHap: 'Hô hấp',
-  tieuHoa: 'Tiêu hóa',
-  thanTietNieu: 'Thận - Tiết niệu',
-  noiTiet: 'Nội tiết',
-  coXuongKhop: 'Cơ xương khớp',
-  thanKinh: 'Thần kinh',
-  tamThan: 'Tâm thần',
-  ngoaiKhoa: 'Ngoại khoa',
-  daLieu: 'Da liễu',
-  sanKhoa: 'Sản khoa',
-  phuKhoa: 'Phụ khoa',
-  mat: 'Mắt',
-  taiMuiHong: 'Tai Mũi Họng',
-  rangHamMat: 'Răng Hàm Mặt',
-};
+interface IcdResult {
+  code: string;
+  nameVn: string;
+  nameEn: string;
+  url: string;
+}
 
-function calcBmi(heightCm: number | null, weightKg: number | null): string | null {
-  if (!heightCm || !weightKg || heightCm <= 50) return null;
-  const h = heightCm / 100;
-  return (weightKg / (h * h)).toFixed(1);
+const SPECIALTIES: Array<{ key: string; label: string; quickCodes?: string[] }> = [
+  { key: 'mat', label: 'Mắt', quickCodes: ['H52.1', 'H52.2', 'H52.0'] },
+  { key: 'rangHamMat', label: 'Răng Hàm Mặt', quickCodes: ['K02.1', 'K08.3', 'K01.1'] },
+  { key: 'taiMuiHong', label: 'Tai Mũi Họng', quickCodes: ['J32.8', 'J30.4', 'J35.0'] },
+  { key: 'tuanHoan', label: 'Tuần hoàn', quickCodes: ['R00.0', 'I10'] },
+  { key: 'hoHap', label: 'Hô hấp' },
+  { key: 'tieuHoa', label: 'Tiêu hóa', quickCodes: ['K29.5', 'K21.9'] },
+  { key: 'daLieu', label: 'Da liễu', quickCodes: ['L23.9', 'L70.0'] },
+  { key: 'ngoaiKhoa', label: 'Ngoại khoa', quickCodes: ['Z98.8'] },
+  { key: 'noiTiet', label: 'Nội tiết', quickCodes: ['E79.0'] },
+  { key: 'coXuongKhop', label: 'Cơ xương khớp' },
+  { key: 'thanKinh', label: 'Thần kinh' },
+  { key: 'tamThan', label: 'Tâm thần' },
+  { key: 'thanTietNieu', label: 'Thận - Tiết niệu' },
+  { key: 'sanKhoa', label: 'Sản khoa' },
+  { key: 'phuKhoa', label: 'Phụ khoa' },
+];
+
+const DIAGNOSIS_LABELS: Record<string, string> = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s.label]));
+
+function calcBmi(heightCm: number | string | null | undefined, weightKg: number | string | null | undefined): { value: string; label: string; color: string } | null {
+  const hNum = Number(heightCm);
+  const wNum = Number(weightKg);
+  if (!Number.isFinite(hNum) || !Number.isFinite(wNum) || hNum <= 50 || wNum <= 10) return null;
+  const h = hNum / 100;
+  const bmi = wNum / (h * h);
+  const val = bmi.toFixed(1);
+  if (bmi < 18.5) return { value: val, label: 'Thiếu cân', color: 'text-amber-600' };
+  if (bmi < 25) return { value: val, label: 'Bình thường', color: 'text-emerald-600' };
+  if (bmi < 30) return { value: val, label: 'Thừa cân', color: 'text-orange-600' };
+  return { value: val, label: 'Béo phì', color: 'text-rose-600' };
+}
+
+function todayVN(): string {
+  const now = new Date();
+  const d = String(now.getDate()).padStart(2, '0');
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const y = now.getFullYear();
+  return `${d}/${m}/${y}`;
+}
+
+interface FormState {
+  isExamined: boolean;
+  examDate: string;
+  className: string;
+  dob: string;
+  gender: string;
+  ethnicity: string;
+  cccd: string;
+  phone: string;
+  address: string;
+  ward: string;
+  province: string;
+  heightCm: string;
+  weightKg: string;
+  respiratoryRate: string;
+  pulse: string;
+  bpSystolic: string;
+  bpDiastolic: string;
+  visionUncorrectedRight: string;
+  visionUncorrectedLeft: string;
+  visionCorrectedRight: string;
+  visionCorrectedLeft: string;
+  diagnoses: Record<string, string>;
+}
+
+function recordToForm(r: HealthRecord): FormState {
+  return {
+    isExamined: Boolean(r.isExamined),
+    examDate: r.examDate || '',
+    className: r.className || '',
+    dob: r.dob || '',
+    gender: r.gender || '',
+    ethnicity: r.ethnicity || '',
+    cccd: r.cccd || '',
+    phone: r.phone || '',
+    address: r.address || '',
+    ward: r.ward || '',
+    province: r.province || '',
+    heightCm: r.heightCm !== null && r.heightCm !== undefined ? String(r.heightCm) : '',
+    weightKg: r.weightKg !== null && r.weightKg !== undefined ? String(r.weightKg) : '',
+    respiratoryRate: r.respiratoryRate !== null && r.respiratoryRate !== undefined ? String(r.respiratoryRate) : '',
+    pulse: r.pulse !== null && r.pulse !== undefined ? String(r.pulse) : '',
+    bpSystolic: r.bpSystolic !== null && r.bpSystolic !== undefined ? String(r.bpSystolic) : '',
+    bpDiastolic: r.bpDiastolic !== null && r.bpDiastolic !== undefined ? String(r.bpDiastolic) : '',
+    visionUncorrectedRight: r.visionUncorrectedRight || '',
+    visionUncorrectedLeft: r.visionUncorrectedLeft || '',
+    visionCorrectedRight: r.visionCorrectedRight || '',
+    visionCorrectedLeft: r.visionCorrectedLeft || '',
+    diagnoses: { ...(r.diagnoses || {}) },
+  };
 }
 
 export default function HealthCheckupPage() {
   const [rows, setRows] = useState<HealthRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
   const [stats, setStats] = useState({ totalAll: 0, examinedCount: 0, notExaminedCount: 0 });
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(50);
@@ -86,8 +168,17 @@ export default function HealthCheckupPage() {
   const [classFilter, setClassFilter] = useState('');
   const [examDates, setExamDates] = useState<Array<{ value: string; count: number }>>([]);
 
-  const [selected, setSelected] = useState<HealthRecord | null>(null);
+  // Data entry modal state
+  const [editing, setEditing] = useState<HealthRecord | null>(null);
+  const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // MedSen live ICD-10 search state
+  const [activeSpecialty, setActiveSpecialty] = useState<string>('mat');
+  const [icdQuery, setIcdQuery] = useState('');
+  const [icdResults, setIcdResults] = useState<IcdResult[]>([]);
+  const [icdLoading, setIcdLoading] = useState(false);
+  const [icdSource, setIcdSource] = useState<string>('');
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -120,12 +211,17 @@ export default function HealthCheckupPage() {
         stats: { totalAll: number; examinedCount: number; notExaminedCount: number };
         pagination: { total: number; totalPages: number };
       }>(`/health-checkups?${qs}`);
+      setForbidden(false);
       setRows(res.data || []);
       if (res.stats) setStats(res.stats);
       setTotal(res.pagination?.total || 0);
       setTotalPages(Math.max(1, res.pagination?.totalPages || 1));
-    } catch {
-      toast.error('Không thể tải dữ liệu khám sức khỏe');
+    } catch (err: any) {
+      if (err?.status === 403 || String(err?.message || '').includes('phân công')) {
+        setForbidden(true);
+      } else {
+        toast.error('Không thể tải dữ liệu khám sức khỏe');
+      }
     } finally {
       setLoading(false);
     }
@@ -135,6 +231,110 @@ export default function HealthCheckupPage() {
     loadData();
   }, [loadData]);
 
+  // Live MedSen ICD-10 search (debounced 280ms)
+  useEffect(() => {
+    if (!editing) return;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setIcdLoading(true);
+      try {
+        const res = await api.get<{ data: IcdResult[]; source?: string }>(
+          `/health-checkups/icd-search?q=${encodeURIComponent(icdQuery.trim())}`
+        );
+        if (!cancelled) {
+          setIcdResults(res.data || []);
+          setIcdSource(res.source || '');
+        }
+      } catch {
+        if (!cancelled) setIcdResults([]);
+      } finally {
+        if (!cancelled) setIcdLoading(false);
+      }
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [icdQuery, editing]);
+
+  const openEditor = (rec: HealthRecord) => {
+    setEditing(rec);
+    setForm(recordToForm(rec));
+    setActiveSpecialty('mat');
+    setIcdQuery('');
+  };
+
+  const appendIcdCode = (specialtyKey: string, code: string) => {
+    if (!form) return;
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode) return;
+    const current = String(form.diagnoses[specialtyKey] || '').trim();
+    const parts = current
+      ? current
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    if (!parts.some((p) => p.toUpperCase() === cleanCode)) {
+      parts.push(cleanCode);
+    }
+    setForm({
+      ...form,
+      diagnoses: {
+        ...form.diagnoses,
+        [specialtyKey]: parts.join(', '),
+      },
+    });
+    toast.success(`Đã thêm mã ${cleanCode} vào mục ${DIAGNOSIS_LABELS[specialtyKey] || specialtyKey}`);
+  };
+
+  const saveForm = async (openNext: boolean) => {
+    if (!editing || !form) return;
+    setSaving(true);
+    try {
+      const payload = {
+        isExamined: form.isExamined,
+        examDate: form.examDate.trim() || (form.isExamined ? todayVN() : null),
+        className: form.className.trim() || null,
+        dob: form.dob.trim() || null,
+        gender: form.gender.trim() || null,
+        ethnicity: form.ethnicity.trim() || null,
+        cccd: form.cccd.trim() || null,
+        phone: form.phone.trim() || null,
+        address: form.address.trim() || null,
+        ward: form.ward.trim() || null,
+        province: form.province.trim() || null,
+        heightCm: form.heightCm === '' ? null : Number(form.heightCm),
+        weightKg: form.weightKg === '' ? null : Number(form.weightKg),
+        respiratoryRate: form.respiratoryRate === '' ? null : Number(form.respiratoryRate),
+        pulse: form.pulse === '' ? null : Number(form.pulse),
+        bpSystolic: form.bpSystolic === '' ? null : Number(form.bpSystolic),
+        bpDiastolic: form.bpDiastolic === '' ? null : Number(form.bpDiastolic),
+        visionUncorrectedRight: form.visionUncorrectedRight.trim() || null,
+        visionUncorrectedLeft: form.visionUncorrectedLeft.trim() || null,
+        visionCorrectedRight: form.visionCorrectedRight.trim() || null,
+        visionCorrectedLeft: form.visionCorrectedLeft.trim() || null,
+        diagnoses: form.diagnoses,
+      };
+      await api.patch<{ data: HealthRecord }>(`/health-checkups/${editing.id}`, payload);
+      toast.success(`Đã lưu hồ sơ khám sức khỏe cho ${editing.fullName}`);
+
+      const currentIdx = rows.findIndex((x) => x.id === editing.id);
+      const nextRec = openNext && currentIdx >= 0 && currentIdx + 1 < rows.length ? rows[currentIdx + 1] : null;
+      await loadData();
+      if (nextRec) {
+        openEditor(nextRec);
+      } else {
+        setEditing(null);
+        setForm(null);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể lưu hồ sơ khám sức khỏe');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleExport = () => {
     const qs = new URLSearchParams({
       status,
@@ -143,23 +343,6 @@ export default function HealthCheckupPage() {
       ...(classFilter.trim() ? { className: classFilter.trim() } : {}),
     });
     window.open(`/api/health-checkups/export?${qs}`, '_blank');
-  };
-
-  const handleToggleExamined = async (rec: HealthRecord) => {
-    setSaving(true);
-    try {
-      const next = !rec.isExamined;
-      const res = await api.patch<{ data: HealthRecord }>(`/health-checkups/${rec.id}`, {
-        isExamined: next,
-      });
-      toast.success(next ? `Đã đánh dấu Đã khám cho ${rec.fullName}` : `Đã chuyển về Chưa khám cho ${rec.fullName}`);
-      setSelected(res.data);
-      loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể cập nhật trạng thái');
-    } finally {
-      setSaving(false);
-    }
   };
 
   const getPageNumbers = (current: number, maxP: number): (number | '...')[] => {
@@ -174,8 +357,21 @@ export default function HealthCheckupPage() {
     return out;
   };
 
+  if (forbidden) {
+    return (
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
+        <Stethoscope className="w-10 h-10 text-slate-400 mx-auto" />
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">Không có quyền truy cập</h2>
+        <p className="text-xs text-slate-500">
+          Chỉ quản trị viên hoặc sinh viên tình nguyện được phân công nhập liệu khám sức khỏe mới có quyền truy cập trang này.
+        </p>
+      </div>
+    );
+  }
+
   const pctExamined = stats.totalAll > 0 ? ((stats.examinedCount / stats.totalAll) * 100).toFixed(1) : '0.0';
   const pctNotExamined = stats.totalAll > 0 ? ((stats.notExaminedCount / stats.totalAll) * 100).toFixed(1) : '0.0';
+  const liveBmi = form ? calcBmi(form.heightCm, form.weightKg) : null;
 
   return (
     <div className="space-y-4">
@@ -188,7 +384,15 @@ export default function HealthCheckupPage() {
           <div>
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">Khám sức khỏe sinh viên</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Dữ liệu tổng hợp từ sheet ThongTinHanhChinh (ICD-10 • Thông tư 06/2026/TT-BYT)
+              Dữ liệu ThongTinHanhChinh • Nhập liệu chi tiết &amp; tra cứu mã ICD-10 trực tiếp từ{' '}
+              <a
+                href="https://medsen.vn/icd-10-tt06/icd10-tt06"
+                target="_blank"
+                rel="noreferrer"
+                className="text-teal-700 dark:text-teal-400 font-semibold hover:underline"
+              >
+                medsen.vn (06/2026/TT-BYT)
+              </a>
             </p>
           </div>
         </div>
@@ -340,7 +544,7 @@ export default function HealthCheckupPage() {
                 <th className="py-2.5 px-3">Thể lực (Cao/Nặng/HA/Mạch)</th>
                 <th className="py-2.5 px-3">Thị lực (MP/MT)</th>
                 <th className="py-2.5 px-3">Chẩn đoán ICD-10</th>
-                <th className="py-2.5 px-3 text-right">Hồ sơ</th>
+                <th className="py-2.5 px-3 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -363,7 +567,7 @@ export default function HealthCheckupPage() {
                   return (
                     <tr
                       key={r.id}
-                      onClick={() => setSelected(r)}
+                      onClick={() => openEditor(r)}
                       className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
                     >
                       <td className="py-2.5 px-3 text-slate-500">{r.stt ?? (page - 1) * limit + idx + 1}</td>
@@ -398,7 +602,7 @@ export default function HealthCheckupPage() {
                           <div>
                             <span className="font-semibold">{r.heightCm ?? '—'}cm</span> /{' '}
                             <span className="font-semibold">{r.weightKg ?? '—'}kg</span>
-                            {bmi && <span className="text-slate-400"> (BMI {bmi})</span>}
+                            {bmi && <span className="text-slate-400"> (BMI {bmi.value})</span>}
                           </div>
                         ) : (
                           <span className="text-slate-400">—</span>
@@ -448,16 +652,16 @@ export default function HealthCheckupPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelected(r);
+                            openEditor(r);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-[#1e3a5f] hover:text-white text-slate-700 dark:text-slate-300 text-[11px] font-semibold transition"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1e3a5f]/10 dark:bg-sky-950/50 text-[#1e3a5f] dark:text-sky-300 hover:bg-[#1e3a5f] hover:text-white text-[11px] font-semibold transition"
                         >
-                          <Eye className="w-3.5 h-3.5" /> Xem
+                          <Edit3 className="w-3.5 h-3.5" /> Nhập liệu
                         </button>
                       </td>
                     </tr>
@@ -556,166 +760,456 @@ export default function HealthCheckupPage() {
         )}
       </div>
 
-      {/* Full Health Record Detail Modal */}
-      {selected && (
+      {/* Detailed Data Entry Modal (with live medsen.vn ICD-10 lookup) */}
+      {editing && form && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[2px] p-4"
-          onClick={() => setSelected(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-3 sm:p-5"
+          onClick={() => !saving && (setEditing(null), setForm(null))}
         >
           <div
-            className="bg-white dark:bg-slate-900 w-full max-w-3xl max-h-[88vh] flex flex-col rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+            className="bg-white dark:bg-slate-900 w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+            {/* Modal Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 shrink-0">
               <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">{selected.fullName}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">{editing.fullName}</h2>
+                  {editing.stt && (
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      STT #{editing.stt}
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-slate-500 mt-0.5 font-mono">
-                  MSSV: {selected.studentNo} {selected.className ? `• Lớp ${selected.className}` : ''}
+                  MSSV: <strong>{editing.studentNo}</strong> {form.className ? `• Lớp ${form.className}` : ''}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 cursor-pointer text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                  <input
+                    type="checkbox"
+                    checked={form.isExamined}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        isExamined: e.target.checked,
+                        examDate: e.target.checked && !form.examDate ? todayVN() : form.examDate,
+                      })
+                    }
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  Đã khám sức khỏe (x)
+                </label>
+
+                <input
+                  type="text"
+                  value={form.examDate}
+                  onChange={(e) => setForm({ ...form, examDate: e.target.value })}
+                  placeholder="Ngày khám (dd/MM/yyyy)"
+                  className="w-40 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
+                />
+
                 <button
                   type="button"
-                  disabled={saving}
-                  onClick={() => handleToggleExamined(selected)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                    selected.isExamined
-                      ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                      : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                  }`}
-                >
-                  {selected.isExamined ? '✓ Đã khám (Bấm để đổi)' : '⏳ Chưa khám (Đánh dấu đã khám)'}
-                </button>
-                <button
-                  onClick={() => setSelected(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  onClick={() => !saving && (setEditing(null), setForm(null))}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
-              {/* Hành chính */}
-              <div>
-                <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider mb-2.5">
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+              {/* Section 1: Thông tin hành chính */}
+              <section className="space-y-2.5">
+                <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider">
                   1. Thông tin hành chính
                 </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
                   <div>
-                    <div className="text-slate-400">Ngày khám</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">{selected.examDate || '—'}</div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Lớp</label>
+                    <input
+                      value={form.className}
+                      onChange={(e) => setForm({ ...form, className: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Ngày sinh</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">{selected.dob || '—'}</div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Ngày sinh</label>
+                    <input
+                      value={form.dob}
+                      onChange={(e) => setForm({ ...form, dob: e.target.value })}
+                      placeholder="dd/MM/yyyy"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Giới tính / Dân tộc</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {[selected.gender, selected.ethnicity].filter(Boolean).join(' • ') || '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Giới tính</label>
+                    <select
+                      value={form.gender}
+                      onChange={(e) => setForm({ ...form, gender: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    >
+                      <option value="">—</option>
+                      <option value="Nam">Nam</option>
+                      <option value="Nữ">Nữ</option>
+                    </select>
                   </div>
                   <div>
-                    <div className="text-slate-400">Số CMND / CCCD</div>
-                    <div className="font-mono font-semibold text-slate-900 dark:text-white">{selected.cccd || '—'}</div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Dân tộc</label>
+                    <input
+                      value={form.ethnicity}
+                      onChange={(e) => setForm({ ...form, ethnicity: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Số điện thoại</div>
-                    <div className="font-mono font-semibold text-slate-900 dark:text-white">{selected.phone || '—'}</div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Số CMND / CCCD</label>
+                    <input
+                      value={form.cccd}
+                      onChange={(e) => setForm({ ...form, cccd: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                    />
                   </div>
-                  <div className="col-span-2 sm:col-span-3">
-                    <div className="text-slate-400">Chỗ ở hiện tại</div>
-                    <div className="font-medium text-slate-800 dark:text-slate-200">
-                      {[selected.address, selected.ward, selected.province].filter(Boolean).join(', ') || '—'}
-                    </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Số điện thoại</label>
+                    <input
+                      value={form.phone}
+                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] text-slate-500 mb-1">Chỗ ở hiện tại</label>
+                    <input
+                      value={form.address}
+                      onChange={(e) => setForm({ ...form, address: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] text-slate-500 mb-1">Phường / Xã</label>
+                    <input
+                      value={form.ward}
+                      onChange={(e) => setForm({ ...form, ward: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] text-slate-500 mb-1">Tỉnh / Thành phố</label>
+                    <input
+                      value={form.province}
+                      onChange={(e) => setForm({ ...form, province: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                 </div>
-              </div>
+              </section>
 
-              {/* Thể lực & Thị lực */}
-              <div>
-                <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider mb-2.5">
-                  2. Chỉ số thể lực &amp; Thị lực
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl">
+              {/* Section 2: Chỉ số thể lực & Thị lực */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider">
+                    2. Chỉ số thể lực &amp; Thị lực
+                  </h3>
+                  {liveBmi && (
+                    <span className={`text-xs font-bold ${liveBmi.color}`}>
+                      BMI: {liveBmi.value} ({liveBmi.label})
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
                   <div>
-                    <div className="text-slate-400">Chiều cao</div>
-                    <div className="font-bold text-sm text-slate-900 dark:text-white">
-                      {selected.heightCm ? `${selected.heightCm} cm` : '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Chiều cao (cm)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={form.heightCm}
+                      onChange={(e) => setForm({ ...form, heightCm: e.target.value })}
+                      placeholder="VD: 165"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Cân nặng</div>
-                    <div className="font-bold text-sm text-slate-900 dark:text-white">
-                      {selected.weightKg ? `${selected.weightKg} kg` : '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Cân nặng (kg)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={form.weightKg}
+                      onChange={(e) => setForm({ ...form, weightKg: e.target.value })}
+                      placeholder="VD: 55"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">BMI</div>
-                    <div className="font-bold text-sm text-[#1e3a5f] dark:text-sky-400">
-                      {calcBmi(selected.heightCm, selected.weightKg) || '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Nhịp thở (l/p)</label>
+                    <input
+                      type="number"
+                      value={form.respiratoryRate}
+                      onChange={(e) => setForm({ ...form, respiratoryRate: e.target.value })}
+                      placeholder="VD: 20"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Huyết áp</div>
-                    <div className="font-bold text-sm text-slate-900 dark:text-white">
-                      {selected.bpSystolic || selected.bpDiastolic
-                        ? `${selected.bpSystolic ?? '—'}/${selected.bpDiastolic ?? '—'} mmHg`
-                        : '—'}
+                    <label className="block text-[11px] text-slate-500 mb-1">Mạch (l/p)</label>
+                    <input
+                      type="number"
+                      value={form.pulse}
+                      onChange={(e) => setForm({ ...form, pulse: e.target.value })}
+                      placeholder="VD: 80"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">HA TT</label>
+                      <input
+                        type="number"
+                        value={form.bpSystolic}
+                        onChange={(e) => setForm({ ...form, bpSystolic: e.target.value })}
+                        placeholder="120"
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">HA TTr</label>
+                      <input
+                        type="number"
+                        value={form.bpDiastolic}
+                        onChange={(e) => setForm({ ...form, bpDiastolic: e.target.value })}
+                        placeholder="70"
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                      />
                     </div>
                   </div>
+
                   <div>
-                    <div className="text-slate-400">Mạch</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {selected.pulse ? `${selected.pulse} lần/phút` : '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Thị lực KK (MP)</label>
+                    <input
+                      value={form.visionUncorrectedRight}
+                      onChange={(e) => setForm({ ...form, visionUncorrectedRight: e.target.value })}
+                      placeholder="VD: 10"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Nhịp thở</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {selected.respiratoryRate ? `${selected.respiratoryRate} lần/phút` : '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Thị lực KK (MT)</label>
+                    <input
+                      value={form.visionUncorrectedLeft}
+                      onChange={(e) => setForm({ ...form, visionUncorrectedLeft: e.target.value })}
+                      placeholder="VD: 10"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Thị lực không kính (MP / MT)</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {selected.visionUncorrectedRight || '—'} / {selected.visionUncorrectedLeft || '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Thị lực CK (MP)</label>
+                    <input
+                      value={form.visionCorrectedRight}
+                      onChange={(e) => setForm({ ...form, visionCorrectedRight: e.target.value })}
+                      placeholder="VD: 10"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                   <div>
-                    <div className="text-slate-400">Thị lực có kính (MP / MT)</div>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {selected.visionCorrectedRight || '—'} / {selected.visionCorrectedLeft || '—'}
-                    </div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Thị lực CK (MT)</label>
+                    <input
+                      value={form.visionCorrectedLeft}
+                      onChange={(e) => setForm({ ...form, visionCorrectedLeft: e.target.value })}
+                      placeholder="VD: 10"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    />
                   </div>
                 </div>
-              </div>
+              </section>
 
-              {/* Chẩn đoán chuyên khoa */}
-              <div>
-                <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider mb-2.5">
-                  3. Chẩn đoán chuyên khoa (ICD-10)
-                </h3>
-                {Object.entries(selected.diagnoses || {}).filter(([, v]) => Boolean(v)).length === 0 ? (
-                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-slate-400">
-                    Chưa ghi nhận chẩn đoán bất thường
+              {/* Section 3: Live MedSen ICD-10 Lookup + 15 Specialty Fields */}
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                    3. Chẩn đoán chuyên khoa (Tra mã ICD-10 trực tiếp từ medsen.vn)
+                  </h3>
+                  <a
+                    href="https://medsen.vn/icd-10-tt06/icd10-tt06"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline"
+                  >
+                    Mở medsen.vn <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                {/* Live MedSen Search Bar */}
+                <div className="p-4 rounded-xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-900 space-y-3">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] font-semibold text-teal-900 dark:text-teal-200">Thêm vào:</span>
+                      <select
+                        value={activeSpecialty}
+                        onChange={(e) => setActiveSpecialty(e.target.value)}
+                        className="px-2.5 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs font-bold text-teal-800 dark:text-teal-200 outline-none"
+                      >
+                        {SPECIALTIES.map((sp) => (
+                          <option key={sp.key} value={sp.key}>
+                            {sp.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-teal-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={icdQuery}
+                        onChange={(e) => setIcdQuery(e.target.value)}
+                        placeholder="Gõ tên bệnh tiếng Việt (cận thị, sâu răng, viêm xoang...) hoặc mã ICD (H52.1, K02.1)..."
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs outline-none focus:border-teal-600"
+                      />
+                    </div>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {Object.entries(selected.diagnoses || {})
-                      .filter(([, v]) => Boolean(v))
-                      .map(([k, v]) => (
-                        <div
-                          key={k}
-                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 flex items-center justify-between gap-2"
-                        >
-                          <span className="text-slate-500 font-medium">{DIAGNOSIS_LABELS[k] || k}</span>
-                          <span className="font-mono font-bold text-sky-700 dark:text-sky-300">{v}</span>
+
+                  {/* MedSen Results */}
+                  <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                    {icdLoading ? (
+                      <div className="py-3 text-center text-[11px] text-teal-700">Đang tra cứu mã ICD-10 từ medsen.vn...</div>
+                    ) : icdResults.length === 0 ? (
+                      <div className="py-3 text-center text-[11px] text-slate-400">
+                        Không tìm thấy mã ICD-10 khớp với "{icdQuery}"
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {icdResults.slice(0, 10).map((it) => (
+                          <div
+                            key={it.code}
+                            onClick={() => appendIcdCode(activeSpecialty, it.code)}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-teal-200/70 dark:border-slate-700 hover:border-teal-600 hover:bg-teal-50/70 dark:hover:bg-teal-950/40 cursor-pointer transition"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-teal-800 dark:text-teal-300">{it.code}</span>
+                                <span className="text-slate-800 dark:text-slate-200 font-medium truncate">
+                                  {it.nameVn || it.nameEn}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-semibold">
+                                <Plus className="w-3 h-3" /> Chọn
+                              </span>
+                              <a
+                                href={it.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="p-1 text-slate-400 hover:text-teal-700"
+                                title="Xem chi tiết trên medsen.vn"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-teal-700/80 dark:text-teal-400 flex items-center justify-between">
+                    <span>
+                      Bấm vào bất kỳ ô chuyên khoa bên dưới để chọn đích, rồi click mã từ MedSen để điền nhanh (nhiều mã tự ngăn cách bằng dấu phẩy).
+                    </span>
+                    {icdSource && <span className="font-mono uppercase opacity-75">Nguồn: {icdSource}</span>}
+                  </div>
+                </div>
+
+                {/* 15 Specialty Inputs Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {SPECIALTIES.map((sp) => {
+                    const isActive = activeSpecialty === sp.key;
+                    const val = form.diagnoses[sp.key] || '';
+                    return (
+                      <div
+                        key={sp.key}
+                        onClick={() => setActiveSpecialty(sp.key)}
+                        className={`p-2.5 rounded-xl border transition ${
+                          isActive
+                            ? 'border-teal-500 bg-teal-50/40 dark:bg-teal-950/20 ring-1 ring-teal-500/30'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{sp.label}</label>
+                          {sp.quickCodes && (
+                            <div className="flex items-center gap-1">
+                              {sp.quickCodes.map((qc) => (
+                                <button
+                                  key={qc}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    appendIcdCode(sp.key, qc);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-teal-600 hover:text-white text-[10px] font-mono text-slate-600 dark:text-slate-300 transition"
+                                >
+                                  +{qc}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      ))}
-                  </div>
-                )}
+                        <input
+                          value={val}
+                          onFocus={() => setActiveSpecialty(sp.key)}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              diagnoses: { ...form.diagnoses, [sp.key]: e.target.value },
+                            })
+                          }
+                          placeholder="Nhập mã ICD (VD: H52.1)..."
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono outline-none focus:border-teal-600"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="text-[11px] text-slate-500">
+                Mọi thay đổi đều được ghi nhật ký nhập liệu tự động.
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => (setEditing(null), setForm(null))}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => saveForm(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] disabled:opacity-50 text-white text-xs font-semibold transition"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => saveForm(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold transition"
+                >
+                  Lưu &amp; SV tiếp theo
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           </div>
