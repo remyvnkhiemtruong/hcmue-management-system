@@ -8,7 +8,7 @@ Features:
   - Strict specialty-filtered local ICD-10 TT06/2026 lookup
   - Real QDateEdit calendar picker for examDate, live BMI calculation
   - Ctrl+S (Save) & Ctrl+Enter (Save & Next student)
-© Copyright by Truong Minh Khiem
+© Copyright 2026 by Truong Minh Khiem
 """
 import json
 import os
@@ -138,6 +138,10 @@ class LoginDialog(QDialog):
         btn.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:8px;font-weight:bold;font-size:13px;")
         btn.clicked.connect(self._do_login)
         lay.addWidget(btn)
+        lbl_copy = QLabel("© Copyright 2026 by Truong Minh Khiem")
+        lbl_copy.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_copy.setStyleSheet("color: #94a3b8; font-size: 11px; margin-top: 4px;")
+        lay.addWidget(lbl_copy)
         self.pass_input.returnPressed.connect(self._do_login)
 
     def _do_login(self):
@@ -548,6 +552,11 @@ class HealthEntryWindow(QMainWindow):
 
         splitter.setSizes([300, 620, 360])
         root.addWidget(splitter, 1)
+
+        lbl_footer = QLabel("HCMUE Management System — Nhập liệu Khám sức khỏe  •  © Copyright 2026 by Truong Minh Khiem")
+        lbl_footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_footer.setStyleSheet("color: #64748b; font-size: 11px; padding: 2px 0;")
+        root.addWidget(lbl_footer)
 
         self._set_active_specialty("mat")
 
