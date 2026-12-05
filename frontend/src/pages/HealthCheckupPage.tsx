@@ -28,6 +28,7 @@ interface HealthRecord {
   studentNo: string;
   className: string | null;
   examDate: string | null;
+  examDateVN?: string;
   cccd: string | null;
   fullName: string;
   dob: string | null;
@@ -91,12 +92,19 @@ function calcBmi(heightCm: number | string | null | undefined, weightKg: number 
   return { value: val, label: 'Béo phì', color: 'text-rose-600' };
 }
 
-function todayVN(): string {
+function todayIso(): string {
   const now = new Date();
   const d = String(now.getDate()).padStart(2, '0');
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const y = now.getFullYear();
-  return `${d}/${m}/${y}`;
+  return `${y}-${m}-${d}`;
+}
+
+function formatIsoToVN(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return String(iso);
 }
 
 interface FormState {
@@ -166,7 +174,7 @@ export default function HealthCheckupPage() {
   const [status, setStatus] = useState<'ALL' | 'EXAMINED' | 'NOT_EXAMINED'>('ALL');
   const [examDate, setExamDate] = useState('');
   const [classFilter, setClassFilter] = useState('');
-  const [examDates, setExamDates] = useState<Array<{ value: string; count: number }>>([]);
+  const [examDates, setExamDates] = useState<Array<{ value: string; label?: string; count: number }>>([]);
 
   // Data entry modal state
   const [editing, setEditing] = useState<HealthRecord | null>(null);
@@ -294,7 +302,7 @@ export default function HealthCheckupPage() {
     try {
       const payload = {
         isExamined: form.isExamined,
-        examDate: form.examDate.trim() || (form.isExamined ? todayVN() : null),
+        examDate: form.examDate.trim() || (form.isExamined ? todayIso() : null),
         className: form.className.trim() || null,
         dob: form.dob.trim() || null,
         gender: form.gender.trim() || null,
@@ -515,7 +523,7 @@ export default function HealthCheckupPage() {
               <option value="">Tất cả ngày khám</option>
               {examDates.map((d) => (
                 <option key={d.value} value={d.value}>
-                  {d.value} ({d.count})
+                  {d.label || formatIsoToVN(d.value)} ({d.count})
                 </option>
               ))}
             </select>
@@ -587,7 +595,7 @@ export default function HealthCheckupPage() {
                         {r.className || '—'}
                       </td>
                       <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {r.examDate || '—'}
+                        {r.examDateVN || formatIsoToVN(r.examDate)}
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {r.heightCm || r.weightKg ? (
@@ -787,7 +795,7 @@ export default function HealthCheckupPage() {
                       setForm({
                         ...form,
                         isExamined: e.target.checked,
-                        examDate: e.target.checked && !form.examDate ? todayVN() : form.examDate,
+                        examDate: e.target.checked && !form.examDate ? todayIso() : form.examDate,
                       })
                     }
                     className="w-4 h-4 accent-emerald-600"
@@ -796,10 +804,10 @@ export default function HealthCheckupPage() {
                 </label>
 
                 <input
-                  type="text"
+                  type="date"
                   value={form.examDate}
                   onChange={(e) => setForm({ ...form, examDate: e.target.value })}
-                  placeholder="Ngày khám (dd/MM/yyyy)"
+                  title="Ngày khám sức khỏe"
                   className="w-40 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
                 />
 

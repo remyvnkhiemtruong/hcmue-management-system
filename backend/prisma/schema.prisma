@@ -561,8 +561,8 @@ model HealthCheckup {
   isExamined             Boolean  @default(false) @map("is_examined")
   studentNo              String   @unique @map("student_no")
   studentNoNormalized    String   @unique @map("student_no_normalized")
-  className              String?  @map("class_name")
-  examDate               String?  @map("exam_date")
+  className              String?   @map("class_name")
+  examDate               DateTime? @map("exam_date") @db.Date
   cccd                   String?
   fullName               String   @map("full_name")
   fullNameNormalized     String   @map("full_name_normalized")

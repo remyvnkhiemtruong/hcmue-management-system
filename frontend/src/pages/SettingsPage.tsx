@@ -306,6 +306,31 @@ export default function SettingsPage() {
               </a>
             </div>
 
+            {/* Windows Health Checkup Desktop EXE */}
+            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-teal-200 dark:border-teal-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Client Khám sức khỏe Desktop (Windows)</h3>
+                    <div className="text-[11px] font-mono text-slate-500">HCMUE-KhamSucKhoe-Desktop.exe</div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Ấn <strong>Kích hoạt (F9)</strong> để tự mở buổi điểm danh khám sức khỏe trong ngày, đọc đồng thời <strong>NFC ACR1252 &amp; QR KAW</strong>, tự động điền <strong>STT-Họ và tên + Enter</strong> qua bàn phím ảo Unicode (không hiện mã thô), giữ nguyên tự động thêm/thay thế RFID.
+                </p>
+              </div>
+              <a
+                href="/downloads/HCMUE-KhamSucKhoe-Desktop.exe"
+                download="HCMUE-KhamSucKhoe-Desktop.exe"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+              >
+                <Download className="w-4 h-4" /> Tải Client KSK (.EXE)
+              </a>
+            </div>
+
             {/* iOS IPA */}
             <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">

@@ -2,10 +2,73 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireAdminOrDevice } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
+import { normalizeStudentNo } from '../../utils/normalize';
 
 const router = Router();
+
+/**
+ * Parse DD/MM/YYYY or YYYY-MM-DD into a UTC midnight Date suitable for PostgreSQL @db.Date
+ */
+function parseDateOnly(raw: unknown): Date | null {
+  if (raw === null || raw === undefined) return null;
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return new Date(Date.UTC(raw.getUTCFullYear(), raw.getUTCMonth(), raw.getUTCDate()));
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+
+  // YYYY-MM-DD
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) {
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    if (y >= 1990 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return new Date(Date.UTC(y, mo - 1, d));
+    }
+    return null;
+  }
+
+  // DD/MM/YYYY
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m) {
+    const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+    if (y >= 1990 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return new Date(Date.UTC(y, mo - 1, d));
+    }
+    return null;
+  }
+  return null;
+}
+
+function formatDateIso(d: Date | null | undefined): string | null {
+  if (!d) return null;
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDateVN(d: Date | null | undefined): string {
+  if (!d) return '';
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${day}/${m}/${y}`;
+}
+
+function getTodayVnDateOnly(): Date {
+  const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return new Date(Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate()));
+}
+
+function serializeHealthRow(r: any) {
+  return {
+    ...r,
+    examDate: formatDateIso(r.examDate),
+    examDateVN: formatDateVN(r.examDate),
+  };
+}
 
 function canAccessHealthCheckup(admin: Express.Request['admin']): boolean {
   if (!admin) return false;
@@ -58,7 +121,10 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
     where.className = { contains: className, mode: 'insensitive' };
   }
   if (examDate) {
-    where.examDate = examDate;
+    const parsedDate = parseDateOnly(examDate);
+    if (parsedDate) {
+      where.examDate = parsedDate;
+    }
   }
 
   if (search) {
@@ -97,7 +163,7 @@ router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
 
   res.json({
     success: true,
-    data: rows,
+    data: rows.map(serializeHealthRow),
     stats: {
       totalAll,
       examinedCount,
@@ -131,11 +197,160 @@ router.get('/filters', requireAdmin, requireHealthAccess, async (_req, res) => {
   res.json({
     success: true,
     examDates: dateGroups
-      .filter((g) => g.examDate && g.examDate.trim() !== '')
-      .map((g) => ({ value: g.examDate!, count: g._count._all })),
+      .filter((g) => g.examDate !== null)
+      .map((g) => ({
+        value: formatDateIso(g.examDate)!,
+        label: formatDateVN(g.examDate),
+        count: g._count._all,
+      })),
     classes: classGroups
       .filter((g) => g.className && g.className.trim() !== '')
       .map((g) => ({ value: g.className!, count: g._count._all })),
+  });
+});
+
+/**
+ * Activate (create or reopen) today's Health Checkup Attendance Session (SINGLE_ROUND).
+ * Used by HCMUE-KhamSucKhoe-Desktop.exe when the operator clicks "Kích hoạt".
+ */
+router.post('/session/activate', requireAdminOrDevice, async (req, res) => {
+  if (req.admin && !canAccessHealthCheckup(req.admin)) {
+    res.status(403).json({
+      success: false,
+      message: 'Chỉ quản trị viên hoặc sinh viên được phân công khám sức khỏe mới có quyền kích hoạt',
+    });
+    return;
+  }
+
+  const todayDate = getTodayVnDateOnly();
+  const todayVN = formatDateVN(todayDate);
+  const sessionName = `Khám sức khỏe sinh viên — Ngày ${todayVN}`;
+
+  let session = await prisma.attendanceSession.findFirst({
+    where: { name: sessionName },
+    include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+  });
+
+  if (session) {
+    if (session.status !== 'OPEN') {
+      session = await prisma.attendanceSession.update({
+        where: { id: session.id },
+        data: { status: 'OPEN', openedAt: new Date() },
+        include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+      });
+    }
+    const firstRound = session.rounds[0];
+    if (firstRound && firstRound.status !== 'OPEN') {
+      await prisma.attendanceRound.update({
+        where: { id: firstRound.id },
+        data: { status: 'OPEN', startTime: new Date() },
+      });
+      firstRound.status = 'OPEN';
+    }
+  } else {
+    session = await prisma.attendanceSession.create({
+      data: {
+        name: sessionName,
+        description: `Buổi điểm danh khám sức khỏe tự động ngày ${todayVN}`,
+        sessionType: 'SINGLE_ROUND',
+        requireRegistration: false,
+        status: 'OPEN',
+        openedAt: new Date(),
+        createdBy: req.admin && !req.admin.isDelegatedStudent ? req.admin.id : null,
+        rounds: {
+          create: [
+            {
+              roundNumber: 1,
+              roundName: 'Điểm danh (1 lượt)',
+              roundType: 'SINGLE',
+              status: 'OPEN',
+              startTime: new Date(),
+            },
+          ],
+        },
+      },
+      include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+    });
+  }
+
+  res.json({
+    success: true,
+    session,
+    round: session.rounds[0] || null,
+    todayVN,
+    todayIso: formatDateIso(todayDate),
+  });
+});
+
+/**
+ * Look up a student's Health Checkup STT + Full Name (and optionally mark examined today).
+ * Used by HCMUE-KhamSucKhoe-Desktop.exe right after NFC/QR scan to type "{STT}-{FullName}" + Enter.
+ */
+router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
+  if (req.admin && !canAccessHealthCheckup(req.admin)) {
+    res.status(403).json({
+      success: false,
+      message: 'Không có quyền thực hiện thao tác khám sức khỏe',
+    });
+    return;
+  }
+
+  const rawStudentNo = String(req.body?.studentNo || '').trim();
+  const markExamined = req.body?.markExamined !== false;
+  if (!rawStudentNo) {
+    res.status(400).json({ success: false, message: 'Thiếu mã số sinh viên' });
+    return;
+  }
+
+  const norm = normalizeStudentNo(rawStudentNo);
+  const todayDate = getTodayVnDateOnly();
+
+  let record = await prisma.healthCheckup.findUnique({
+    where: { studentNoNormalized: norm },
+  });
+
+  if (!record) {
+    const student = await prisma.student.findUnique({
+      where: { studentNoNormalized: norm },
+      select: { studentNo: true, studentNoNormalized: true, fullName: true, fullNameNormalized: true, phone: true },
+    });
+    if (!student) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên trong hệ thống' });
+      return;
+    }
+    const maxAgg = await prisma.healthCheckup.aggregate({ _max: { stt: true } });
+    const nextStt = (maxAgg._max.stt || 0) + 1;
+    record = await prisma.healthCheckup.create({
+      data: {
+        stt: nextStt,
+        isExamined: markExamined,
+        studentNo: student.studentNo,
+        studentNoNormalized: student.studentNoNormalized,
+        examDate: markExamined ? todayDate : null,
+        fullName: student.fullName,
+        fullNameNormalized: student.fullNameNormalized,
+        phone: student.phone || null,
+      },
+    });
+  } else if (markExamined && (!record.isExamined || !record.examDate)) {
+    record = await prisma.healthCheckup.update({
+      where: { id: record.id },
+      data: {
+        isExamined: true,
+        examDate: record.examDate || todayDate,
+      },
+    });
+  }
+
+  const sttStr = record.stt !== null && record.stt !== undefined ? String(record.stt) : '';
+  const keyboardText = sttStr ? `${sttStr}-${record.fullName}` : record.fullName;
+
+  res.json({
+    success: true,
+    data: {
+      ...serializeHealthRow(record),
+      keyboardText,
+    },
   });
 });
 
@@ -254,7 +469,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
       isExamined: r.isExamined ? 'x' : '',
       studentNo: r.studentNo,
       className: r.className || '',
-      examDate: r.examDate || '',
+      examDate: formatDateVN(r.examDate),
       cccd: r.cccd || '',
       fullName: r.fullName,
       dob: r.dob || '',
@@ -298,7 +513,7 @@ router.get('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
     res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ khám sức khỏe' });
     return;
   }
-  res.json({ success: true, data: item });
+  res.json({ success: true, data: serializeHealthRow(item) });
 });
 
 router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
@@ -332,7 +547,7 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
     data: {
       ...(body.isExamined !== undefined ? { isExamined: Boolean(body.isExamined) } : {}),
       ...(body.className !== undefined ? { className: toStr(body.className) } : {}),
-      ...(body.examDate !== undefined ? { examDate: toStr(body.examDate) } : {}),
+      ...(body.examDate !== undefined ? { examDate: parseDateOnly(body.examDate) } : {}),
       ...(body.cccd !== undefined ? { cccd: toStr(body.cccd) } : {}),
       ...(body.dob !== undefined ? { dob: toStr(body.dob) } : {}),
       ...(body.gender !== undefined ? { gender: toStr(body.gender) } : {}),
@@ -368,7 +583,7 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
     },
   });
 
-  res.json({ success: true, data: updated });
+  res.json({ success: true, data: serializeHealthRow(updated) });
 });
 
 export default router;
