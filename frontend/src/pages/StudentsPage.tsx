@@ -297,10 +297,10 @@ export default function StudentsPage() {
             }}
             className="md:col-span-1 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
-            <option value="">Khóa</option>
+            <option value="">Tất cả khóa</option>
             {filters.cohorts.map((c) => (
               <option key={c} value={c}>
-                K{c}
+                {c}
               </option>
             ))}
           </select>
@@ -392,8 +392,15 @@ export default function StudentsPage() {
                       {s.dob && <div className="text-[11px] text-slate-400">{s.dob}</div>}
                     </td>
                     <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
-                      <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">{s.className || '—'}</div>
-                      <div className="text-[11px] text-slate-400 truncate max-w-[180px]" title={s.department || ''}>{s.department || '—'}</div>
+                      <div className="flex items-center gap-1.5">
+                        {s.cohort && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold text-[10px] shrink-0">
+                            {s.cohort}
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">{s.className || '—'}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate max-w-[190px]" title={s.department || ''}>{s.department || '—'}</div>
                     </td>
                     <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300">{s.gender || '—'}</td>
                     <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>
