@@ -261,26 +261,30 @@ export default function AdminLayout() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <form onSubmit={handleGlobalSearch} className="relative max-w-md w-full hidden sm:block">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Tìm nhanh sinh viên theo MSSV, Họ tên, RFID..."
-                className="w-full pl-9 pr-4 py-2 text-sm bg-slate-100 dark:bg-slate-800 rounded-xl border border-transparent focus:border-[#1e3a5f] focus:bg-white dark:focus:bg-slate-900 outline-none transition"
-              />
-            </form>
+            {(isSuperAdmin || adminPerms.canManageAttendance || adminPerms.canManageVolunteer) && (
+              <form onSubmit={handleGlobalSearch} className="relative max-w-md w-full hidden sm:block">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={globalSearch}
+                  onChange={(e) => setGlobalSearch(e.target.value)}
+                  placeholder="Tìm nhanh sinh viên theo MSSV, Họ tên, RFID..."
+                  className="w-full pl-9 pr-4 py-2 text-sm bg-slate-100 dark:bg-slate-800 rounded-xl border border-transparent focus:border-[#1e3a5f] focus:bg-white dark:focus:bg-slate-900 outline-none transition"
+                />
+              </form>
+            )}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              onClick={() => setSessionModalOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition shadow-sm"
-            >
-              <CalendarCheck className="w-4 h-4" />
-              Buổi điểm danh
-            </button>
+            {(isSuperAdmin || adminPerms.canManageAttendance) && (
+              <button
+                onClick={() => setSessionModalOpen(true)}
+                className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition shadow-sm"
+              >
+                <CalendarCheck className="w-4 h-4" />
+                Buổi điểm danh
+              </button>
+            )}
             <button
               onClick={() => setDarkMode((d) => !d)}
               className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"

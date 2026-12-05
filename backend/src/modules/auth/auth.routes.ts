@@ -102,19 +102,14 @@ router.post('/login', async (req, res) => {
       getSessionSecret(),
       { expiresIn: '24h' }
     );
-    const delegated = hasAnyDelegatedPermission(student.permissions);
-    if (delegated) {
-      const delegatedToken = signAdminToken({ id: student.id, username: student.studentNo, role: 'DELEGATED_STUDENT' });
-      res.cookie(SESSION_COOKIE_NAME, delegatedToken, {
-        httpOnly: true,
-        secure: isProd,
-        sameSite: 'lax',
-        maxAge: 12 * 60 * 60 * 1000,
-        path: '/',
-      });
-    } else {
-      res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
-    }
+    const delegatedToken = signAdminToken({ id: student.id, username: student.studentNo, role: 'DELEGATED_STUDENT' });
+    res.cookie(SESSION_COOKIE_NAME, delegatedToken, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'lax',
+      maxAge: 24 * 60 * 60 * 1000,
+      path: '/',
+    });
     res.cookie(STUDENT_COOKIE_NAME, token, {
       httpOnly: true,
       secure: isProd,
@@ -125,9 +120,9 @@ router.post('/login', async (req, res) => {
 
     res.json({
       success: true,
-      accountType: delegated ? 'ADMIN' : 'STUDENT',
+      accountType: 'STUDENT',
       role: 'SINH_VIEN',
-      redirectTo: delegated ? '/admin' : '/student',
+      redirectTo: '/admin',
       student: {
         id: student.id,
         studentNo: student.studentNo,

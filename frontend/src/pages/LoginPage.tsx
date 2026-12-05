@@ -20,7 +20,7 @@ export default function LoginPage() {
         password,
       });
       toast.success('Đăng nhập thành công');
-      navigate(res.redirectTo || (res.accountType === 'STUDENT' ? '/student' : '/admin'));
+      navigate(res.redirectTo || '/admin');
     } catch (err: any) {
       toast.error(err?.message || 'Tên đăng nhập hoặc mật khẩu không đúng');
     } finally {

@@ -100,8 +100,8 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
         permissions: true,
       },
     });
-    if (!student || !hasAnyDelegatedPermission(student.permissions)) {
-      res.status(403).json({ success: false, message: 'Tài khoản chưa được cấp quyền truy cập quản trị' });
+    if (!student) {
+      res.status(401).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
       return;
     }
     req.admin = {
