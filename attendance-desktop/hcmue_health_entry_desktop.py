@@ -559,9 +559,15 @@ class HealthEntryWindow(QMainWindow):
         return super().eventFilter(obj, event)
 
     def _set_active_specialty(self, spec_key: str):
+        changed = (spec_key != getattr(self, "active_specialty", None))
         self.active_specialty = spec_key
         label = SPEC_LABEL.get(spec_key, spec_key)
         self.lbl_icd_hdr.setText(f"3. Tra mã ICD-10 — Khoa: {label}")
+        if changed:
+            self.icd_search_input.blockSignals(True)
+            self.icd_search_input.clear()
+            self.icd_search_input.blockSignals(False)
+            self.icd_list.clear()
         for k, fr in self.spec_frames.items():
             if k == spec_key:
                 fr.setStyleSheet("background: #f0fdfa; border: 2px solid #0f766e; border-radius: 8px;")

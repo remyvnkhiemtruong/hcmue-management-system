@@ -18,7 +18,10 @@ router.get('/', requireAdmin, async (req, res) => {
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
   const search = String(req.query.search || '').trim();
   const department = String(req.query.department || '').trim();
+  const className = String(req.query.className || '').trim();
   const cohort = String(req.query.cohort || '').trim();
+  const gender = String(req.query.gender || '').trim();
+  const ethnicity = String(req.query.ethnicity || '').trim();
   const hasRfid = String(req.query.hasRfid || '').trim();
   const sortBy = String(req.query.sortBy || 'stt');
   const sortOrder = String(req.query.sortOrder || 'asc') === 'desc' ? 'desc' : 'asc';
@@ -32,11 +35,17 @@ router.get('/', requireAdmin, async (req, res) => {
       { studentNo: { contains: search, mode: 'insensitive' } },
       { studentNoNormalized: { contains: normMssv } },
       { fullNameNormalized: { contains: normName } },
+      { cccd: { contains: search, mode: 'insensitive' } },
+      { className: { contains: search, mode: 'insensitive' } },
+      { phone: { contains: search, mode: 'insensitive' } },
       { rfid: { contains: normRfid } },
     ];
   }
   if (department) where.department = department;
+  if (className) where.className = { contains: className, mode: 'insensitive' };
   if (cohort) where.cohort = cohort;
+  if (gender) where.gender = gender;
+  if (ethnicity) where.ethnicity = ethnicity;
   if (hasRfid === 'true') where.rfid = { not: null };
   if (hasRfid === 'false') where.rfid = null;
 
@@ -73,7 +82,13 @@ router.get('/', requireAdmin, async (req, res) => {
       studentNo: s.studentNo,
       fullName: s.fullName,
       department: s.department,
+      className: s.className,
       cohort: s.cohort,
+      dob: s.dob,
+      gender: s.gender,
+      ethnicity: s.ethnicity,
+      cccd: s.cccd,
+      phone: s.phone,
       rfid: s.rfid,
       qrBarcode: s.qrBarcode,
       rfidUpdatedAt: s.rfidUpdatedAt,
@@ -92,7 +107,13 @@ const createStudentSchema = z.object({
   studentNo: z.string().min(2, 'Vui lòng nhập MSSV / Mã cán bộ').max(40),
   fullName: z.string().min(1, 'Vui lòng nhập họ và tên').max(150),
   department: z.string().nullable().optional(),
+  className: z.string().nullable().optional(),
   cohort: z.string().nullable().optional(),
+  dob: z.string().nullable().optional(),
+  gender: z.string().nullable().optional(),
+  ethnicity: z.string().nullable().optional(),
+  cccd: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
   rfid: z.string().nullable().optional(),
 });
 
@@ -134,7 +155,13 @@ router.post('/', requireAdmin, async (req, res) => {
       fullName: d.fullName.trim(),
       fullNameNormalized: normalizeVietnamese(d.fullName),
       department: d.department?.trim() || null,
+      className: d.className?.trim() || null,
       cohort: d.cohort?.trim() || null,
+      dob: d.dob?.trim() || null,
+      gender: d.gender?.trim() || null,
+      ethnicity: d.ethnicity?.trim() || null,
+      cccd: d.cccd?.trim() || null,
+      phone: d.phone?.trim() || null,
       rfid,
       ...(rfid ? { rfidUpdatedAt: new Date() } : {}),
     },
@@ -158,7 +185,7 @@ router.post('/', requireAdmin, async (req, res) => {
 });
 
 router.get('/filters', requireAdmin, async (_req, res) => {
-  const [departments, cohorts] = await Promise.all([
+  const [departments, cohorts, genders, ethnicities] = await Promise.all([
     prisma.student.findMany({
       where: { department: { not: null } },
       distinct: ['department'],
@@ -171,11 +198,25 @@ router.get('/filters', requireAdmin, async (_req, res) => {
       select: { cohort: true },
       orderBy: { cohort: 'asc' },
     }),
+    prisma.student.findMany({
+      where: { gender: { not: null } },
+      distinct: ['gender'],
+      select: { gender: true },
+      orderBy: { gender: 'asc' },
+    }),
+    prisma.student.findMany({
+      where: { ethnicity: { not: null } },
+      distinct: ['ethnicity'],
+      select: { ethnicity: true },
+      orderBy: { ethnicity: 'asc' },
+    }),
   ]);
   res.json({
     success: true,
     departments: departments.map((d) => d.department).filter(Boolean),
     cohorts: cohorts.map((c) => c.cohort).filter(Boolean),
+    genders: genders.map((g) => g.gender).filter(Boolean),
+    ethnicities: ethnicities.map((e) => e.ethnicity).filter(Boolean),
   });
 });
 
@@ -223,7 +264,13 @@ router.get('/:studentNo', requireAdmin, async (req, res) => {
 const updateStudentSchema = z.object({
   fullName: z.string().min(1).optional(),
   department: z.string().nullable().optional(),
+  className: z.string().nullable().optional(),
   cohort: z.string().nullable().optional(),
+  dob: z.string().nullable().optional(),
+  gender: z.string().nullable().optional(),
+  ethnicity: z.string().nullable().optional(),
+  cccd: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
   qrBarcode: z.string().nullable().optional(),
 });
 
@@ -248,7 +295,13 @@ router.patch('/:studentNo', requireAdmin, async (req, res) => {
         ? { fullName: parsed.data.fullName.trim(), fullNameNormalized: normalizeVietnamese(parsed.data.fullName) }
         : {}),
       ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
+      ...(parsed.data.className !== undefined ? { className: parsed.data.className?.trim() || null } : {}),
       ...(parsed.data.cohort !== undefined ? { cohort: parsed.data.cohort } : {}),
+      ...(parsed.data.dob !== undefined ? { dob: parsed.data.dob?.trim() || null } : {}),
+      ...(parsed.data.gender !== undefined ? { gender: parsed.data.gender?.trim() || null } : {}),
+      ...(parsed.data.ethnicity !== undefined ? { ethnicity: parsed.data.ethnicity?.trim() || null } : {}),
+      ...(parsed.data.cccd !== undefined ? { cccd: parsed.data.cccd?.trim() || null } : {}),
+      ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone?.trim() || null } : {}),
       ...(parsed.data.qrBarcode !== undefined ? { qrBarcode: parsed.data.qrBarcode } : {}),
     },
   });
