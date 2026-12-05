@@ -325,9 +325,50 @@ export default function AdminLayout() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-5 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 overflow-y-auto p-3.5 sm:p-4 lg:p-5 pb-24 lg:pb-6 max-w-[1600px] w-full mx-auto">
           <Outlet />
         </main>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 pb-safe print:hidden">
+          <div className="grid grid-cols-4 gap-1 px-2 pt-1.5">
+            <Link
+              to="/admin"
+              className={`flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold ${
+                location.pathname === '/admin' ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <LayoutDashboard className="w-5 h-5 mb-0.5" />
+              <span>Tổng quan</span>
+            </Link>
+            <Link
+              to="/admin/portal"
+              className={`flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold ${
+                location.pathname === '/admin/portal' ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <CheckSquare className="w-5 h-5 mb-0.5" />
+              <span>Đăng ký TN</span>
+            </Link>
+            <Link
+              to="/admin/volunteer-lookup"
+              className={`flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold ${
+                location.pathname === '/admin/volunteer-lookup' ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Search className="w-5 h-5 mb-0.5" />
+              <span>Tra cứu</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold text-slate-500 dark:text-slate-400"
+            >
+              <Menu className="w-5 h-5 mb-0.5" />
+              <span>Menu</span>
+            </button>
+          </div>
+        </nav>
       </div>
 
       <AttendanceSessionModal open={sessionModalOpen} onClose={() => setSessionModalOpen(false)} />
