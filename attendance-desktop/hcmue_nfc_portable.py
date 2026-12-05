@@ -189,23 +189,34 @@ class SessionsFetchWorker(QThread):
 class NfcScanWorker(QThread):
     finished = pyqtSignal(str, dict)
 
-    def __init__(self, session: requests.Session, server_url: str, headers: dict, uid: str, session_id: Optional[str]):
+    def __init__(
+        self,
+        session: requests.Session,
+        server_url: str,
+        headers: dict,
+        uid: str,
+        session_id: Optional[str],
+        round_id: Optional[str] = None,
+    ):
         super().__init__()
         self.session = session
         self.server_url = server_url.rstrip("/")
         self.headers = headers
         self.uid = uid
         self.session_id = session_id
+        self.round_id = round_id
 
     def run(self):
         try:
             payload: dict[str, Any] = {
                 "uid": self.uid,
-                "platform": f"PORTABLE_NFC_{platform.system().upper()}",
+                "platform": f"DESKTOP_NFC_{platform.system().upper()}",
                 "requestId": str(uuid.uuid4()),
             }
             if self.session_id:
                 payload["sessionId"] = self.session_id
+            if self.round_id:
+                payload["roundId"] = self.round_id
 
             res = self.session.post(
                 f"{self.server_url}/api/scan/nfc",
@@ -228,7 +239,7 @@ class AuthDialog(QDialog):
         self.cfg = cfg
         self.http_session = http_session
         self.auth_info: dict[str, Any] = {}
-        self.setWindowTitle("HCMUE — Điểm danh NFC (Portable)")
+        self.setWindowTitle("HCMUE — Điểm danh NFC")
         self.setMinimumWidth(420)
         self._build_ui()
 
@@ -362,11 +373,12 @@ class NfcPortableWindow(QMainWindow):
         self.auth_info = auth_info
         self.http_session = http_session
         self.workers: list[NfcScanWorker] = []
+        self.sessions_data: list[dict] = []
         self.count_ok = 0
         self.count_dup = 0
         self.count_err = 0
 
-        self.setWindowTitle("HCMUE — Điểm danh NFC (Portable)")
+        self.setWindowTitle("HCMUE — Điểm danh NFC")
         self.resize(1000, 660)
         self._build_ui()
         self._load_sessions()
@@ -404,7 +416,7 @@ class NfcPortableWindow(QMainWindow):
 
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        lbl_title = QLabel("HCMUE — Điểm danh NFC (Portable)")
+        lbl_title = QLabel("HCMUE — Điểm danh NFC")
         lbl_title.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         lbl_title.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         lbl_sub = QLabel(f"{self.auth_info['label']}  •  {self.auth_info['server_url']}")
@@ -447,12 +459,22 @@ class NfcPortableWindow(QMainWindow):
         sess_row = QHBoxLayout()
         self.session_combo = QComboBox()
         self.session_combo.setMinimumHeight(36)
+        self.session_combo.currentIndexChanged.connect(self._update_rounds_combo)
         btn_refresh = QPushButton("Làm mới")
         btn_refresh.setMinimumHeight(36)
         btn_refresh.clicked.connect(self._load_sessions)
         sess_row.addWidget(self.session_combo, 1)
         sess_row.addWidget(btn_refresh)
         c_lay.addLayout(sess_row)
+
+        lbl_r = QLabel("Lượt điểm danh (Vào / Ra)")
+        lbl_r.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        lbl_r.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        c_lay.addWidget(lbl_r)
+
+        self.round_combo = QComboBox()
+        self.round_combo.setMinimumHeight(36)
+        c_lay.addWidget(self.round_combo)
         left_col.addWidget(ctrl_card)
 
         self.result_frame = QFrame()
@@ -557,19 +579,41 @@ class NfcPortableWindow(QMainWindow):
     def _on_sessions_loaded(self, sessions: list, err: str):
         if err:
             return
+        self.sessions_data = sessions
         now_str = datetime.now().strftime("%H:%M:%S")
         self.lbl_open_count.setText(f"Đang mở: {len(sessions)} buổi ({now_str})")
         current_id = self.session_combo.currentData()
         self.session_combo.blockSignals(True)
         self.session_combo.clear()
-        self.session_combo.addItem("— Tự động theo buổi đang mở gần nhất —", None)
+        if not sessions:
+            self.session_combo.addItem("— Chưa có buổi điểm danh đang mở —", None)
         restore_idx = 0
-        for idx, s in enumerate(sessions, start=1):
+        for idx, s in enumerate(sessions):
             self.session_combo.addItem(f"{s.get('name')} ({s.get('status')})", s.get("id"))
             if current_id and s.get("id") == current_id:
                 restore_idx = idx
         self.session_combo.setCurrentIndex(restore_idx)
         self.session_combo.blockSignals(False)
+        self._update_rounds_combo()
+
+    def _update_rounds_combo(self):
+        sid = self.session_combo.currentData()
+        current_rid = self.round_combo.currentData()
+        self.round_combo.blockSignals(True)
+        self.round_combo.clear()
+        sess = next((s for s in self.sessions_data if s.get("id") == sid), None)
+        rounds = (sess.get("rounds") or []) if sess else []
+        restore_idx = 0
+        if not rounds:
+            self.round_combo.addItem("— Mặc định theo buổi —", None)
+        else:
+            for idx, r in enumerate(rounds):
+                label = f"Lượt {r.get('roundNumber', idx + 1)}: {r.get('roundName', '')}"
+                self.round_combo.addItem(label, r.get("id"))
+                if current_rid and r.get("id") == current_rid:
+                    restore_idx = idx
+        self.round_combo.setCurrentIndex(restore_idx)
+        self.round_combo.blockSignals(False)
 
     def _on_nfc_status(self, msg: str):
         is_ready = "sẵn sàng" in msg.lower()
@@ -578,14 +622,25 @@ class NfcPortableWindow(QMainWindow):
         self.lbl_nfc.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600; background: transparent; border: none;")
 
     def _on_nfc_uid(self, uid: str):
-        worker = NfcScanWorker(self.http_session, self.auth_info["server_url"], self.auth_info["headers"], uid, self.session_combo.currentData())
+        worker = NfcScanWorker(
+            self.http_session,
+            self.auth_info["server_url"],
+            self.auth_info["headers"],
+            uid,
+            self.session_combo.currentData(),
+            self.round_combo.currentData(),
+        )
         worker.finished.connect(self._on_scan_result)
         self.workers.append(worker)
         worker.start()
 
     def _on_scan_result(self, uid: str, data: dict):
-        status = str(data.get("status") or ("SUCCESS" if data.get("success") else "ERROR")).upper()
-        message = str(data.get("message") or "")
+        att = data.get("attendance") or {}
+        att_status = str(att.get("status") or "").upper()
+        round_name = str(att.get("roundName") or "")
+        status = att_status or str(data.get("status") or ("SUCCESS" if data.get("success") else "ERROR")).upper()
+        base_msg = str(att.get("message") or data.get("message") or "")
+        message = f"[{round_name}] {base_msg}" if round_name else base_msg
         student = data.get("student") or {}
         full_name = student.get("fullName") or "—"
         student_no = student.get("studentNo") or uid

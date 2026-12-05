@@ -14,7 +14,7 @@ const createSessionSchema = z.object({
   description: z.string().optional(),
   location: z.string().optional(),
   activityId: z.string().nullable().optional(),
-  sessionType: z.string().default('FREE'),
+  sessionType: z.string().default('CHECK_IN_OUT'),
   requireRegistration: z.boolean().default(false),
   rounds: z
     .array(
@@ -56,13 +56,14 @@ router.post('/sessions', requireAdmin, async (req, res) => {
   }
 
   const { name, description, location, activityId, sessionType, requireRegistration, rounds } = parsed.data;
+  const effectiveType = activityId ? 'CHECK_IN_OUT' : sessionType;
   const defaultRounds =
     rounds && rounds.length > 0
       ? rounds
-      : sessionType === 'CHECK_IN_OUT'
+      : effectiveType === 'CHECK_IN_OUT'
       ? [
-          { roundNumber: 1, roundName: 'Check-in (Vào)', roundType: 'CHECK_IN' },
-          { roundNumber: 2, roundName: 'Check-out (Ra)', roundType: 'CHECK_OUT' },
+          { roundNumber: 1, roundName: 'Điểm danh đầu ca (Check-in)', roundType: 'CHECK_IN' },
+          { roundNumber: 2, roundName: 'Điểm danh cuối ca (Check-out)', roundType: 'CHECK_OUT' },
         ]
       : [{ roundNumber: 1, roundName: 'Lượt 1', roundType: 'STANDARD' }];
 
@@ -72,7 +73,7 @@ router.post('/sessions', requireAdmin, async (req, res) => {
       description: description || null,
       location: location || null,
       activityId: activityId || null,
-      sessionType,
+      sessionType: effectiveType,
       requireRegistration,
       status: 'OPEN',
       openedAt: new Date(),
@@ -82,8 +83,8 @@ router.post('/sessions', requireAdmin, async (req, res) => {
           roundNumber: r.roundNumber,
           roundName: r.roundName,
           roundType: r.roundType,
-          status: idx === 0 ? 'OPEN' : 'PENDING',
-          startTime: idx === 0 ? new Date() : null,
+          status: effectiveType === 'CHECK_IN_OUT' || idx === 0 ? 'OPEN' : 'PENDING',
+          startTime: effectiveType === 'CHECK_IN_OUT' || idx === 0 ? new Date() : null,
         })),
       },
     },

@@ -337,12 +337,37 @@ export default function ActivityDetailPage() {
 
         {tab === 'APPROVALS' && (
           <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <p className="text-slate-500">
+                Chỉ sinh viên đã điểm danh đủ cả <strong>Vào (Check-in)</strong> và <strong>Ra (Check-out)</strong> trong cùng buổi mới được cộng ngày tình nguyện.
+              </p>
+              <button
+                onClick={async () => {
+                  const ids = approvals.filter((a) => a.eligible && a.approvalStatus !== 'APPROVED').map((a) => a.studentId);
+                  if (ids.length === 0) {
+                    toast.info('Không có sinh viên đủ điều kiện Vào & Ra chờ duyệt');
+                    return;
+                  }
+                  try {
+                    const res = await api.post(`/activities/${id}/approve-bulk`, { studentIds: ids });
+                    toast.success(`Đã duyệt hàng loạt ${res.approvedCount ?? ids.length} sinh viên`);
+                    loadAll();
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Lỗi duyệt hàng loạt');
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold"
+              >
+                Duyệt tất cả SV đủ Vào/Ra
+              </button>
+            </div>
             <table className="w-full text-left">
               <thead>
                 <tr className="border-b text-slate-500">
                   <th className="py-2">MSSV</th>
                   <th className="py-2">Họ tên</th>
-                  <th className="py-2">Điểm danh</th>
+                  <th className="py-2">Điểm danh (Vào / Ra)</th>
+                  <th className="py-2">Ngày TN</th>
                   <th className="py-2">Trạng thái</th>
                   <th className="py-2 text-right">Thao tác</th>
                 </tr>
@@ -352,19 +377,38 @@ export default function ActivityDetailPage() {
                   <tr key={a.studentId}>
                     <td className="py-2.5 font-mono">{a.studentNo}</td>
                     <td className="py-2.5 font-medium">{a.fullName}</td>
-                    <td className="py-2.5">{a.attendedRounds}/{a.requiredRounds} lượt</td>
+                    <td className="py-2.5 space-x-1.5">
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${a.hasCheckIn ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                        Vào {a.hasCheckIn ? '✓' : '✗'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${a.hasCheckOut ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                        Ra {a.hasCheckOut ? '✓' : '✗'}
+                      </span>
+                      <span className="text-slate-500">({a.completedSessions || 0} buổi đủ)</span>
+                    </td>
+                    <td className="py-2.5 font-semibold text-[#1e3a5f]">
+                      {a.approvalStatus === 'APPROVED' ? a.approvedDays : a.suggestedDays || 0} ngày
+                    </td>
                     <td className="py-2.5 font-semibold">{a.approvalStatus}</td>
                     <td className="py-2.5 text-right">
-                      <button
-                        onClick={async () => {
-                          await api.post(`/activities/${id}/approve`, { studentId: a.studentId });
-                          toast.success('Đã duyệt và cộng ngày tình nguyện');
-                          loadAll();
-                        }}
-                        className="inline-flex items-center gap-1 text-emerald-700 font-semibold hover:underline"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Duyệt
-                      </button>
+                      {a.eligible ? (
+                        <button
+                          onClick={async () => {
+                            try {
+                              await api.post(`/activities/${id}/approve`, { studentId: a.studentId });
+                              toast.success('Đã duyệt và cộng ngày tình nguyện');
+                              loadAll();
+                            } catch (err: any) {
+                              toast.error(err?.message || 'Không thể duyệt khi chưa đủ Vào & Ra');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-emerald-700 font-semibold hover:underline"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> {a.approvalStatus === 'APPROVED' ? 'Cập nhật duyệt' : 'Duyệt'}
+                        </button>
+                      ) : (
+                        <span className="text-rose-500 font-medium">Chưa đủ Vào &amp; Ra</span>
+                      )}
                     </td>
                   </tr>
                 ))}

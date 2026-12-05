@@ -591,6 +591,111 @@ router.post('/:id/registrations', requireAdmin, async (req, res) => {
   res.json({ success: true, added, skipped, notFound });
 });
 
+class AttendanceEligibilityError extends Error {
+  statusCode = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'AttendanceEligibilityError';
+  }
+}
+
+interface SessionAttendanceSummary {
+  sessionId: string;
+  sessionName: string;
+  hasCheckIn: boolean;
+  hasCheckOut: boolean;
+  completed: boolean;
+}
+
+interface StudentAttendanceEval {
+  attendedRounds: number;
+  completedSessions: number;
+  hasCheckIn: boolean;
+  hasCheckOut: boolean;
+  eligible: boolean;
+  sessionsDetail: SessionAttendanceSummary[];
+}
+
+function classifyRoundKind(round: { roundType?: string | null; roundNumber?: number; roundName?: string | null }): 'IN' | 'OUT' | 'OTHER' {
+  const rt = (round.roundType || '').toUpperCase();
+  if (rt === 'CHECK_IN') return 'IN';
+  if (rt === 'CHECK_OUT') return 'OUT';
+  const rname = (round.roundName || '').toLowerCase();
+  if (rname.includes('check-out') || rname.includes('cuối ca') || rname.includes('(ra)') || rname.includes('điểm danh ra')) {
+    return 'OUT';
+  }
+  if (rname.includes('check-in') || rname.includes('đầu ca') || rname.includes('(vào)') || rname.includes('điểm danh vào')) {
+    return 'IN';
+  }
+  if (round.roundNumber === 1) return 'IN';
+  if (round.roundNumber === 2) return 'OUT';
+  return 'OTHER';
+}
+
+async function evaluateActivityAttendance(activityId: string, studentId?: string): Promise<Map<string, StudentAttendanceEval>> {
+  const records = await prisma.attendanceRecord.findMany({
+    where: {
+      status: { not: 'CANCELLED' },
+      ...(studentId ? { studentId } : {}),
+      OR: [{ activityId }, { session: { activityId } }],
+    },
+    include: {
+      round: { select: { id: true, roundNumber: true, roundName: true, roundType: true } },
+      session: { select: { id: true, name: true } },
+    },
+  });
+
+  const byStudent = new Map<
+    string,
+    {
+      attendedRounds: number;
+      sessions: Map<string, { sessionId: string; sessionName: string; hasCheckIn: boolean; hasCheckOut: boolean }>;
+    }
+  >();
+
+  for (const rec of records) {
+    if (!byStudent.has(rec.studentId)) {
+      byStudent.set(rec.studentId, { attendedRounds: 0, sessions: new Map() });
+    }
+    const st = byStudent.get(rec.studentId)!;
+    st.attendedRounds += 1;
+
+    if (!st.sessions.has(rec.sessionId)) {
+      st.sessions.set(rec.sessionId, {
+        sessionId: rec.sessionId,
+        sessionName: rec.session?.name || 'Buổi điểm danh',
+        hasCheckIn: false,
+        hasCheckOut: false,
+      });
+    }
+    const sess = st.sessions.get(rec.sessionId)!;
+    const kind = classifyRoundKind(rec.round || {});
+    if (kind === 'IN') sess.hasCheckIn = true;
+    else if (kind === 'OUT') sess.hasCheckOut = true;
+  }
+
+  const result = new Map<string, StudentAttendanceEval>();
+  for (const [sid, data] of byStudent.entries()) {
+    const sessionsDetail: SessionAttendanceSummary[] = Array.from(data.sessions.values()).map((s) => ({
+      ...s,
+      completed: s.hasCheckIn && s.hasCheckOut,
+    }));
+    const completedSessions = sessionsDetail.filter((s) => s.completed).length;
+    const hasCheckIn = sessionsDetail.some((s) => s.hasCheckIn);
+    const hasCheckOut = sessionsDetail.some((s) => s.hasCheckOut);
+    result.set(sid, {
+      attendedRounds: data.attendedRounds,
+      completedSessions,
+      hasCheckIn,
+      hasCheckOut,
+      eligible: completedSessions > 0,
+      sessionsDetail,
+    });
+  }
+
+  return result;
+}
+
 // Approvals
 router.get('/:id/approvals', requireAdmin, async (req, res) => {
   const activity = await prisma.activity.findUnique({ where: { id: String(req.params.id) } });
@@ -599,20 +704,28 @@ router.get('/:id/approvals', requireAdmin, async (req, res) => {
     return;
   }
 
-  // Gather all participating students from registrations + attendanceRecords + existing approvals
-  const [regs, records, existingApprovals] = await Promise.all([
+  // Gather all participating students from registrations + shiftRegistrations + attendanceRecords + existing approvals
+  const [regs, shiftRegs, records, existingApprovals, attendanceEval] = await Promise.all([
     prisma.activityRegistration.findMany({
       where: { activityId: activity.id },
       include: { student: true },
     }),
-    prisma.attendanceRecord.findMany({
+    prisma.activityShiftRegistration.findMany({
       where: { activityId: activity.id },
-      include: { student: true, round: true },
+      include: { student: true },
+    }),
+    prisma.attendanceRecord.findMany({
+      where: {
+        status: { not: 'CANCELLED' },
+        OR: [{ activityId: activity.id }, { session: { activityId: activity.id } }],
+      },
+      include: { student: true },
     }),
     prisma.activityApproval.findMany({
       where: { activityId: activity.id },
       include: { student: true },
     }),
+    evaluateActivityAttendance(activity.id),
   ]);
 
   const map = new Map<
@@ -626,6 +739,10 @@ router.get('/:id/approvals', requireAdmin, async (req, res) => {
       registrationStatus: string | null;
       requiredRounds: number;
       attendedRounds: number;
+      completedSessions: number;
+      hasCheckIn: boolean;
+      hasCheckOut: boolean;
+      sessionsDetail: SessionAttendanceSummary[];
       eligible: boolean;
       suggestedDays: number;
       approvalId: string | null;
@@ -644,10 +761,14 @@ router.get('/:id/approvals', requireAdmin, async (req, res) => {
         department: s.department,
         cohort: s.cohort,
         registrationStatus: null,
-        requiredRounds: activity.requiredAttendanceRounds,
+        requiredRounds: 2,
         attendedRounds: 0,
+        completedSessions: 0,
+        hasCheckIn: false,
+        hasCheckOut: false,
+        sessionsDetail: [],
         eligible: false,
-        suggestedDays: Number(activity.volunteerDays),
+        suggestedDays: 0,
         approvalId: null,
         approvalStatus: 'PENDING',
         approvedDays: 0,
@@ -660,19 +781,24 @@ router.get('/:id/approvals', requireAdmin, async (req, res) => {
   for (const r of regs) {
     ensure(r.student).registrationStatus = r.status;
   }
-
-  const roundsByStudent = new Map<string, Set<string>>();
+  for (const sr of shiftRegs) {
+    const item = ensure(sr.student);
+    if (!item.registrationStatus) item.registrationStatus = 'REGISTERED';
+  }
   for (const rec of records) {
     ensure(rec.student);
-    if (!roundsByStudent.has(rec.studentId)) roundsByStudent.set(rec.studentId, new Set());
-    roundsByStudent.get(rec.studentId)!.add(rec.roundId);
   }
 
-  for (const [sid, set] of roundsByStudent.entries()) {
+  for (const [sid, ev] of attendanceEval.entries()) {
     const item = map.get(sid);
     if (item) {
-      item.attendedRounds = set.size;
-      item.eligible = set.size >= activity.requiredAttendanceRounds;
+      item.attendedRounds = ev.attendedRounds;
+      item.completedSessions = ev.completedSessions;
+      item.hasCheckIn = ev.hasCheckIn;
+      item.hasCheckOut = ev.hasCheckOut;
+      item.sessionsDetail = ev.sessionsDetail;
+      item.eligible = ev.eligible;
+      item.suggestedDays = Number((ev.completedSessions * Number(activity.volunteerDays)).toFixed(2));
     }
   }
 
@@ -696,7 +822,31 @@ async function approveStudentForActivity(
   const activity = await prisma.activity.findUnique({ where: { id: activityId } });
   if (!activity) throw new Error('Không tìm thấy hoạt động');
 
-  const days = new Prisma.Decimal(customDays !== undefined ? customDays : Number(activity.volunteerDays));
+  const evalMap = await evaluateActivityAttendance(activityId, studentId);
+  const ev = evalMap.get(studentId);
+  if (!ev || ev.completedSessions <= 0) {
+    if (!ev || (!ev.hasCheckIn && !ev.hasCheckOut)) {
+      throw new AttendanceEligibilityError(
+        'Sinh viên chưa được điểm danh (cả Vào và Ra) cho buổi nào của hoạt động này, không thể cộng ngày tình nguyện'
+      );
+    }
+    if (ev.hasCheckIn && !ev.hasCheckOut) {
+      throw new AttendanceEligibilityError(
+        'Sinh viên mới điểm danh Vào (Check-in), chưa điểm danh Ra (Check-out) cho cùng buổi đó, không thể cộng ngày tình nguyện'
+      );
+    }
+    if (!ev.hasCheckIn && ev.hasCheckOut) {
+      throw new AttendanceEligibilityError(
+        'Sinh viên mới điểm danh Ra (Check-out), chưa điểm danh Vào (Check-in) cho cùng buổi đó, không thể cộng ngày tình nguyện'
+      );
+    }
+    throw new AttendanceEligibilityError(
+      'Sinh viên chưa hoàn thành đủ cả điểm danh Vào và Ra trong cùng một buổi, không thể cộng ngày tình nguyện'
+    );
+  }
+
+  const computedDays = Number((ev.completedSessions * Number(activity.volunteerDays)).toFixed(2));
+  const days = new Prisma.Decimal(customDays !== undefined ? customDays : computedDays);
   const externalRecordKey = `ACTIVITY:${activityId}:STUDENT:${studentId}`;
 
   return prisma.$transaction(async (tx) => {
@@ -750,32 +900,56 @@ router.post('/:id/approve', requireAdmin, async (req, res) => {
     res.status(400).json({ success: false, message: 'Thiếu studentId' });
     return;
   }
-  const approval = await approveStudentForActivity(String(req.params.id), studentId, req.admin!.id, approvedDays);
-  await recordAuditLog({
-    adminId: req.admin!.id,
-    action: 'ACTIVITY_APPROVE',
-    targetType: 'ACTIVITY_APPROVAL',
-    targetId: approval.id,
-    newValue: { activityId: String(req.params.id), studentId, approvedDays: Number(approval.approvedDays) },
-  });
-  res.json({ success: true, data: approval });
+  try {
+    const approval = await approveStudentForActivity(String(req.params.id), studentId, req.admin!.id, approvedDays);
+    await recordAuditLog({
+      adminId: req.admin!.id,
+      action: 'ACTIVITY_APPROVE',
+      targetType: 'ACTIVITY_APPROVAL',
+      targetId: approval.id,
+      newValue: { activityId: String(req.params.id), studentId, approvedDays: Number(approval.approvedDays) },
+    });
+    res.json({ success: true, data: approval });
+  } catch (err: any) {
+    if (err instanceof AttendanceEligibilityError) {
+      res.status(400).json({ success: false, message: err.message });
+      return;
+    }
+    throw err;
+  }
 });
 
 router.post('/:id/approve-bulk', requireAdmin, async (req, res) => {
   const studentIds: string[] = Array.isArray(req.body?.studentIds) ? req.body.studentIds : [];
   let approvedCount = 0;
+  let skippedIneligible = 0;
   for (const sid of studentIds) {
-    await approveStudentForActivity(String(req.params.id), sid, req.admin!.id);
-    approvedCount++;
+    try {
+      await approveStudentForActivity(String(req.params.id), sid, req.admin!.id);
+      approvedCount++;
+    } catch (err) {
+      if (err instanceof AttendanceEligibilityError) {
+        skippedIneligible++;
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (approvedCount === 0 && skippedIneligible > 0) {
+    res.status(400).json({
+      success: false,
+      message: 'Không có sinh viên nào đủ điều kiện (cần điểm danh đủ cả Vào và Ra trong cùng một buổi)',
+    });
+    return;
   }
   await recordAuditLog({
     adminId: req.admin!.id,
     action: 'ACTIVITY_APPROVE_BULK',
     targetType: 'ACTIVITY',
     targetId: String(req.params.id),
-    newValue: { count: approvedCount },
+    newValue: { count: approvedCount, skippedIneligible },
   });
-  res.json({ success: true, approvedCount });
+  res.json({ success: true, approvedCount, skippedIneligible });
 });
 
 router.post('/:id/reject', requireAdmin, async (req, res) => {

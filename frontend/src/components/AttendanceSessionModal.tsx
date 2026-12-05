@@ -21,7 +21,7 @@ interface SessionItem {
 export default function AttendanceSessionModal({ open, onClose }: Props) {
   const navigate = useNavigate();
   const [name, setName] = useState('');
-  const [sessionType, setSessionType] = useState('FREE');
+  const [sessionType, setSessionType] = useState('CHECK_IN_OUT');
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);

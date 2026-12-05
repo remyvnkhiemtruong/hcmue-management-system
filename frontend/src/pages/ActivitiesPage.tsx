@@ -118,21 +118,29 @@ export default function ActivitiesPage() {
 
   const handleApprove = async (studentId: string) => {
     if (!selectedActivity) return;
-    await api.post(`/activities/${selectedActivity.id}/approve`, { studentId });
-    toast.success('Đã duyệt và cộng ngày tình nguyện');
-    openApprovals(selectedActivity);
+    try {
+      await api.post(`/activities/${selectedActivity.id}/approve`, { studentId });
+      toast.success('Đã duyệt và cộng ngày tình nguyện');
+      openApprovals(selectedActivity);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể duyệt sinh viên chưa điểm danh đủ Vào & Ra');
+    }
   };
 
   const handleApproveAllEligible = async () => {
     if (!selectedActivity) return;
     const ids = approvals.filter((a) => a.eligible && a.approvalStatus !== 'APPROVED').map((a) => a.studentId);
     if (ids.length === 0) {
-      toast.info('Không có sinh viên đủ điều kiện chờ duyệt');
+      toast.info('Không có sinh viên đủ điều kiện (điểm danh đủ cả Vào & Ra) chờ duyệt');
       return;
     }
-    await api.post(`/activities/${selectedActivity.id}/approve-bulk`, { studentIds: ids });
-    toast.success(`Đã duyệt hàng loạt ${ids.length} sinh viên`);
-    openApprovals(selectedActivity);
+    try {
+      const res = await api.post(`/activities/${selectedActivity.id}/approve-bulk`, { studentIds: ids });
+      toast.success(`Đã duyệt hàng loạt ${res.approvedCount ?? ids.length} sinh viên`);
+      openApprovals(selectedActivity);
+    } catch (err: any) {
+      toast.error(err?.message || 'Lỗi khi duyệt hàng loạt');
+    }
   };
 
   return (
@@ -515,7 +523,8 @@ export default function ActivitiesPage() {
               <tr className="border-b text-slate-500">
                 <th className="py-2">MSSV</th>
                 <th className="py-2">Họ tên</th>
-                <th className="py-2">Điểm danh</th>
+                <th className="py-2">Điểm danh (Vào / Ra)</th>
+                <th className="py-2">Ngày TN</th>
                 <th className="py-2">Trạng thái</th>
                 <th className="py-2 text-right">Thao tác</th>
               </tr>
@@ -525,17 +534,30 @@ export default function ActivitiesPage() {
                 <tr key={item.studentId}>
                   <td className="py-2.5 font-mono">{item.studentNo}</td>
                   <td className="py-2.5 font-medium">{item.fullName}</td>
-                  <td className="py-2.5">
-                    {item.attendedRounds} / {item.requiredRounds} lượt
+                  <td className="py-2.5 space-x-1.5">
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${item.hasCheckIn ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                      Vào {item.hasCheckIn ? '✓' : '✗'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${item.hasCheckOut ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                      Ra {item.hasCheckOut ? '✓' : '✗'}
+                    </span>
+                    <span className="text-slate-500">({item.completedSessions || 0} buổi đủ)</span>
                   </td>
-                  <td className="py-2.5 font-semibold">{item.approvalStatus}</td>
+                  <td className="py-2.5 font-semibold text-[#1e3a5f]">
+                    {item.approvalStatus === 'APPROVED' ? item.approvedDays : item.suggestedDays || 0} ngày
+                  </td>
+                  <td className="py-2.5 font-semibold">{vnLabel(item.approvalStatus)}</td>
                   <td className="py-2.5 text-right space-x-2">
-                    <button
-                      onClick={() => handleApprove(item.studentId)}
-                      className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-semibold"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Duyệt
-                    </button>
+                    {item.eligible ? (
+                      <button
+                        onClick={() => handleApprove(item.studentId)}
+                        className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-semibold"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> {item.approvalStatus === 'APPROVED' ? 'Cập nhật duyệt' : 'Duyệt'}
+                      </button>
+                    ) : (
+                      <span className="text-rose-500 font-medium">Chưa đủ Vào &amp; Ra</span>
+                    )}
                   </td>
                 </tr>
               ))}
