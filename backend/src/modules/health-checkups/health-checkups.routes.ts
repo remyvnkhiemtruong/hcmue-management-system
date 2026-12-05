@@ -239,8 +239,48 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
 }
 
 router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
+  const isStudent = Boolean(req.admin?.isDelegatedStudent);
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+
+  // Privacy rule: non-admin (delegated student) can ONLY look up a record by EXACT MSSV or EXACT CCCD
+  if (isStudent) {
+    const rawQuery = String(req.query.search || '').trim();
+    if (!rawQuery) {
+      res.json({
+        success: true,
+        lookupOnly: true,
+        data: [],
+        stats: { totalAll: 0, examinedCount: 0, notExaminedCount: 0 },
+        pagination: { page: 1, limit, total: 0, totalPages: 1 },
+      });
+      return;
+    }
+
+    const normCode = normalizeStudentNo(rawQuery);
+    const digitsOnly = rawQuery.replace(/\D/g, '');
+    const exactOr: Prisma.HealthCheckupWhereInput[] = [
+      { studentNo: { equals: rawQuery, mode: 'insensitive' } },
+      ...(normCode ? [{ studentNoNormalized: normCode }] : []),
+      { cccd: rawQuery },
+      ...(digitsOnly.length >= 9 ? [{ cccd: digitsOnly }] : []),
+    ];
+
+    const rows = await prisma.healthCheckup.findMany({
+      where: { OR: exactOr },
+      take: 5,
+    });
+
+    res.json({
+      success: true,
+      lookupOnly: true,
+      data: rows.map(serializeHealthRow),
+      stats: { totalAll: rows.length, examinedCount: rows.filter((r) => r.isExamined).length, notExaminedCount: rows.filter((r) => !r.isExamined).length },
+      pagination: { page: 1, limit, total: rows.length, totalPages: 1 },
+    });
+    return;
+  }
+
   const where = buildWhere(req.query);
 
   const [total, rows, totalAll, examinedCount] = await Promise.all([
@@ -257,6 +297,7 @@ router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
 
   res.json({
     success: true,
+    lookupOnly: false,
     data: rows.map(serializeHealthRow),
     stats: {
       totalAll,
@@ -272,7 +313,11 @@ router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
   });
 });
 
-router.get('/filters', requireAdmin, requireHealthAccess, async (_req, res) => {
+router.get('/filters', requireAdmin, requireHealthAccess, async (req, res) => {
+  if (req.admin?.isDelegatedStudent) {
+    res.json({ success: true, examDates: [], classes: [] });
+    return;
+  }
   const [dateGroups, classGroups] = await Promise.all([
     prisma.healthCheckup.groupBy({
       by: ['examDate'],
@@ -450,12 +495,12 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
 
 router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) => {
   const q = String(req.query.q || '').trim();
-  const specialty = String(req.query.specialty || '').trim();
-  const allSpecialties = req.query.allSpecialties === 'true';
+  const specialty = String(req.query.specialty || 'mat').trim();
   const limit = Math.min(50, Math.max(5, Number(req.query.limit || 20)));
 
-  const specialtyWhere = !allSpecialties && specialty ? buildSpecialtyWhere(specialty) : null;
-  const rule = specialty ? SPECIALTY_ICD_RULES[specialty] : undefined;
+  // Always enforce strict specialty filtering ("khoa nào thì ghi bệnh khoa đó thôi")
+  const specialtyWhere = buildSpecialtyWhere(specialty);
+  const rule = SPECIALTY_ICD_RULES[specialty];
 
   if (!q) {
     const targetCodes = rule?.commonCodes || COMMON_ICD10_CODES;
@@ -552,13 +597,48 @@ router.get('/activities', requireAdmin, requireHealthAccess, async (_req, res) =
 });
 
 /**
+ * Admin: quickly create a Volunteer Activity specifically for Health Checkup Data Entry
+ */
+router.post('/activities/create', requireAdmin, async (req, res) => {
+  if (req.admin?.isDelegatedStudent) {
+    res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền tạo hoạt động tình nguyện' });
+    return;
+  }
+  const name = String(req.body?.name || '').trim();
+  const volunteerDays = Number(req.body?.volunteerDays ?? 1);
+  if (!name) {
+    res.status(400).json({ success: false, message: 'Vui lòng nhập tên hoạt động tình nguyện' });
+    return;
+  }
+  const act = await prisma.activity.create({
+    data: {
+      name,
+      description: 'Hoạt động tình nguyện nhập liệu hồ sơ khám sức khỏe sinh viên HCMUE',
+      organizer: 'Phòng Công tác chính trị và Học sinh, sinh viên',
+      activityDate: new Date(),
+      volunteerDays: new Prisma.Decimal(Number.isFinite(volunteerDays) && volunteerDays > 0 ? volunteerDays.toFixed(2) : '1.00'),
+      mode: 'SINGLE_ROUND',
+      requireRegistration: false,
+      requireApproval: true,
+      status: 'IN_PROGRESS',
+      createdBy: req.admin!.id,
+    },
+    select: { id: true, name: true, status: true, activityDate: true, volunteerDays: true },
+  });
+  res.status(201).json({ success: true, data: act });
+});
+
+/**
  * Audit log & productivity summary for health checkup data entry (by activity & by student volunteer).
+ * Delegated students only see their own entry logs; Admins see all logs.
  */
 router.get('/logs', requireAdmin, requireHealthAccess, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
   const activityId = String(req.query.activityId || '').trim();
-  const actorUsername = String(req.query.actorUsername || '').trim();
+  const actorUsername = req.admin?.isDelegatedStudent
+    ? req.admin.username
+    : String(req.query.actorUsername || '').trim();
   const actionType = String(req.query.actionType || '').trim().toUpperCase();
   const search = String(req.query.search || '').trim();
 
@@ -677,6 +757,10 @@ router.get('/logs', requireAdmin, requireHealthAccess, async (req, res) => {
 });
 
 router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
+  if (req.admin?.isDelegatedStudent) {
+    res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền xuất toàn bộ danh sách Excel' });
+    return;
+  }
   const where = buildWhere(req.query);
   const rows = await prisma.healthCheckup.findMany({
     where,
@@ -916,6 +1000,28 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
       changedFields: changedFields.length > 0 ? changedFields : Prisma.DbNull,
     },
   });
+
+  // Automatically register the volunteer student into the linked Volunteer Activity (if any)
+  if (reqActivityId && req.admin?.isDelegatedStudent) {
+    try {
+      await prisma.activityRegistration.upsert({
+        where: {
+          activityId_studentId: {
+            activityId: reqActivityId,
+            studentId: req.admin.id,
+          },
+        },
+        update: { status: 'APPROVED' },
+        create: {
+          activityId: reqActivityId,
+          studentId: req.admin.id,
+          status: 'APPROVED',
+        },
+      });
+    } catch {
+      // Non-blocking if activity doesn't exist
+    }
+  }
 
   await recordAuditLog({
     adminId: req.admin!.id,

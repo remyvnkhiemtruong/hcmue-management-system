@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -206,7 +207,8 @@ class HealthEntryWindow(QMainWindow):
         self._search_timer.timeout.connect(self._reload_students_page1)
 
         self._load_activities()
-        self._load_students()
+        if self.auth_info.get("isAdmin"):
+            self._load_students()
         self._load_icd_codes()
         self._load_session_stats()
 
@@ -262,6 +264,12 @@ class HealthEntryWindow(QMainWindow):
         tl.addWidget(lbl_act)
         tl.addWidget(self.activity_combo)
 
+        if self.auth_info.get("isAdmin"):
+            btn_new_act = QPushButton("+ Tạo HĐTN")
+            btn_new_act.setStyleSheet("background:#0284c7;color:white;border:none;border-radius:8px;padding:6px 10px;font-weight:bold;")
+            btn_new_act.clicked.connect(self._create_volunteer_activity)
+            tl.addWidget(btn_new_act)
+
         self.lbl_session_stats = QLabel("Mới: 0 • Bổ sung: 0 • Sửa: 0")
         self.lbl_session_stats.setStyleSheet(
             "background: rgba(255,255,255,0.14); color: #ffffff; padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 11px;"
@@ -286,15 +294,35 @@ class HealthEntryWindow(QMainWindow):
         ll.setContentsMargins(12, 12, 12, 12)
         ll.setSpacing(8)
 
-        lbl_q = QLabel("1. Danh sách sinh viên")
+        is_admin = bool(self.auth_info.get("isAdmin"))
+        lbl_q = QLabel("1. Danh sách sinh viên" if is_admin else "1. Tra cứu đúng MSSV hoặc CCCD")
         lbl_q.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         ll.addWidget(lbl_q)
 
+        search_row = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Tìm MSSV, Họ tên, Lớp, CCCD...")
+        self.search_input.setPlaceholderText(
+            "Tìm MSSV, Họ tên, Lớp, CCCD..." if is_admin else "Nhập chính xác MSSV hoặc số CCCD..."
+        )
         self.search_input.setMinimumHeight(34)
-        self.search_input.textChanged.connect(lambda _: self._search_timer.start(300))
-        ll.addWidget(self.search_input)
+        if is_admin:
+            self.search_input.textChanged.connect(lambda _: self._search_timer.start(300))
+        else:
+            self.search_input.returnPressed.connect(self._reload_students_page1)
+        search_row.addWidget(self.search_input, 1)
+        if not is_admin:
+            btn_find = QPushButton("Tìm")
+            btn_find.setMinimumHeight(34)
+            btn_find.setStyleSheet("background:#1e3a5f;color:white;border:none;border-radius:6px;padding:0 12px;font-weight:bold;")
+            btn_find.clicked.connect(self._reload_students_page1)
+            search_row.addWidget(btn_find)
+        ll.addLayout(search_row)
+
+        if not is_admin:
+            lbl_priv = QLabel("Chế độ bảo mật: Chỉ mở được hồ sơ khi nhập chính xác MSSV hoặc số CCCD trên phiếu khám.")
+            lbl_priv.setWordWrap(True)
+            lbl_priv.setStyleSheet("color: #64748b; font-size: 11px;")
+            ll.addWidget(lbl_priv)
 
         f_row = QHBoxLayout()
         self.status_combo = QComboBox()
@@ -305,9 +333,12 @@ class HealthEntryWindow(QMainWindow):
         btn_ref_list = QPushButton("↻")
         btn_ref_list.setFixedWidth(34)
         btn_ref_list.clicked.connect(self._load_students)
+        self.status_combo.setVisible(is_admin)
+        btn_ref_list.setVisible(is_admin)
         f_row.addWidget(self.status_combo, 1)
         f_row.addWidget(btn_ref_list)
-        ll.addLayout(f_row)
+        if is_admin:
+            ll.addLayout(f_row)
 
         self.student_list = QListWidget()
         self.student_list.setSpacing(3)
@@ -321,11 +352,13 @@ class HealthEntryWindow(QMainWindow):
 
         p_row = QHBoxLayout()
         self.btn_prev = QPushButton("‹ Trước")
-        self.lbl_page = QLabel("1 / 1")
+        self.lbl_page = QLabel("1 / 1" if is_admin else "Nhập đúng MSSV / CCCD để tìm")
         self.lbl_page.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.btn_next = QPushButton("Sau ›")
         self.btn_prev.clicked.connect(lambda: self._go_page(self.page - 1))
         self.btn_next.clicked.connect(lambda: self._go_page(self.page + 1))
+        self.btn_prev.setVisible(is_admin)
+        self.btn_next.setVisible(is_admin)
         p_row.addWidget(self.btn_prev)
         p_row.addWidget(self.lbl_page, 1)
         p_row.addWidget(self.btn_next)
@@ -469,6 +502,7 @@ class HealthEntryWindow(QMainWindow):
         btn_next_sv.setMinimumHeight(40)
         btn_next_sv.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:8px;padding:0 20px;font-weight:bold;")
         btn_next_sv.clicked.connect(lambda: self._save_current(True))
+        btn_next_sv.setVisible(is_admin)
         act_row.addWidget(self.lbl_save_status, 1)
         act_row.addWidget(btn_save)
         act_row.addWidget(btn_next_sv)
@@ -489,14 +523,10 @@ class HealthEntryWindow(QMainWindow):
         rl.addWidget(self.lbl_icd_hdr)
 
         self.icd_search_input = QLineEdit()
-        self.icd_search_input.setPlaceholderText("Gõ tên bệnh hoặc mã ICD-10...")
+        self.icd_search_input.setPlaceholderText("Gõ tên bệnh hoặc mã ICD-10 thuộc khoa này...")
         self.icd_search_input.setMinimumHeight(34)
         self.icd_search_input.textChanged.connect(lambda _: self._icd_timer.start(220))
         rl.addWidget(self.icd_search_input)
-
-        self.chk_all_spec = QCheckBox("Tìm mở rộng toàn bộ 22 chương ICD-10")
-        self.chk_all_spec.stateChanged.connect(lambda _: self._load_icd_codes())
-        rl.addWidget(self.chk_all_spec)
 
         self.icd_list = QListWidget()
         self.icd_list.setWordWrap(True)
@@ -681,6 +711,33 @@ class HealthEntryWindow(QMainWindow):
         for key, ed in self.spec_inputs.items():
             ed.setText(str(diags.get(key) or ""))
 
+    def _create_volunteer_activity(self):
+        default_name = f"Tình nguyện viên nhập liệu khám sức khỏe — Ngày {datetime.now().strftime('%d/%m/%Y')}"
+        name, ok = QInputDialog.getText(self, "Tạo hoạt động tình nguyện", "Tên hoạt động tình nguyện:", text=default_name)
+        if not ok or not name.strip():
+            return
+        days, ok2 = QInputDialog.getDouble(self, "Ngày tình nguyện", "Số ngày tình nguyện quy đổi:", 1.0, 0.25, 10.0, 2)
+        if not ok2:
+            return
+        try:
+            res = self.http_session.post(
+                f"{self.server_url}/api/health-checkups/activities/create",
+                json={"name": name.strip(), "volunteerDays": days},
+                timeout=10,
+            )
+            data = res.json()
+            if res.ok and data.get("success") and data.get("data"):
+                act = data["data"]
+                self._load_activities()
+                idx = self.activity_combo.findData(act["id"])
+                if idx >= 0:
+                    self.activity_combo.setCurrentIndex(idx)
+                QMessageBox.information(self, "Thành công", f"Đã tạo hoạt động tình nguyện:\n{act['name']}")
+            else:
+                QMessageBox.warning(self, "Lỗi", data.get("message") or "Không thể tạo hoạt động")
+        except Exception as e:
+            QMessageBox.critical(self, "Lỗi kết nối", str(e))
+
     def _load_icd_codes(self):
         try:
             params = {
@@ -688,8 +745,6 @@ class HealthEntryWindow(QMainWindow):
                 "specialty": self.active_specialty,
                 "limit": 30,
             }
-            if self.chk_all_spec.isChecked():
-                params["allSpecialties"] = "true"
             res = self.http_session.get(f"{self.server_url}/api/health-checkups/icd-search", params=params, timeout=8)
             if not res.ok:
                 return
@@ -781,6 +836,9 @@ class HealthEntryWindow(QMainWindow):
             if go_next and cur_idx + 1 < len(self.rows):
                 self.student_list.setCurrentRow(cur_idx + 1)
                 self.ed_height.setFocus()
+            elif not self.auth_info.get("isAdmin"):
+                self.search_input.clear()
+                self.search_input.setFocus()
         except Exception as e:
             QMessageBox.critical(self, "Lỗi kết nối", str(e))
 
