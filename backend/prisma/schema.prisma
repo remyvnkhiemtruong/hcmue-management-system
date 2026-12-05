@@ -593,3 +593,20 @@ model HealthCheckup {
   @@index([fullNameNormalized])
   @@map("health_checkups")
 }
+
+model Icd10Code {
+  id               String  @id @default(cuid())
+  code             String  @unique
+  codeNormalized   String  @map("code_normalized")
+  nameVn           String  @map("name_vn")
+  nameVnNormalized String  @map("name_vn_normalized")
+  chapterCode      String? @map("chapter_code")
+  chapterName      String? @map("chapter_name")
+  groupName        String? @map("group_name")
+  level            String  @default("disease")
+
+  @@index([codeNormalized])
+  @@index([nameVnNormalized])
+  @@index([chapterCode])
+  @@map("icd10_codes")
+}

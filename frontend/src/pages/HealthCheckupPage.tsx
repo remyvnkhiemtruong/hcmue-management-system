@@ -15,7 +15,6 @@ import {
   RefreshCw,
   Save,
   ArrowRight,
-  ExternalLink,
   Plus,
   BookOpen,
 } from 'lucide-react';
@@ -54,8 +53,9 @@ interface HealthRecord {
 interface IcdResult {
   code: string;
   nameVn: string;
-  nameEn: string;
-  url: string;
+  chapterCode?: string | null;
+  chapterName?: string | null;
+  groupName?: string | null;
 }
 
 const SPECIALTIES: Array<{ key: string; label: string; quickCodes?: string[] }> = [
@@ -384,15 +384,7 @@ export default function HealthCheckupPage() {
           <div>
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">Khám sức khỏe sinh viên</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Dữ liệu ThongTinHanhChinh • Nhập liệu chi tiết &amp; tra cứu mã ICD-10 trực tiếp từ{' '}
-              <a
-                href="https://medsen.vn/icd-10-tt06/icd10-tt06"
-                target="_blank"
-                rel="noreferrer"
-                className="text-teal-700 dark:text-teal-400 font-semibold hover:underline"
-              >
-                medsen.vn (06/2026/TT-BYT)
-              </a>
+              Dữ liệu ThongTinHanhChinh • Nhập liệu chi tiết &amp; tra cứu danh mục ICD-10 (Thông tư 06/2026/TT-BYT) tích hợp sẵn trong hệ thống
             </p>
           </div>
         </div>
@@ -1026,24 +1018,19 @@ export default function HealthCheckupPage() {
                 </div>
               </section>
 
-              {/* Section 3: Live MedSen ICD-10 Lookup + 15 Specialty Fields */}
+              {/* Section 3: Local ICD-10 TT06/2026 Lookup + 15 Specialty Fields */}
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                    3. Chẩn đoán chuyên khoa (Tra mã ICD-10 trực tiếp từ medsen.vn)
+                    3. Chẩn đoán chuyên khoa (Danh mục ICD-10 Thông tư 06/2026/TT-BYT tích hợp)
                   </h3>
-                  <a
-                    href="https://medsen.vn/icd-10-tt06/icd10-tt06"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline"
-                  >
-                    Mở medsen.vn <ExternalLink className="w-3 h-3" />
-                  </a>
+                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400">
+                    Dữ liệu nội bộ • Tra cứu tức thì
+                  </span>
                 </div>
 
-                {/* Live MedSen Search Bar */}
+                {/* Local ICD-10 Search Bar */}
                 <div className="p-4 rounded-xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-900 space-y-3">
                   <div className="flex flex-col sm:flex-row gap-2">
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1072,17 +1059,17 @@ export default function HealthCheckupPage() {
                     </div>
                   </div>
 
-                  {/* MedSen Results */}
-                  <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                  {/* Local ICD-10 Results */}
+                  <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
                     {icdLoading ? (
-                      <div className="py-3 text-center text-[11px] text-teal-700">Đang tra cứu mã ICD-10 từ medsen.vn...</div>
+                      <div className="py-3 text-center text-[11px] text-teal-700">Đang tìm mã ICD-10...</div>
                     ) : icdResults.length === 0 ? (
                       <div className="py-3 text-center text-[11px] text-slate-400">
                         Không tìm thấy mã ICD-10 khớp với "{icdQuery}"
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {icdResults.slice(0, 10).map((it) => (
+                        {icdResults.slice(0, 12).map((it) => (
                           <div
                             key={it.code}
                             onClick={() => appendIcdCode(activeSpecialty, it.code)}
@@ -1090,27 +1077,18 @@ export default function HealthCheckupPage() {
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-bold text-teal-800 dark:text-teal-300">{it.code}</span>
+                                <span className="font-mono font-bold text-teal-800 dark:text-teal-300 shrink-0">{it.code}</span>
                                 <span className="text-slate-800 dark:text-slate-200 font-medium truncate">
-                                  {it.nameVn || it.nameEn}
+                                  {it.nameVn}
                                 </span>
                               </div>
+                              {it.groupName && (
+                                <div className="text-[10px] text-slate-400 truncate mt-0.5">{it.groupName}</div>
+                              )}
                             </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-semibold">
-                                <Plus className="w-3 h-3" /> Chọn
-                              </span>
-                              <a
-                                href={it.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="p-1 text-slate-400 hover:text-teal-700"
-                                title="Xem chi tiết trên medsen.vn"
-                              >
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-semibold shrink-0">
+                              <Plus className="w-3 h-3" /> Chọn
+                            </span>
                           </div>
                         ))}
                       </div>
@@ -1118,9 +1096,9 @@ export default function HealthCheckupPage() {
                   </div>
                   <div className="text-[10px] text-teal-700/80 dark:text-teal-400 flex items-center justify-between">
                     <span>
-                      Bấm vào bất kỳ ô chuyên khoa bên dưới để chọn đích, rồi click mã từ MedSen để điền nhanh (nhiều mã tự ngăn cách bằng dấu phẩy).
+                      Bấm vào bất kỳ ô chuyên khoa bên dưới để chọn đích, rồi click kết quả ICD-10 để điền nhanh (nhiều mã tự ngăn cách bằng dấu phẩy).
                     </span>
-                    {icdSource && <span className="font-mono uppercase opacity-75">Nguồn: {icdSource}</span>}
+                    {icdSource && <span className="font-mono uppercase opacity-75">ICD-10 TT06/2026</span>}
                   </div>
                 </div>
 

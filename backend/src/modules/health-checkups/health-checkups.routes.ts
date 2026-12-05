@@ -24,38 +24,14 @@ function requireHealthAccess(req: any, res: any, next: any) {
   next();
 }
 
-interface IcdItem {
-  code: string;
-  nameVn: string;
-  nameEn: string;
-  url: string;
-}
-
-const COMMON_ICD10_FALLBACK: IcdItem[] = [
-  { code: 'H52.1', nameVn: 'Cận thị', nameEn: 'Myopia', url: 'https://medsen.vn/ma-icd-10/H52.1' },
-  { code: 'H52.2', nameVn: 'Loạn thị', nameEn: 'Astigmatism', url: 'https://medsen.vn/ma-icd-10/H52.2' },
-  { code: 'H52.0', nameVn: 'Viễn thị', nameEn: 'Hypermetropia', url: 'https://medsen.vn/ma-icd-10/H52.0' },
-  { code: 'H52.7', nameVn: 'Tật khúc xạ, không đặc hiệu', nameEn: 'Disorder of refraction, unspecified', url: 'https://medsen.vn/ma-icd-10/H52.7' },
-  { code: 'K02.1', nameVn: 'Sâu ngà răng', nameEn: 'Caries of dentine', url: 'https://medsen.vn/ma-icd-10/K02.1' },
-  { code: 'K02.9', nameVn: 'Sâu răng, không đặc hiệu', nameEn: 'Dental caries, unspecified', url: 'https://medsen.vn/ma-icd-10/K02.9' },
-  { code: 'K08.3', nameVn: 'Chân răng còn sót lại', nameEn: 'Retained dental root', url: 'https://medsen.vn/ma-icd-10/K08.3' },
-  { code: 'K01.1', nameVn: 'Răng ngầm', nameEn: 'Impacted teeth', url: 'https://medsen.vn/ma-icd-10/K01.1' },
-  { code: 'K05.1', nameVn: 'Viêm nướu mạn tính', nameEn: 'Chronic gingivitis', url: 'https://medsen.vn/ma-icd-10/K05.1' },
-  { code: 'J32.8', nameVn: 'Viêm xoang mạn tính khác', nameEn: 'Other chronic sinusitis', url: 'https://medsen.vn/ma-icd-10/J32.8' },
-  { code: 'J30.4', nameVn: 'Viêm mũi dị ứng, không đặc hiệu', nameEn: 'Allergic rhinitis, unspecified', url: 'https://medsen.vn/ma-icd-10/J30.4' },
-  { code: 'J35.0', nameVn: 'Viêm amidan mạn tính', nameEn: 'Chronic tonsillitis', url: 'https://medsen.vn/ma-icd-10/J35.0' },
-  { code: 'K29.5', nameVn: 'Viêm dạ dày mạn tính, không đặc hiệu', nameEn: 'Chronic gastritis, unspecified', url: 'https://medsen.vn/ma-icd-10/K29.5' },
-  { code: 'K21.9', nameVn: 'Bệnh trào ngược dạ dày - thực quản không có viêm thực quản', nameEn: 'Gastro-oesophageal reflux disease without oesophagitis', url: 'https://medsen.vn/ma-icd-10/K21.9' },
-  { code: 'L23.9', nameVn: 'Viêm da tiếp xúc dị ứng, nguyên nhân không đặc hiệu', nameEn: 'Allergic contact dermatitis, unspecified cause', url: 'https://medsen.vn/ma-icd-10/L23.9' },
-  { code: 'L70.0', nameVn: 'Trứng cá thông thường', nameEn: 'Acne vulgaris', url: 'https://medsen.vn/ma-icd-10/L70.0' },
-  { code: 'R00.0', nameVn: 'Nhịp tim nhanh, không đặc hiệu', nameEn: 'Tachycardia, unspecified', url: 'https://medsen.vn/ma-icd-10/R00.0' },
-  { code: 'I10', nameVn: 'Bệnh tăng huyết áp vô căn (nguyên phát)', nameEn: 'Essential (primary) hypertension', url: 'https://medsen.vn/ma-icd-10/I10' },
-  { code: 'E79.0', nameVn: 'Tăng acid uric máu không có dấu hiệu của viêm khớp và bệnh có hạt tophi', nameEn: 'Hyperuricaemia without signs of inflammatory arthritis and tophaceous disease', url: 'https://medsen.vn/ma-icd-10/E79.0' },
-  { code: 'Z98.8', nameVn: 'Tình trạng sau phẫu thuật đặc biệt khác', nameEn: 'Other specified postsurgical states', url: 'https://medsen.vn/ma-icd-10/Z98.8' },
+const COMMON_ICD10_CODES = [
+  'H52.1', 'H52.2', 'H52.0', 'H52.7',
+  'K02.1', 'K02.9', 'K08.3', 'K01.1', 'K05.1',
+  'J32.8', 'J30.4', 'J35.0',
+  'K29.5', 'K21.9',
+  'L23.9', 'L70.0',
+  'R00.0', 'I10', 'E79.0', 'Z98.8',
 ];
-
-const icdCache = new Map<string, { ts: number; items: IcdItem[] }>();
-const ICD_CACHE_TTL_MS = 1000 * 60 * 30;
 
 function normalizeText(raw: string): string {
   return String(raw || '')
@@ -165,73 +141,62 @@ router.get('/filters', requireAdmin, requireHealthAccess, async (_req, res) => {
 
 router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) => {
   const q = String(req.query.q || '').trim();
+  const limit = Math.min(50, Math.max(5, Number(req.query.limit || 20)));
+
   if (!q) {
-    res.json({ success: true, source: 'COMMON', data: COMMON_ICD10_FALLBACK });
-    return;
-  }
-
-  const cacheKey = q.toLowerCase();
-  const cached = icdCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < ICD_CACHE_TTL_MS) {
-    res.json({ success: true, source: 'MEDSEN_CACHE', data: cached.items });
-    return;
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const url = `https://ccs.whiteneuron.com/api/ICDSmartSearch/search?q=${encodeURIComponent(q)}&catalog=ICD10_TT06_2026_BYT`;
-    const r = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        Origin: 'https://medsen.vn',
-        Referer: 'https://medsen.vn/',
-        'User-Agent': 'HCMUE-MS/1.0',
-      },
+    const common = await prisma.icd10Code.findMany({
+      where: { code: { in: COMMON_ICD10_CODES } },
+      select: { code: true, nameVn: true, chapterCode: true, chapterName: true, groupName: true, level: true },
     });
-    clearTimeout(timer);
-
-    if (r.ok) {
-      const json: any = await r.json();
-      const rawList: any[] = Array.isArray(json?.result) ? json.result : [];
-      const seen = new Set<string>();
-      const items: IcdItem[] = [];
-      for (const item of rawList) {
-        const code = String(item?.code || '').trim().toUpperCase();
-        const catalog = String(item?.catalog || '');
-        const app = String(item?.app || '');
-        if (!code || seen.has(code)) continue;
-        if (catalog && catalog !== 'ICD10_TT06_2026_BYT' && app !== 'ICD10') continue;
-        seen.add(code);
-        items.push({
-          code,
-          nameVn: String(item?.name_vn || item?.name || '').trim(),
-          nameEn: String(item?.name || '').trim(),
-          url: `https://medsen.vn/ma-icd-10/${encodeURIComponent(code)}`,
-        });
-        if (items.length >= 20) break;
-      }
-
-      if (icdCache.size > 500) {
-        const firstKey = icdCache.keys().next().value;
-        if (firstKey) icdCache.delete(firstKey);
-      }
-      icdCache.set(cacheKey, { ts: Date.now(), items });
-      res.json({ success: true, source: 'MEDSEN', data: items });
-      return;
-    }
-  } catch {
-    // Fallback to local common ICD-10 catalog
+    const orderMap = new Map(COMMON_ICD10_CODES.map((c, idx) => [c, idx]));
+    common.sort((a, b) => (orderMap.get(a.code) ?? 999) - (orderMap.get(b.code) ?? 999));
+    res.json({ success: true, source: 'LOCAL_DB', data: common });
+    return;
   }
 
-  const normQ = normalizeText(q);
-  const fallback = COMMON_ICD10_FALLBACK.filter(
-    (it) =>
-      it.code.toLowerCase().includes(cacheKey) ||
-      normalizeText(it.nameVn).includes(normQ) ||
-      it.nameEn.toLowerCase().includes(cacheKey)
-  );
-  res.json({ success: true, source: 'FALLBACK', data: fallback });
+  const normCode = q.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const normName = normalizeText(q);
+
+  // Query 100% locally from PostgreSQL icd10_codes (zero external calls!)
+  const matches = await prisma.icd10Code.findMany({
+    where: {
+      OR: [
+        ...(normCode ? [{ codeNormalized: { startsWith: normCode, mode: 'insensitive' as const } }] : []),
+        { code: { contains: q, mode: 'insensitive' } },
+        ...(normName ? [{ nameVnNormalized: { contains: normName, mode: 'insensitive' as const } }] : []),
+        { nameVn: { contains: q, mode: 'insensitive' } },
+      ],
+    },
+    take: limit * 2,
+    orderBy: [{ code: 'asc' }],
+    select: { code: true, codeNormalized: true, nameVn: true, nameVnNormalized: true, chapterCode: true, chapterName: true, groupName: true, level: true },
+  });
+
+  // Rank exact code match > code prefix > name starts with > name contains
+  matches.sort((a, b) => {
+    const score = (x: typeof a) => {
+      if (normCode && x.codeNormalized === normCode) return 0;
+      if (normCode && x.codeNormalized.startsWith(normCode)) return 1;
+      if (normName && x.nameVnNormalized.startsWith(normName)) return 2;
+      if (x.level === 'disease') return 3;
+      return 4;
+    };
+    const d = score(a) - score(b);
+    return d !== 0 ? d : a.code.localeCompare(b.code);
+  });
+
+  res.json({
+    success: true,
+    source: 'LOCAL_DB',
+    data: matches.slice(0, limit).map(({ code, nameVn, chapterCode, chapterName, groupName, level }) => ({
+      code,
+      nameVn,
+      chapterCode,
+      chapterName,
+      groupName,
+      level,
+    })),
+  });
 });
 
 router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
