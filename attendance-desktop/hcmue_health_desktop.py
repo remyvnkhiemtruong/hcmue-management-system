@@ -1,0 +1,1155 @@
+#!/usr/bin/env python3
+"""
+HCMUE Management System - Health Checkup Desktop Client (NFC + QR KAW -> Keyboard Wedge STT-Ten + Enter)
+© Copyright by Truong Minh Khiem
+"""
+import ctypes
+from ctypes import wintypes
+import json
+import os
+import platform
+import re
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime
+from typing import Any, Optional
+
+import requests
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QIcon, QPalette, QPixmap
+from PyQt6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+try:
+    import winsound
+except ImportError:
+    winsound = None
+
+try:
+    from smartcard.System import readers as pcsc_readers
+    from smartcard.util import toHexString
+    HAS_PYSCARD = True
+except Exception:
+    HAS_PYSCARD = False
+
+try:
+    import serial
+    import serial.tools.list_ports as serial_list_ports
+    HAS_PYSERIAL = True
+except Exception:
+    HAS_PYSERIAL = False
+
+DEFAULT_SERVER = "https://tinhnguyen.tmkhiem.id.vn"
+CONFIG_PATH = os.path.expanduser("~/.hcmue_health_desktop.json")
+APDU_GET_UID = [0xFF, 0xCA, 0x00, 0x00, 0x00]
+INJECTED_TAG = 0x48434D55  # "HCMU" extraInfo marker so our hook ignores our own SendInput
+
+
+def resource_path(rel_path: str) -> str:
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, rel_path)
+
+
+def play_beep(kind: str):
+    if not winsound:
+        return
+    try:
+        if kind == "ok":
+            winsound.Beep(1300, 100)
+        elif kind == "warn":
+            winsound.Beep(850, 120)
+            winsound.Beep(850, 120)
+        else:
+            winsound.Beep(400, 260)
+    except Exception:
+        pass
+
+
+def load_config() -> dict:
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"server_url": DEFAULT_SERVER}
+
+
+def save_config(cfg: dict):
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def list_com_ports() -> list[tuple[str, str]]:
+    if not HAS_PYSERIAL:
+        return []
+    out = []
+    try:
+        for p in serial_list_ports.comports():
+            desc = f"{p.description or ''} {p.manufacturer or ''}".strip()
+            if "bluetooth" in desc.lower():
+                continue
+            out.append((p.device, desc or p.device))
+    except Exception:
+        pass
+    return out
+
+
+# ============================================================================
+# Windows SendInput (100% Unicode Vietnamese — immune to UniKey!)
+# ============================================================================
+INPUT_KEYBOARD = 1
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+VK_RETURN = 0x0D
+VK_SHIFT = 0x10
+VK_CONTROL = 0x11
+VK_MENU = 0x12
+VK_LWIN = 0x5B
+VK_RWIN = 0x5C
+VK_F9 = 0x78
+
+ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
+class _INPUT_UNION(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("union", _INPUT_UNION)]
+
+
+def type_unicode_and_enter(text: str, press_enter: bool = True):
+    """Inject full Vietnamese Unicode text + Enter into the active Windows app via SendInput."""
+    if not text:
+        return
+    user32 = ctypes.windll.user32
+    events: list[INPUT] = []
+    utf16 = text.encode("utf-16-le")
+    for i in range(0, len(utf16), 2):
+        code_unit = int.from_bytes(utf16[i : i + 2], "little")
+        down = INPUT(type=INPUT_KEYBOARD)
+        down.union.ki = KEYBDINPUT(0, code_unit, KEYEVENTF_UNICODE, 0, INJECTED_TAG)
+        up = INPUT(type=INPUT_KEYBOARD)
+        up.union.ki = KEYBDINPUT(0, code_unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, INJECTED_TAG)
+        events.append(down)
+        events.append(up)
+
+    if press_enter:
+        ent_down = INPUT(type=INPUT_KEYBOARD)
+        ent_down.union.ki = KEYBDINPUT(VK_RETURN, 0, 0, 0, INJECTED_TAG)
+        ent_up = INPUT(type=INPUT_KEYBOARD)
+        ent_up.union.ki = KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG)
+        events.append(ent_down)
+        events.append(ent_up)
+
+    arr = (INPUT * len(events))(*events)
+    user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
+
+
+# ============================================================================
+# Windows Low-Level Keyboard Hook (Swallows raw KAW USB HID QR chars cleanly!)
+# ============================================================================
+WH_KEYBOARD_LL = 13
+WM_KEYDOWN = 0x0100
+WM_SYSKEYDOWN = 0x0104
+WM_QUIT = 0x0012
+
+
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [
+        ("vkCode", wintypes.DWORD),
+        ("scanCode", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+LowLevelKeyboardProc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+
+class GlobalHidQrHookThread(QThread):
+    """
+    Captures KAW USB HID barcode/QR scanner input globally across Windows
+    and swallows raw QR characters so ZERO raw QR text ever leaks into Excel / HIS!
+    Press F9 anytime to toggle capture on/off.
+    """
+
+    qr_detected = pyqtSignal(str, str)
+    hotkey_toggle = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        self._active = False
+        self._swallow_hid = True
+        self._own_pid = os.getpid()
+        self._thread_id: Optional[int] = None
+        self._buf = ""
+        self._last_ts = 0.0
+        self._last_qr = ""
+        self._last_emit = 0.0
+        self._hook_id = None
+        self._proc_ref = None
+
+    def set_capture(self, active: bool, swallow_hid: bool):
+        self._active = active
+        self._swallow_hid = swallow_hid
+        self._buf = ""
+
+    def stop(self):
+        self._active = False
+        if self._thread_id:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+            except Exception:
+                pass
+        self.wait(1500)
+
+    def _vk_to_char(self, vk: int, scan: int) -> str:
+        user32 = ctypes.windll.user32
+        state = (ctypes.c_ubyte * 256)()
+        if user32.GetKeyState(VK_SHIFT) & 0x8000:
+            state[VK_SHIFT] = 0x80
+        buf = ctypes.create_unicode_buffer(8)
+        n = user32.ToUnicode(vk, scan, state, buf, 8, 0)
+        if n > 0:
+            return buf.value[:n]
+        return ""
+
+    def _is_own_window_foreground(self) -> bool:
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value == self._own_pid
+
+    def run(self):
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        self._thread_id = kernel32.GetCurrentThreadId()
+
+        def callback(nCode, wParam, lParam):
+            if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+
+                # Always pass through our own SendInput Unicode keystrokes!
+                if kb.dwExtraInfo == INJECTED_TAG:
+                    return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
+
+                # F9 global hotkey toggles active state
+                if kb.vkCode == VK_F9:
+                    self.hotkey_toggle.emit()
+                    return 1
+
+                if self._active and self._swallow_hid and not self._is_own_window_foreground():
+                    ctrl = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
+                    alt = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
+                    win = bool((user32.GetAsyncKeyState(VK_LWIN) | user32.GetAsyncKeyState(VK_RWIN)) & 0x8000)
+                    if not (ctrl or alt or win):
+                        now = time.monotonic()
+                        if self._buf and (now - self._last_ts) > 0.35:
+                            self._buf = ""
+
+                        if kb.vkCode in (VK_RETURN, 0x09):  # Enter or Tab ends QR burst
+                            payload = self._buf.strip()
+                            self._buf = ""
+                            if len(payload) >= 4:
+                                ts_now = time.time()
+                                if payload != self._last_qr or (ts_now - self._last_emit) >= 2.2:
+                                    self._last_qr = payload
+                                    self._last_emit = ts_now
+                                    self.qr_detected.emit(payload, "KAW QR (USB HID)")
+                                return 1
+                            return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
+
+                        ch = self._vk_to_char(kb.vkCode, kb.scanCode)
+                        if ch and len(ch) == 1 and ord(ch) >= 32:
+                            self._buf += ch
+                            self._last_ts = now
+                            return 1  # Swallow raw QR keystroke completely!
+
+            return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
+
+        self._proc_ref = LowLevelKeyboardProc(callback)
+        self._hook_id = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc_ref, None, 0)
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+        if self._hook_id:
+            user32.UnhookWindowsHookEx(self._hook_id)
+            self._hook_id = None
+
+
+class NfcReaderThread(QThread):
+    uid_detected = pyqtSignal(str, str)
+    reader_status = pyqtSignal(str, bool)
+
+    def __init__(self, debounce_sec: float = 2.8):
+        super().__init__()
+        self.debounce_sec = debounce_sec
+        self._running = True
+        self._active = False
+        self._last_uid = ""
+        self._last_ts = 0.0
+
+    def set_active(self, active: bool):
+        self._active = active
+
+    def stop(self):
+        self._running = False
+        self.wait(1500)
+
+    def run(self):
+        if not HAS_PYSCARD:
+            self.reader_status.emit("Thiếu thư viện pyscard", False)
+            return
+
+        last_status = ""
+        while self._running:
+            try:
+                rlist = pcsc_readers()
+                if not rlist:
+                    msg = "NFC: Chưa phát hiện đầu đọc PC/SC"
+                    if msg != last_status:
+                        self.reader_status.emit(msg, False)
+                        last_status = msg
+                    time.sleep(1.0)
+                    continue
+
+                acr_picc = [r for r in rlist if ("acr1252" in str(r).lower() or "arc1252" in str(r).lower()) and "picc" in str(r).lower()]
+                acr_any = [r for r in rlist if "acr1252" in str(r).lower() or "arc1252" in str(r).lower()]
+                reader = acr_picc[0] if acr_picc else (acr_any[0] if acr_any else rlist[0])
+                reader_name = str(reader)
+                msg = f"NFC sẵn sàng: {reader_name}"
+                if msg != last_status:
+                    self.reader_status.emit(msg, True)
+                    last_status = msg
+
+                if not self._active:
+                    time.sleep(0.3)
+                    continue
+
+                conn = reader.createConnection()
+                try:
+                    conn.connect()
+                    data, sw1, sw2 = conn.transmit(APDU_GET_UID)
+                    if sw1 == 0x90 and sw2 == 0x00 and data:
+                        uid = toHexString(data).replace(" ", "").upper()
+                        now = time.time()
+                        if uid and (uid != self._last_uid or (now - self._last_ts) >= self.debounce_sec):
+                            self._last_uid = uid
+                            self._last_ts = now
+                            self.uid_detected.emit(uid, reader_name)
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        conn.disconnect()
+                    except Exception:
+                        pass
+            except Exception as e:
+                msg = f"NFC lỗi: {e}"
+                if msg != last_status:
+                    self.reader_status.emit(msg, False)
+                    last_status = msg
+                time.sleep(1.0)
+            time.sleep(0.22)
+
+
+class KawQrSerialThread(QThread):
+    qr_detected = pyqtSignal(str, str)
+    qr_status = pyqtSignal(str, bool)
+
+    def __init__(self, port_mode: str = "AUTO", baudrate: int = 9600, debounce_sec: float = 2.2):
+        super().__init__()
+        self.port_mode = port_mode
+        self.baudrate = baudrate
+        self.debounce_sec = debounce_sec
+        self._running = True
+        self._active = False
+        self._reload = False
+        self._last_qr = ""
+        self._last_ts = 0.0
+
+    def set_active(self, active: bool):
+        self._active = active
+
+    def configure(self, port_mode: str, baudrate: int):
+        self.port_mode = port_mode
+        self.baudrate = baudrate
+        self._reload = True
+
+    def stop(self):
+        self._running = False
+        self._reload = True
+        self.wait(1500)
+
+    def _pick_port(self) -> tuple[str, str]:
+        if self.port_mode == "OFF":
+            return "", ""
+        ports = list_com_ports()
+        if self.port_mode == "AUTO":
+            if not ports:
+                return "", ""
+            for dev, desc in ports:
+                low = desc.lower()
+                if any(k in low for k in ("kaw", "barcode", "scanner", "qr", "usb", "ch340", "cp210", "cdc", "serial")):
+                    return dev, desc
+            return ports[0]
+        for dev, desc in ports:
+            if dev.upper() == self.port_mode.upper():
+                return dev, desc
+        return self.port_mode, self.port_mode
+
+    def _emit_clean(self, raw: str, label: str):
+        if not self._active:
+            return
+        cleaned = re.sub(r"[\x00-\x1F\x7F]+", "", raw).strip()
+        if len(cleaned) < 4:
+            return
+        now = time.time()
+        if cleaned == self._last_qr and (now - self._last_ts) < self.debounce_sec:
+            return
+        self._last_qr = cleaned
+        self._last_ts = now
+        self.qr_detected.emit(cleaned, label)
+
+    def run(self):
+        if not HAS_PYSERIAL:
+            self.qr_status.emit("QR KAW: USB HID sẵn sàng", False)
+            return
+
+        last_status = ""
+        while self._running:
+            self._reload = False
+            if self.port_mode == "OFF":
+                msg = "QR KAW: Chế độ USB HID"
+                if msg != last_status:
+                    self.qr_status.emit(msg, True)
+                    last_status = msg
+                time.sleep(0.5)
+                continue
+
+            dev, _ = self._pick_port()
+            if not dev:
+                msg = "QR KAW: USB HID sẵn sàng (chưa có cổng COM)"
+                if msg != last_status:
+                    self.qr_status.emit(msg, True)
+                    last_status = msg
+                time.sleep(1.5)
+                continue
+
+            ser = None
+            try:
+                ser = serial.Serial(dev, baudrate=self.baudrate, timeout=0.12)
+                label = f"KAW QR ({dev})"
+                msg = f"QR KAW sẵn sàng: {dev} ({self.baudrate})"
+                if msg != last_status:
+                    self.qr_status.emit(msg, True)
+                    last_status = msg
+                buf = ""
+                last_rx = 0.0
+                while self._running and not self._reload:
+                    chunk = ser.read(256)
+                    if chunk:
+                        buf += chunk.decode("utf-8", errors="ignore")
+                        last_rx = time.time()
+                        if "\r" in buf or "\n" in buf:
+                            parts = re.split(r"[\r\n]+", buf)
+                            buf = parts.pop()
+                            for line in parts:
+                                if line.strip():
+                                    self._emit_clean(line, label)
+                    elif buf and (time.time() - last_rx) >= 0.14:
+                        payload = buf
+                        buf = ""
+                        self._emit_clean(payload, label)
+            except Exception as e:
+                msg = f"QR KAW ({dev}): lỗi COM ({e})"
+                if msg != last_status:
+                    self.qr_status.emit(msg, False)
+                    last_status = msg
+                time.sleep(1.5)
+            finally:
+                if ser:
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+
+
+class HealthScanWorker(QThread):
+    """
+    1. Calls /api/scan/nfc or /api/scan/qr (full RFID auto-register / auto-replace + attendance recording).
+    2. Calls /api/health-checkups/check-in-student to get STT-FullName & mark examined today.
+    """
+
+    finished = pyqtSignal(dict)
+
+    def __init__(
+        self,
+        http_session: requests.Session,
+        server_url: str,
+        headers: dict,
+        mode: str,
+        value: str,
+        session_id: Optional[str],
+        round_id: Optional[str],
+        mark_examined: bool,
+    ):
+        super().__init__()
+        self.http_session = http_session
+        self.server_url = server_url.rstrip("/")
+        self.headers = headers
+        self.mode = mode  # "NFC" or "QR"
+        self.value = value
+        self.session_id = session_id
+        self.round_id = round_id
+        self.mark_examined = mark_examined
+
+    def run(self):
+        try:
+            payload: dict[str, Any] = {
+                "platform": f"DESKTOP_HEALTH_{self.mode}_{platform.system().upper()}",
+                "requestId": str(uuid.uuid4()),
+            }
+            if self.mode == "NFC":
+                payload["uid"] = self.value
+                endpoint = "/api/scan/nfc"
+            else:
+                payload["qr"] = self.value
+                endpoint = "/api/scan/qr"
+
+            if self.session_id:
+                payload["sessionId"] = self.session_id
+            if self.round_id:
+                payload["roundId"] = self.round_id
+
+            res = self.http_session.post(
+                f"{self.server_url}{endpoint}",
+                headers=self.headers,
+                json=payload,
+                timeout=12,
+            )
+            scan_data = res.json() if res.content else {}
+            student = scan_data.get("student") or {}
+            student_no = student.get("studentNo")
+            full_name = student.get("fullName") or ""
+
+            if not student_no:
+                self.finished.emit({
+                    "ok": False,
+                    "mode": self.mode,
+                    "message": scan_data.get("message") or f"Không tìm thấy sinh viên ({self.mode})",
+                    "rfidStatus": scan_data.get("status", "ERROR"),
+                })
+                return
+
+            # Fetch Health Checkup STT-FullName & mark examined
+            hc_res = self.http_session.post(
+                f"{self.server_url}/api/health-checkups/check-in-student",
+                headers=self.headers,
+                json={"studentNo": student_no, "markExamined": self.mark_examined},
+                timeout=10,
+            )
+            hc_json = hc_res.json() if hc_res.content else {}
+            hc_data = hc_json.get("data") or {}
+            keyboard_text = hc_data.get("keyboardText") or full_name
+
+            rfid_note = ""
+            st = str(scan_data.get("status") or "").upper()
+            if st == "RFID_REGISTERED":
+                rfid_note = "Đã tự động thêm RFID mới"
+            elif st == "RFID_REPLACED":
+                rfid_note = "Đã tự động thay thế RFID mới"
+            elif (scan_data.get("attendance") or {}).get("status") == "DUPLICATE":
+                rfid_note = "Đã điểm danh trước đó (vẫn điền STT-Tên)"
+            else:
+                rfid_note = "Đã điểm danh & ghi nhận khám"
+
+            self.finished.emit({
+                "ok": True,
+                "mode": self.mode,
+                "studentNo": student_no,
+                "fullName": hc_data.get("fullName") or full_name,
+                "stt": hc_data.get("stt"),
+                "keyboardText": keyboard_text,
+                "rfidStatus": st,
+                "rfidNote": rfid_note,
+            })
+        except Exception as e:
+            self.finished.emit({
+                "ok": False,
+                "mode": self.mode,
+                "message": f"Lỗi kết nối: {e}",
+                "rfidStatus": "ERROR",
+            })
+
+
+class AuthDialog(QDialog):
+    def __init__(self, cfg: dict, http_session: requests.Session, parent=None):
+        super().__init__(parent)
+        self.cfg = cfg
+        self.http_session = http_session
+        self.auth_info: dict[str, Any] = {}
+        self.setWindowTitle("HCMUE — Khám sức khỏe Desktop")
+        self.setMinimumWidth(420)
+        self._build_ui()
+
+    def _build_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setSpacing(12)
+        lay.setContentsMargins(24, 22, 24, 18)
+
+        logo_path = resource_path(os.path.join("assets", "logo_hcmue.png"))
+        if os.path.exists(logo_path):
+            logo_lbl = QLabel()
+            pix = QPixmap(logo_path).scaled(54, 54, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            logo_lbl.setPixmap(pix)
+            logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(logo_lbl)
+
+        title = QLabel("HCMUE — Khám sức khỏe (NFC & QR)")
+        title.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(title)
+
+        srv_form = QFormLayout()
+        self.server_input = QLineEdit(self.cfg.get("server_url", DEFAULT_SERVER))
+        srv_form.addRow("Server:", self.server_input)
+        lay.addLayout(srv_form)
+
+        tabs = QTabWidget()
+
+        t_acc = QWidget()
+        f_acc = QFormLayout(t_acc)
+        self.user_input = QLineEdit(self.cfg.get("last_username", "admin"))
+        self.pass_input = QLineEdit()
+        self.pass_input.setEchoMode(QLineEdit.EchoMode.Password)
+        f_acc.addRow("Tên đăng nhập:", self.user_input)
+        f_acc.addRow("Mật khẩu:", self.pass_input)
+        btn_login = QPushButton("Đăng nhập")
+        btn_login.setStyleSheet("background:#0f766e;color:white;padding:8px;border-radius:6px;font-weight:bold;border:none;")
+        btn_login.clicked.connect(self._do_login)
+        f_acc.addRow(btn_login)
+        tabs.addTab(t_acc, "Tài khoản")
+
+        t_pair = QWidget()
+        f_pair = QFormLayout(t_pair)
+        self.pair_input = QLineEdit()
+        self.dev_name_input = QLineEdit(f"Khám sức khỏe ({platform.node()})")
+        f_pair.addRow("Mã ghép nối:", self.pair_input)
+        f_pair.addRow("Tên thiết bị:", self.dev_name_input)
+        btn_pair = QPushButton("Ghép nối thiết bị")
+        btn_pair.setStyleSheet("background:#1e3a5f;color:white;padding:8px;border-radius:6px;font-weight:bold;border:none;")
+        btn_pair.clicked.connect(self._do_pair)
+        f_pair.addRow(btn_pair)
+        if self.cfg.get("device_token"):
+            btn_saved = QPushButton(f"Dùng thiết bị đã lưu ({self.cfg.get('device_name', 'KSK')})")
+            btn_saved.clicked.connect(self._use_saved)
+            f_pair.addRow(btn_saved)
+        tabs.addTab(t_pair, "Ghép nối Thiết bị")
+
+        lay.addWidget(tabs)
+        self.pass_input.returnPressed.connect(self._do_login)
+
+    def _do_login(self):
+        server = self.server_input.text().strip().rstrip("/")
+        username = self.user_input.text().strip()
+        password = self.pass_input.text()
+        if not server or not username or not password:
+            return
+        try:
+            res = self.http_session.post(f"{server}/api/auth/login", json={"username": username, "password": password}, timeout=12)
+            data = res.json()
+            if not res.ok or not data.get("success"):
+                QMessageBox.critical(self, "Đăng nhập thất bại", data.get("message") or "Sai thông tin đăng nhập")
+                return
+            is_admin = data.get("accountType") == "ADMIN"
+            perms = (data.get("student") or {}).get("permissions") or {}
+            if not is_admin and not perms.get("canInputHealthCheckup"):
+                QMessageBox.warning(self, "Không có quyền", "Chỉ quản trị viên hoặc sinh viên được phân công khám sức khỏe mới được sử dụng công cụ này.")
+                return
+            self.cfg["server_url"] = server
+            self.cfg["last_username"] = username
+            save_config(self.cfg)
+            display = (data.get("admin") or data.get("student") or {}).get("fullName") or username
+            self.auth_info = {"mode": "ADMIN", "server_url": server, "label": f"{display} ({username})", "headers": {}}
+            self.accept()
+        except Exception as e:
+            QMessageBox.critical(self, "Lỗi kết nối", str(e))
+
+    def _do_pair(self):
+        server = self.server_input.text().strip().rstrip("/")
+        code = self.pair_input.text().strip().upper()
+        name = self.dev_name_input.text().strip() or f"KSK ({platform.node()})"
+        if not server or not code:
+            return
+        try:
+            res = self.http_session.post(
+                f"{server}/api/devices/pair",
+                json={"code": code, "name": name, "deviceType": "PC_BRIDGE", "platform": "HEALTH_DESKTOP", "capabilities": {"nfc": True, "qr": True}},
+                timeout=12,
+            )
+            data = res.json()
+            if not res.ok or not data.get("token"):
+                QMessageBox.critical(self, "Thất bại", data.get("message") or "Mã ghép nối không hợp lệ")
+                return
+            self.cfg["server_url"] = server
+            self.cfg["device_token"] = data["token"]
+            self.cfg["device_name"] = data.get("name", name)
+            save_config(self.cfg)
+            self.auth_info = {"mode": "DEVICE", "server_url": server, "label": f"Thiết bị: {self.cfg['device_name']}", "headers": {"x-device-token": data["token"]}}
+            self.accept()
+        except Exception as e:
+            QMessageBox.critical(self, "Lỗi kết nối", str(e))
+
+    def _use_saved(self):
+        server = self.server_input.text().strip().rstrip("/")
+        self.cfg["server_url"] = server
+        save_config(self.cfg)
+        self.auth_info = {"mode": "DEVICE", "server_url": server, "label": f"Thiết bị: {self.cfg.get('device_name', 'KSK')}", "headers": {"x-device-token": self.cfg["device_token"]}}
+        self.accept()
+
+
+class HealthDesktopWindow(QMainWindow):
+    def __init__(self, auth_info: dict, http_session: requests.Session):
+        super().__init__()
+        self.auth_info = auth_info
+        self.http_session = http_session
+        self.active = False
+        self.session_id: Optional[str] = None
+        self.round_id: Optional[str] = None
+        self.session_name: str = ""
+        self.workers: list[HealthScanWorker] = []
+        self.scan_count = 0
+
+        self.setWindowTitle("HCMUE — Khám sức khỏe (Tự điền STT-Tên)")
+        self.resize(860, 620)
+        self._build_ui()
+
+        cfg = load_config()
+        kaw_port = cfg.get("kaw_com_port", "AUTO")
+        kaw_baud = int(cfg.get("kaw_baud", 9600))
+        self._refresh_com_ports(select_port=kaw_port, select_baud=kaw_baud)
+
+        self.nfc_thread = NfcReaderThread(debounce_sec=2.8)
+        self.nfc_thread.uid_detected.connect(self._on_nfc_uid)
+        self.nfc_thread.reader_status.connect(self._on_nfc_status)
+        self.nfc_thread.start()
+
+        self.qr_thread = KawQrSerialThread(port_mode=kaw_port, baudrate=kaw_baud, debounce_sec=2.2)
+        self.qr_thread.qr_detected.connect(self._on_qr_scanned)
+        self.qr_thread.qr_status.connect(self._on_qr_status)
+        self.qr_thread.start()
+
+        self.hid_hook = GlobalHidQrHookThread()
+        self.hid_hook.qr_detected.connect(self._on_qr_scanned)
+        self.hid_hook.hotkey_toggle.connect(self._toggle_activate)
+        self.hid_hook.start()
+
+    def _build_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 14, 16, 12)
+        root.setSpacing(12)
+
+        # Header
+        hdr = QFrame()
+        hdr.setObjectName("hdr")
+        hdr.setStyleSheet("#hdr { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
+        hl = QHBoxLayout(hdr)
+        hl.setContentsMargins(16, 10, 16, 10)
+
+        logo_path = resource_path(os.path.join("assets", "logo_hcmue.png"))
+        if os.path.exists(logo_path):
+            logo = QLabel()
+            logo.setPixmap(QPixmap(logo_path).scaled(34, 34, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            logo.setStyleSheet("background: transparent; border: none;")
+            hl.addWidget(logo)
+
+        tb = QVBoxLayout()
+        t1 = QLabel("HCMUE — Client Khám sức khỏe (NFC & QR → Gõ STT-Tên + Enter)")
+        t1.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        t1.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        t2 = QLabel(f"{self.auth_info['label']}  •  {self.auth_info['server_url']}")
+        t2.setStyleSheet("color: #64748b; font-size: 11px; background: transparent; border: none;")
+        tb.addWidget(t1)
+        tb.addWidget(t2)
+        hl.addLayout(tb)
+        hl.addStretch()
+
+        hw = QVBoxLayout()
+        self.lbl_nfc = QLabel("● NFC: Đang kiểm tra...")
+        self.lbl_nfc.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.lbl_nfc.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+        self.lbl_qr = QLabel("● QR KAW: Đang kiểm tra...")
+        self.lbl_qr.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.lbl_qr.setStyleSheet("color: #0f766e; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+        hw.addWidget(self.lbl_nfc)
+        hw.addWidget(self.lbl_qr)
+        hl.addLayout(hw)
+        root.addWidget(hdr)
+
+        # Control Card
+        ctrl = QFrame()
+        ctrl.setObjectName("ctrl")
+        ctrl.setStyleSheet("#ctrl { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; }")
+        cl = QVBoxLayout(ctrl)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(10)
+
+        top_row = QHBoxLayout()
+        self.btn_activate = QPushButton("▶  KÍCH HOẠT KHÁM SỨC KHỎE (F9)")
+        self.btn_activate.setMinimumHeight(46)
+        self.btn_activate.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        self.btn_activate.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:10px;padding:0 20px;")
+        self.btn_activate.clicked.connect(self._toggle_activate)
+        top_row.addWidget(self.btn_activate, 1)
+
+        self.lbl_session = QLabel("Chưa kích hoạt — Nhấn Kích hoạt để tự tạo buổi điểm danh khám sức khỏe hôm nay")
+        self.lbl_session.setWordWrap(True)
+        self.lbl_session.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600; padding-left: 10px; background: transparent; border: none;")
+        top_row.addWidget(self.lbl_session, 1)
+        cl.addLayout(top_row)
+
+        opts_row = QHBoxLayout()
+        opts_row.setSpacing(14)
+        self.chk_swallow_hid = QCheckBox("Chặn ký tự thô QR KAW USB HID (không hiện mã lên Excel/phần mềm)")
+        self.chk_swallow_hid.setChecked(True)
+        self.chk_swallow_hid.stateChanged.connect(self._sync_hook_state)
+        self.chk_mark_examined = QCheckBox("Tự đánh dấu Đã khám & Ngày khám hôm nay")
+        self.chk_mark_examined.setChecked(True)
+        self.chk_on_top = QCheckBox("Luôn nổi trên cùng")
+        self.chk_on_top.stateChanged.connect(self._toggle_on_top)
+        opts_row.addWidget(self.chk_swallow_hid)
+        opts_row.addWidget(self.chk_mark_examined)
+        opts_row.addWidget(self.chk_on_top)
+        opts_row.addStretch()
+        cl.addLayout(opts_row)
+
+        com_row = QHBoxLayout()
+        com_row.setSpacing(8)
+        lbl_com = QLabel("Cổng COM QR KAW (tùy chọn):")
+        lbl_com.setStyleSheet("color: #475569; font-size: 11px; font-weight: 600;")
+        self.com_combo = QComboBox()
+        self.com_combo.currentIndexChanged.connect(self._on_com_changed)
+        self.baud_combo = QComboBox()
+        self.baud_combo.addItem("9600", 9600)
+        self.baud_combo.addItem("115200", 115200)
+        self.baud_combo.currentIndexChanged.connect(self._on_com_changed)
+        btn_ref = QPushButton("↻ Quét cổng COM")
+        btn_ref.clicked.connect(lambda: self._refresh_com_ports())
+        com_row.addWidget(lbl_com)
+        com_row.addWidget(self.com_combo, 1)
+        com_row.addWidget(self.baud_combo)
+        com_row.addWidget(btn_ref)
+        cl.addLayout(com_row)
+        root.addWidget(ctrl)
+
+        # Last Result Banner
+        self.res_card = QFrame()
+        self.res_card.setObjectName("resCard")
+        self.res_card.setStyleSheet("#resCard { background: #ffffff; border: 1px solid #e2e8f0; border-left: 5px solid #94a3b8; border-radius: 12px; }")
+        rl = QVBoxLayout(self.res_card)
+        rl.setContentsMargins(16, 12, 16, 12)
+        self.lbl_res_title = QLabel("Sẵn sàng — Nhấn Kích hoạt, sau đó đặt con trỏ vào ô Excel / phần mềm khám sức khỏe")
+        self.lbl_res_title.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+        self.lbl_res_title.setStyleSheet("color: #0f172a; background: transparent; border: none;")
+        self.lbl_res_sub = QLabel("Khi sinh viên chạm thẻ NFC hoặc quét QR KAW, máy sẽ tự điền chính xác: STT-Họ và tên rồi nhấn Enter (không hiện mã thô).")
+        self.lbl_res_sub.setStyleSheet("color: #64748b; font-size: 12px; background: transparent; border: none;")
+        rl.addWidget(self.lbl_res_title)
+        rl.addWidget(self.lbl_res_sub)
+        root.addWidget(self.res_card)
+
+        # History Table
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Thời gian", "Chuỗi đã gõ (STT-Tên)", "MSSV", "Nguồn", "Trạng thái / RFID"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.setShowGrid(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setStyleSheet(
+            "QTableWidget { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }"
+            "QTableWidget::item { border-bottom: 1px solid #f1f5f9; padding: 5px 8px; }"
+            "QHeaderView::section { background: #f8fafc; color: #475569; padding: 8px; border: none; border-bottom: 1px solid #e2e8f0; font-weight: 600; }"
+        )
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        root.addWidget(self.table, 1)
+
+        footer = QLabel("Phím tắt F9: Bật / Tạm dừng kích hoạt nhanh  •  © Copyright by Truong Minh Khiem")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        root.addWidget(footer)
+
+    def _toggle_on_top(self, state: int):
+        flags = self.windowFlags()
+        if state == Qt.CheckState.Checked.value:
+            self.setWindowFlags(flags | Qt.WindowType.WindowStaysOnTopHint)
+        else:
+            self.setWindowFlags(flags & ~Qt.WindowType.WindowStaysOnTopHint)
+        self.show()
+
+    def _refresh_com_ports(self, select_port: Optional[str] = None, select_baud: Optional[int] = None):
+        cur = select_port if select_port is not None else (self.com_combo.currentData() or "AUTO")
+        self.com_combo.blockSignals(True)
+        self.com_combo.clear()
+        self.com_combo.addItem("Tự động COM (KAW)", "AUTO")
+        self.com_combo.addItem("Chỉ USB HID (tắt COM)", "OFF")
+        for dev, desc in list_com_ports():
+            self.com_combo.addItem(f"{dev} — {desc[:30]}", dev)
+        idx = self.com_combo.findData(cur)
+        self.com_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.com_combo.blockSignals(False)
+
+        if select_baud is not None:
+            self.baud_combo.blockSignals(True)
+            bidx = self.baud_combo.findData(select_baud)
+            if bidx >= 0:
+                self.baud_combo.setCurrentIndex(bidx)
+            self.baud_combo.blockSignals(False)
+
+    def _on_com_changed(self, _idx: int):
+        port = str(self.com_combo.currentData() or "AUTO")
+        baud = int(self.baud_combo.currentData() or 9600)
+        cfg = load_config()
+        cfg["kaw_com_port"] = port
+        cfg["kaw_baud"] = baud
+        save_config(cfg)
+        if hasattr(self, "qr_thread"):
+            self.qr_thread.configure(port, baud)
+
+    def _sync_hook_state(self):
+        if hasattr(self, "hid_hook"):
+            self.hid_hook.set_capture(self.active, self.chk_swallow_hid.isChecked())
+
+    def _toggle_activate(self):
+        if self.active:
+            self.active = False
+            self.nfc_thread.set_active(False)
+            self.qr_thread.set_active(False)
+            self._sync_hook_state()
+            self.btn_activate.setText("▶  KÍCH HOẠT KHÁM SỨC KHỎE (F9)")
+            self.btn_activate.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:10px;padding:0 20px;")
+            self.lbl_session.setText("Đã tạm dừng đọc NFC & QR (nhấn Kích hoạt hoặc F9 để tiếp tục)")
+            self.lbl_session.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 600; padding-left: 10px;")
+            return
+
+        # Activate: auto-create/open today's Health Checkup Attendance Session
+        try:
+            res = self.http_session.post(
+                f"{self.auth_info['server_url']}/api/health-checkups/session/activate",
+                headers=self.auth_info["headers"],
+                json={},
+                timeout=12,
+            )
+            data = res.json()
+            if not res.ok or not data.get("success"):
+                QMessageBox.critical(self, "Không thể kích hoạt", data.get("message") or f"HTTP {res.status_code}")
+                return
+            sess = data.get("session") or {}
+            rnd = data.get("round") or {}
+            self.session_id = sess.get("id")
+            self.round_id = rnd.get("id")
+            self.session_name = sess.get("name") or "Khám sức khỏe sinh viên"
+        except Exception as e:
+            QMessageBox.critical(self, "Lỗi kết nối server", str(e))
+            return
+
+        self.active = True
+        self.nfc_thread.set_active(True)
+        self.qr_thread.set_active(True)
+        self._sync_hook_state()
+        play_beep("ok")
+
+        self.btn_activate.setText("■  ĐANG KÍCH HOẠT — NHẤN ĐỂ DỪNG (F9)")
+        self.btn_activate.setStyleSheet("background:#dc2626;color:white;border:none;border-radius:10px;padding:0 20px;")
+        self.lbl_session.setText(f"ĐANG HOẠT ĐỘNG • Buổi: {self.session_name}")
+        self.lbl_session.setStyleSheet("color: #059669; font-size: 12px; font-weight: 700; padding-left: 10px;")
+        self.res_card.setStyleSheet("#resCard { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; border-radius: 12px; }")
+        self.lbl_res_title.setText("Đã kích hoạt! Hãy đặt con trỏ chuột vào ô cần nhập (Excel / HIS)...")
+        self.lbl_res_sub.setText("Chạm thẻ NFC hoặc quét QR KAW — máy sẽ tự gõ STT-Họ và tên rồi Enter.")
+
+    def _on_nfc_status(self, msg: str, ready: bool):
+        self.lbl_nfc.setText(f"● {msg}")
+        self.lbl_nfc.setStyleSheet(f"color: {'#059669' if ready else '#64748b'}; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+
+    def _on_qr_status(self, msg: str, ready: bool):
+        self.lbl_qr.setText(f"● {msg}")
+        self.lbl_qr.setStyleSheet(f"color: {'#0f766e' if ready else '#d97706'}; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+
+    def _on_nfc_uid(self, uid: str, _reader: str):
+        if not self.active:
+            return
+        self._dispatch_scan("NFC", uid)
+
+    def _on_qr_scanned(self, qr_text: str, _source: str):
+        if not self.active:
+            return
+        self._dispatch_scan("QR", qr_text)
+
+    def _dispatch_scan(self, mode: str, value: str):
+        w = HealthScanWorker(
+            self.http_session,
+            self.auth_info["server_url"],
+            self.auth_info["headers"],
+            mode,
+            value,
+            self.session_id,
+            self.round_id,
+            self.chk_mark_examined.isChecked(),
+        )
+        w.finished.connect(self._on_scan_finished)
+        self.workers.append(w)
+        w.start()
+
+    def _on_scan_finished(self, res: dict):
+        now_str = datetime.now().strftime("%H:%M:%S")
+        if res.get("ok"):
+            kb_text = res["keyboardText"]
+            # Type STT-FullName + Enter via Windows Unicode SendInput (zero raw code shown!)
+            type_unicode_and_enter(kb_text, press_enter=True)
+            play_beep("ok")
+            self.scan_count += 1
+
+            self.res_card.setStyleSheet("#resCard { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #059669; border-radius: 12px; }")
+            self.lbl_res_title.setText(f"Đã gõ: {kb_text}  [Enter]   (Tổng: {self.scan_count})")
+            self.lbl_res_sub.setText(f"MSSV: {res['studentNo']}  •  Nguồn: {res['mode']}  •  {res['rfidNote']}")
+
+            self.table.insertRow(0)
+            for col, val in enumerate([now_str, kb_text, res["studentNo"], res["mode"], res["rfidNote"]]):
+                it = QTableWidgetItem(str(val))
+                if col == 1:
+                    f = it.font()
+                    f.setBold(True)
+                    it.setFont(f)
+                    it.setForeground(QColor("#0f766e"))
+                self.table.setItem(0, col, it)
+        else:
+            play_beep("err")
+            msg = res.get("message") or "Không tìm thấy sinh viên"
+            self.res_card.setStyleSheet("#resCard { background: #fef2f2; border: 1px solid #fecaca; border-left: 5px solid #dc2626; border-radius: 12px; }")
+            self.lbl_res_title.setText(f"Không nhận diện được ({res.get('mode', '')})")
+            self.lbl_res_sub.setText(msg)
+
+            self.table.insertRow(0)
+            for col, val in enumerate([now_str, "—", "—", res.get("mode", ""), msg]):
+                it = QTableWidgetItem(str(val))
+                if col == 4:
+                    it.setForeground(QColor("#dc2626"))
+                self.table.setItem(0, col, it)
+
+    def closeEvent(self, event):
+        self.active = False
+        if hasattr(self, "hid_hook"):
+            self.hid_hook.stop()
+        if hasattr(self, "nfc_thread"):
+            self.nfc_thread.stop()
+        if hasattr(self, "qr_thread"):
+            self.qr_thread.stop()
+        event.accept()
+
+
+def apply_light_theme(app: QApplication):
+    app.setStyle("Fusion")
+    pal = QPalette()
+    pal.setColor(QPalette.ColorRole.Window, QColor("#f8fafc"))
+    pal.setColor(QPalette.ColorRole.WindowText, QColor("#0f172a"))
+    pal.setColor(QPalette.ColorRole.Base, QColor("#ffffff"))
+    pal.setColor(QPalette.ColorRole.Text, QColor("#0f172a"))
+    pal.setColor(QPalette.ColorRole.Button, QColor("#ffffff"))
+    pal.setColor(QPalette.ColorRole.ButtonText, QColor("#0f172a"))
+    pal.setColor(QPalette.ColorRole.Highlight, QColor("#0f766e"))
+    pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+    app.setPalette(pal)
+    app.setStyleSheet(
+        """
+        QMainWindow, QDialog, QWidget { background-color: #f8fafc; color: #0f172a; font-family: "Segoe UI"; }
+        QLineEdit, QComboBox { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; }
+        QPushButton { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; }
+        QPushButton:hover { background: #f1f5f9; }
+        """
+    )
+
+
+def main():
+    app = QApplication(sys.argv)
+    apply_light_theme(app)
+    logo_path = resource_path(os.path.join("assets", "logo_hcmue.png"))
+    if os.path.exists(logo_path):
+        app.setWindowIcon(QIcon(logo_path))
+
+    cfg = load_config()
+    http_session = requests.Session()
+    dlg = AuthDialog(cfg, http_session)
+    if dlg.exec() != QDialog.DialogCode.Accepted:
+        sys.exit(0)
+
+    win = HealthDesktopWindow(dlg.auth_info, http_session)
+    win.show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
