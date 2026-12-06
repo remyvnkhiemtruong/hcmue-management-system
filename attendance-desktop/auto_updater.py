@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 HCMUE Desktop Auto-Updater (Windows, macOS, Ubuntu Linux)
 © Copyright 2026 by Truong Minh Khiem
@@ -19,7 +19,7 @@ from typing import Optional, Tuple
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 
 
 def _parse_version(ver: str) -> Tuple[int, ...]:

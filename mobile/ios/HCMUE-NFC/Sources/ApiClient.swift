@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 struct AttendanceRoundItem: Identifiable, Codable, Hashable {
     let id: String
@@ -40,7 +40,7 @@ struct ScanResponseItem: Identifiable {
 }
 
 final class HcmueApiClient: ObservableObject {
-    static let appVersion = "1.3.2"
+    static let appVersion = "1.3.3"
 
     @Published var serverURL: String = UserDefaults.standard.string(forKey: "hcmue_server_url") ?? "https://tinhnguyen.tmkhiem.id.vn"
     @Published var isAuthenticated: Bool = false

@@ -1,4 +1,4 @@
-import express from 'express';
+﻿import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -135,7 +135,7 @@ export function createApp() {
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     res.json({
       success: true,
-      latestVersion: '1.3.2',
+      latestVersion: '1.3.3',
       releaseDate: '2026-12-07',
       releaseNotes:
         'Bổ sung tự động cập nhật trên Windows/macOS/Ubuntu, kiểm tra cập nhật trên Android/iOS, đồng bộ giao diện và kế thừa 148 hoạt động tình nguyện.',
