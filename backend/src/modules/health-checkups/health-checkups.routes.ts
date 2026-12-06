@@ -810,6 +810,24 @@ router.get('/logs', requireAdmin, requireHealthAccess, async (req, res) => {
   });
 });
 
+const EXPORT_SPECIALTIES: Array<{ key: string; label: string }> = [
+  { key: 'mat', label: 'Mắt' },
+  { key: 'rangHamMat', label: 'Răng Hàm Mặt' },
+  { key: 'taiMuiHong', label: 'Tai Mũi Họng' },
+  { key: 'tuanHoan', label: 'Tuần hoàn' },
+  { key: 'hoHap', label: 'Hô hấp' },
+  { key: 'tieuHoa', label: 'Tiêu hóa' },
+  { key: 'daLieu', label: 'Da liễu' },
+  { key: 'ngoaiKhoa', label: 'Ngoại khoa' },
+  { key: 'noiTiet', label: 'Nội tiết' },
+  { key: 'coXuongKhop', label: 'Cơ xương khớp' },
+  { key: 'thanKinh', label: 'Thần kinh' },
+  { key: 'tamThan', label: 'Tâm thần' },
+  { key: 'thanTietNieu', label: 'Thận - Tiết niệu' },
+  { key: 'sanKhoa', label: 'Sản khoa' },
+  { key: 'phuKhoa', label: 'Phụ khoa' },
+];
+
 router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền xuất toàn bộ danh sách Excel' });
@@ -822,87 +840,196 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
   });
 
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Khám sức khỏe');
+  wb.creator = 'HCMUE Management System';
+  wb.created = new Date();
 
-  ws.columns = [
-    { header: 'STT', key: 'stt', width: 8 },
-    { header: 'Đã khám', key: 'isExamined', width: 10 },
-    { header: 'Mã số SV', key: 'studentNo', width: 16 },
-    { header: 'Lớp', key: 'className', width: 18 },
-    { header: 'Ngày khám', key: 'examDate', width: 13 },
-    { header: 'CCCD/CMND', key: 'cccd', width: 15 },
-    { header: 'Họ và tên', key: 'fullName', width: 26 },
-    { header: 'Ngày sinh', key: 'dob', width: 13 },
-    { header: 'Giới tính', key: 'gender', width: 10 },
-    { header: 'Dân tộc', key: 'ethnicity', width: 11 },
-    { header: 'SĐT', key: 'phone', width: 14 },
-    { header: 'Chỗ ở hiện tại', key: 'address', width: 32 },
-    { header: 'Tỉnh/TP', key: 'province', width: 22 },
-    { header: 'Phường/Xã', key: 'ward', width: 20 },
-    { header: 'Chiều cao (cm)', key: 'heightCm', width: 14 },
-    { header: 'Cân nặng (kg)', key: 'weightKg', width: 14 },
-    { header: 'Nhịp thở', key: 'respiratoryRate', width: 10 },
-    { header: 'Mạch', key: 'pulse', width: 10 },
-    { header: 'HA tâm thu', key: 'bpSystolic', width: 12 },
-    { header: 'HA tâm trương', key: 'bpDiastolic', width: 14 },
-    { header: 'Thị lực KK (MP)', key: 'vUr', width: 14 },
-    { header: 'Thị lực KK (MT)', key: 'vUl', width: 14 },
-    { header: 'Thị lực CK (MP)', key: 'vCr', width: 14 },
-    { header: 'Thị lực CK (MT)', key: 'vCl', width: 14 },
-    { header: 'Mắt (ICD)', key: 'mat', width: 14 },
-    { header: 'Tai Mũi Họng (ICD)', key: 'tmh', width: 18 },
-    { header: 'Răng Hàm Mặt (ICD)', key: 'rhm', width: 18 },
-    { header: 'Chẩn đoán khác (ICD)', key: 'other', width: 28 },
+  const ws = wb.addWorksheet('ThongTinHanhChinh', {
+    views: [{ state: 'frozen', xSplit: 3, ySplit: 2 }],
+  });
+
+  // Column widths (41 columns: A..AO)
+  const colWidths = [
+    7, 9, 16, 18, 13, 16, 26, 13, 10, 13, 14, 30, 18, 20, // A..N (14 admin cols)
+    11, 11, 9, 10, 10, 10, 10, 12, 12, 12, 12,            // O..Y (11 vital/vision cols)
+    14, 15, 15, 14, 13, 14, 14, 14, 14, 15, 14, 14, 15, 13, 13, // Z..AN (15 specialties)
+    24,                                                    // AO (lastEditedBy)
   ];
+  colWidths.forEach((w, i) => {
+    ws.getColumn(i + 1).width = w;
+  });
 
-  ws.getRow(1).font = { bold: true };
+  // Row 1: Group headers
+  const row1 = ws.getRow(1);
+  row1.height = 24;
+  ws.mergeCells('A1:N1');
+  ws.getCell('A1').value = 'THÔNG TIN HÀNH CHÍNH';
+  ws.mergeCells('O1:Y1');
+  ws.getCell('O1').value = 'CHỈ SỐ THỂ LỰC & THỊ LỰC';
+  ws.mergeCells('Z1:AN1');
+  ws.getCell('Z1').value = 'CHẨN ĐOÁN 15 CHUYÊN KHOA (ICD-10 TT06/2026)';
+  ws.getCell('AO1').value = 'THEO DÕI';
 
-  for (const r of rows) {
-    const diag = (r.diagnoses && typeof r.diagnoses === 'object' ? (r.diagnoses as Record<string, string>) : {}) || {};
-    const otherParts: string[] = [];
-    for (const [k, v] of Object.entries(diag)) {
-      if (!v || k === 'mat' || k === 'taiMuiHong' || k === 'rangHamMat') continue;
-      otherParts.push(`${k}: ${v}`);
+  const groupStyles: Array<{ from: number; to: number; bg: string; fg: string }> = [
+    { from: 1, to: 14, bg: 'FFDCE6F1', fg: 'FF1E3A5F' },
+    { from: 15, to: 25, bg: 'FFE2EFDA', fg: 'FF166534' },
+    { from: 26, to: 40, bg: 'FFE0F2FE', fg: 'FF0F766E' },
+    { from: 41, to: 41, bg: 'FFF1F5F9', fg: 'FF334155' },
+  ];
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  };
+  for (const gs of groupStyles) {
+    for (let c = gs.from; c <= gs.to; c++) {
+      const cell = row1.getCell(c);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: gs.bg } };
+      cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: gs.fg } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = thinBorder;
     }
-    ws.addRow({
-      stt: r.stt ?? '',
-      isExamined: r.isExamined ? 'x' : '',
-      studentNo: r.studentNo,
-      className: r.className || '',
-      examDate: formatDateVN(r.examDate),
-      cccd: r.cccd || '',
-      fullName: r.fullName,
-      dob: r.dob || '',
-      gender: r.gender || '',
-      ethnicity: r.ethnicity || '',
-      phone: r.phone || '',
-      address: r.address || '',
-      province: r.province || '',
-      ward: r.ward || '',
-      heightCm: r.heightCm ?? '',
-      weightKg: r.weightKg ?? '',
-      respiratoryRate: r.respiratoryRate ?? '',
-      pulse: r.pulse ?? '',
-      bpSystolic: r.bpSystolic ?? '',
-      bpDiastolic: r.bpDiastolic ?? '',
-      vUr: r.visionUncorrectedRight || '',
-      vUl: r.visionUncorrectedLeft || '',
-      vCr: r.visionCorrectedRight || '',
-      vCl: r.visionCorrectedLeft || '',
-      mat: diag.mat || '',
-      tmh: diag.taiMuiHong || '',
-      rhm: diag.rangHamMat || '',
-      other: otherParts.join('; '),
-    });
   }
 
-  const buffer = await wb.xlsx.writeBuffer();
-  const utf8Name = 'Danh sách khám sức khỏe sinh viên HCMUE.xlsx';
+  // Row 2: Column headers
+  const headers = [
+    'STT', 'Đã khám', 'Mã số SV', 'Lớp', 'Ngày khám', 'Số CMND/CCCD', 'Họ và tên',
+    'Ngày sinh', 'Giới tính', 'Dân tộc', 'Số điện thoại', 'Chỗ ở hiện tại', 'Phường/Xã', 'Tỉnh/TP',
+    'Cao (cm)', 'Nặng (kg)', 'BMI', 'Nhịp thở', 'Mạch', 'HA TT', 'HA TTr',
+    'TL KK (MP)', 'TL KK (MT)', 'TL CK (MP)', 'TL CK (MT)',
+    ...EXPORT_SPECIALTIES.map((s) => s.label),
+    'Người cập nhật cuối',
+  ];
+  const row2 = ws.getRow(2);
+  row2.height = 24;
+  headers.forEach((h, idx) => {
+    const cell = row2.getCell(idx + 1);
+    cell.value = h;
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = thinBorder;
+  });
+
+  ws.autoFilter = { from: { row: 2, column: 1 }, to: { row: 2, column: headers.length } };
+
+  // Text number format for MSSV, CCCD, Phone to preserve leading zeros
+  ws.getColumn(3).numFmt = '@';
+  ws.getColumn(6).numFmt = '@';
+  ws.getColumn(11).numFmt = '@';
+
+  // Aggregate stats for Sheet 2 while writing Sheet 1
+  let examinedCount = 0;
+  const dateCounts = new Map<string, number>();
+  const specCounts = new Map<string, number>();
+  for (const sp of EXPORT_SPECIALTIES) specCounts.set(sp.key, 0);
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.isExamined) examinedCount++;
+    const dateVn = formatDateVN(r.examDate);
+    if (dateVn) dateCounts.set(dateVn, (dateCounts.get(dateVn) || 0) + 1);
+
+    const diag = (r.diagnoses && typeof r.diagnoses === 'object' ? (r.diagnoses as Record<string, string>) : {}) || {};
+    const specVals = EXPORT_SPECIALTIES.map((sp) => {
+      const v = String(diag[sp.key] || '').trim();
+      if (v) specCounts.set(sp.key, (specCounts.get(sp.key) || 0) + 1);
+      return v;
+    });
+
+    let bmiVal: number | string = '';
+    if (r.heightCm && r.weightKg && r.heightCm > 50) {
+      const hm = r.heightCm / 100;
+      bmiVal = Number((r.weightKg / (hm * hm)).toFixed(1));
+    }
+
+    const excelRow = ws.addRow([
+      r.stt ?? i + 1,
+      r.isExamined ? 'x' : '',
+      r.studentNo || '',
+      r.className || '',
+      dateVn,
+      r.cccd || '',
+      r.fullName || '',
+      r.dob || '',
+      r.gender || '',
+      r.ethnicity || '',
+      r.phone || '',
+      r.address || '',
+      r.ward || '',
+      r.province || '',
+      r.heightCm ?? '',
+      r.weightKg ?? '',
+      bmiVal,
+      r.respiratoryRate ?? '',
+      r.pulse ?? '',
+      r.bpSystolic ?? '',
+      r.bpDiastolic ?? '',
+      r.visionUncorrectedRight || '',
+      r.visionUncorrectedLeft || '',
+      r.visionCorrectedRight || '',
+      r.visionCorrectedLeft || '',
+      ...specVals,
+      r.lastEditedBy || '',
+    ]);
+    excelRow.font = { name: 'Calibri', size: 10 };
+    excelRow.getCell(1).alignment = { horizontal: 'center' };
+    excelRow.getCell(2).alignment = { horizontal: 'center' };
+    excelRow.getCell(5).alignment = { horizontal: 'center' };
+    excelRow.getCell(9).alignment = { horizontal: 'center' };
+    excelRow.getCell(17).alignment = { horizontal: 'center' };
+    if (r.isExamined) {
+      excelRow.getCell(2).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF15803D' } };
+    }
+  }
+
+  // Sheet 2: Executive Summary (ThongKeTongHop)
+  const wsSum = wb.addWorksheet('ThongKeTongHop');
+  wsSum.columns = [
+    { header: 'Chỉ tiêu thống kê', key: 'label', width: 38 },
+    { header: 'Số lượng', key: 'count', width: 16 },
+    { header: 'Tỷ lệ (%)', key: 'pct', width: 14 },
+  ];
+  wsSum.getRow(1).font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  wsSum.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
+
+  const totalRows = rows.length;
+  const pct = (n: number) => (totalRows > 0 ? `${((n / totalRows) * 100).toFixed(1)}%` : '0.0%');
+  wsSum.addRow({ label: 'Tổng số sinh viên xuất Excel', count: totalRows, pct: '100.0%' });
+  wsSum.addRow({ label: 'Đã khám sức khỏe (x)', count: examinedCount, pct: pct(examinedCount) });
+  wsSum.addRow({ label: 'Chưa khám sức khỏe', count: totalRows - examinedCount, pct: pct(totalRows - examinedCount) });
+  wsSum.addRow({ label: '', count: '', pct: '' });
+
+  const spHdr = wsSum.addRow({ label: 'THỐNG KÊ THEO 15 CHUYÊN KHOA (CÓ MÃ BỆNH ICD-10)', count: 'Số SV', pct: 'Tỷ lệ' });
+  spHdr.font = { bold: true, color: { argb: 'FF0F766E' } };
+  for (const sp of EXPORT_SPECIALTIES) {
+    const cnt = specCounts.get(sp.key) || 0;
+    wsSum.addRow({ label: sp.label, count: cnt, pct: pct(cnt) });
+  }
+
+  if (dateCounts.size > 0) {
+    wsSum.addRow({ label: '', count: '', pct: '' });
+    const dtHdr = wsSum.addRow({ label: 'THỐNG KÊ THEO NGÀY KHÁM', count: 'Số SV', pct: 'Tỷ lệ' });
+    dtHdr.font = { bold: true, color: { argb: 'FF1E3A5F' } };
+    for (const [d, cnt] of Array.from(dateCounts.entries()).sort((a, b) => b[1] - a[1])) {
+      wsSum.addRow({ label: `Ngày ${d}`, count: cnt, pct: pct(cnt) });
+    }
+  }
+
+  // Dynamic filename reflecting active filters
+  const statusTag = String(req.query.status || 'ALL').toUpperCase();
+  const statusLabel = statusTag === 'EXAMINED' ? 'Da-kham' : statusTag === 'NOT_EXAMINED' ? 'Chua-kham' : 'Tat-ca';
+  const dateTag = req.query.examDate ? `-${String(req.query.examDate).replace(/[^0-9-]/g, '')}` : '';
+  const classTag = req.query.className ? `-${String(req.query.className).trim().replace(/[^a-zA-Z0-9._-]/g, '_')}` : '';
+  const asciiName = `Kham-suc-khoe-HCMUE-${statusLabel}${dateTag}${classTag}.xlsx`;
+  const utf8Name = `Khám sức khỏe HCMUE (${statusTag === 'EXAMINED' ? 'Đã khám' : statusTag === 'NOT_EXAMINED' ? 'Chưa khám' : 'Tất cả'}${req.query.examDate ? ` - ${req.query.examDate}` : ''}${req.query.className ? ` - Lớp ${String(req.query.className).trim()}` : ''}).xlsx`;
   const encoded = encodeURIComponent(utf8Name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+
+  const buffer = await wb.xlsx.writeBuffer();
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="danh-sach-kham-suc-khoe-hcmue.xlsx"; filename*=UTF-8''${encoded}`
+    `attachment; filename="${asciiName}"; filename*=UTF-8''${encoded}`
   );
   res.send(Buffer.from(buffer));
 });
