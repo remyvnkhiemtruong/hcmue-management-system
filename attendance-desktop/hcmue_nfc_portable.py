@@ -524,15 +524,13 @@ class SessionsFetchWorker(QThread):
     def run(self):
         try:
             res = self.session.get(
-                f"{self.server_url}/api/attendance/sessions",
+                f"{self.server_url}/api/attendance/sessions?status=OPEN",
                 headers=self.headers,
                 timeout=10,
             )
             data = res.json()
             if res.ok and data.get("success"):
-                items = data.get("data", [])
-                # Sort OPEN sessions first, preserving chronological newest-first within each group
-                items.sort(key=lambda s: 0 if s.get("status") == "OPEN" else 1)
+                items = [s for s in data.get("data", []) if s.get("status") == "OPEN"]
                 self.loaded.emit(items, "")
             else:
                 self.loaded.emit([], data.get("message") or f"HTTP {res.status_code}")

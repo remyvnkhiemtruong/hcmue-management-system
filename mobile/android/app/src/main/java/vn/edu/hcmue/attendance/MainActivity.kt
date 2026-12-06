@@ -1034,7 +1034,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
     private fun fetchSessions() {
         ioExecutor.execute {
             try {
-                val rb = Request.Builder().url("$serverUrl/api/attendance/sessions")
+                val rb = Request.Builder().url("$serverUrl/api/attendance/sessions?status=OPEN")
                 deviceToken?.let { rb.header("x-device-token", it) }
                 httpClient.newCall(rb.build()).execute().use { res ->
                     if (!res.isSuccessful) return@use
@@ -1070,8 +1070,8 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             )
                         )
                     }
-                    // Sort OPEN sessions first, keeping newest-first order within each group
-                    parsed.sortBy { if (it.status == "OPEN") 0 else 1 }
+                    // Only show active (OPEN) sessions; finished sessions are hidden
+                    parsed.retainAll { it.status == "OPEN" }
                     val openCount = parsed.count { it.status == "OPEN" }
                     val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     uiHandler.post {
