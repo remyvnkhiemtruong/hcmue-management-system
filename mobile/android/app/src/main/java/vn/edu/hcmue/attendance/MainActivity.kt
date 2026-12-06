@@ -309,6 +309,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             Toast.makeText(this, "Ứng dụng đang ở phiên bản mới nhất (v$appVersion).", Toast.LENGTH_SHORT).show()
                         }
                     }
+                    Unit
                 }
             } catch (_: Exception) {
                 if (manual) {
@@ -1101,6 +1102,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             syncRoundButtons()
                         }
                     }
+                    Unit
                 }
             } catch (_: Exception) {
             }
@@ -1159,6 +1161,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                         }
                         renderSummaryPage()
                     }
+                    Unit
                 }
             } catch (_: Exception) {
             }
