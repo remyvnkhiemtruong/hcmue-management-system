@@ -131,6 +131,36 @@ export function createApp() {
   app.use('/api/import', importRoutes);
   app.use('/api/rooms', roomsRoutes);
   app.use('/api/health-checkups', healthCheckupsRoutes);
+  app.get('/api/app-version', (req, res) => {
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    res.json({
+      success: true,
+      latestVersion: '1.3.2',
+      releaseDate: '2026-12-07',
+      releaseNotes:
+        'Bổ sung tự động cập nhật trên Windows/macOS/Ubuntu, kiểm tra cập nhật trên Android/iOS, đồng bộ giao diện và kế thừa 148 hoạt động tình nguyện.',
+      downloads: {
+        windows: {
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe`,
+        },
+        macos: {
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip`,
+        },
+        linux: {
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz`,
+        },
+        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk`,
+        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa`,
+      },
+    });
+  });
+
   app.use('/api', systemRoutes);
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

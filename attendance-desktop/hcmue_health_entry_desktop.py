@@ -891,6 +891,11 @@ def main():
     cfg = load_config()
     http_session = requests.Session()
     dlg = LoginDialog(cfg, http_session)
+    try:
+        from auto_updater import schedule_auto_update
+        schedule_auto_update(dlg, cfg.get("server_url") or DEFAULT_SERVER_URL, "health_entry", delay_ms=800)
+    except Exception:
+        pass
     if dlg.exec() != QDialog.DialogCode.Accepted:
         sys.exit(0)
 

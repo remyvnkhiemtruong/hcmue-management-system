@@ -40,6 +40,8 @@ struct ScanResponseItem: Identifiable {
 }
 
 final class HcmueApiClient: ObservableObject {
+    static let appVersion = "1.3.2"
+
     @Published var serverURL: String = UserDefaults.standard.string(forKey: "hcmue_server_url") ?? "https://tinhnguyen.tmkhiem.id.vn"
     @Published var isAuthenticated: Bool = false
     @Published var accountLabel: String = ""
@@ -49,6 +51,9 @@ final class HcmueApiClient: ObservableObject {
     @Published var lastResult: ScanResponseItem?
     @Published var history: [ScanResponseItem] = []
     @Published var errorMessage: String?
+    @Published var updateMessage: String?
+    @Published var updateDownloadURL: URL?
+    @Published var showUpdateAlert: Bool = false
 
     private var deviceToken: String = UserDefaults.standard.string(forKey: "hcmue_device_token") ?? ""
     private let urlSession: URLSession
@@ -76,6 +81,62 @@ final class HcmueApiClient: ObservableObject {
     private func cleanBase() -> String {
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+    }
+
+    private func isNewerVersion(_ remote: String, than local: String) -> Bool {
+        let rParts = remote.split(separator: ".").map { Int($0) ?? 0 }
+        let lParts = local.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(rParts.count, lParts.count)
+        for i in 0..<count {
+            let rv = i < rParts.count ? rParts[i] : 0
+            let lv = i < lParts.count ? lParts[i] : 0
+            if rv != lv { return rv > lv }
+        }
+        return false
+    }
+
+    func checkForUpdate(manual: Bool) async {
+        guard let req = makeRequest(path: "/api/app-version", method: "GET") else { return }
+        do {
+            let (data, resp) = try await urlSession.data(for: req)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard status >= 200 && status < 300,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let latest = json["latestVersion"] as? String else {
+                if manual {
+                    await MainActor.run {
+                        self.updateDownloadURL = nil
+                        self.updateMessage = "Không thể kiểm tra phiên bản mới từ máy chủ."
+                        self.showUpdateAlert = true
+                    }
+                }
+                return
+            }
+            if isNewerVersion(latest, than: Self.appVersion) {
+                let notes = (json["releaseNotes"] as? String) ?? ""
+                let downloads = json["downloads"] as? [String: Any]
+                let iosUrlStr = (downloads?["ios"] as? String) ?? "\(cleanBase())/downloads/HCMUE-DiemDanh-iOS.ipa"
+                await MainActor.run {
+                    self.updateDownloadURL = URL(string: iosUrlStr)
+                    self.updateMessage = "Đã có phiên bản mới v\(latest) (hiện tại v\(Self.appVersion)).\n\(notes)"
+                    self.showUpdateAlert = true
+                }
+            } else if manual {
+                await MainActor.run {
+                    self.updateDownloadURL = nil
+                    self.updateMessage = "Ứng dụng đang ở phiên bản mới nhất (v\(Self.appVersion))."
+                    self.showUpdateAlert = true
+                }
+            }
+        } catch {
+            if manual {
+                await MainActor.run {
+                    self.updateDownloadURL = nil
+                    self.updateMessage = "Lỗi kết nối khi kiểm tra cập nhật."
+                    self.showUpdateAlert = true
+                }
+            }
+        }
     }
 
     private func makeRequest(path: String, method: String = "GET", body: [String: Any]? = nil) -> URLRequest? {

@@ -26,7 +26,7 @@ struct ContentView: View {
                     scannerView
                 }
 
-                Text("© Copyright by Truong Minh Khiem")
+                Text("© Copyright 2026 by Truong Minh Khiem • v\(HcmueApiClient.appVersion)")
                     .font(.caption2)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 8)
@@ -35,12 +35,28 @@ struct ContentView: View {
             .navigationTitle("HCMUE NFC")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cập nhật") {
+                        Task { await api.checkForUpdate(manual: true) }
+                    }
+                    .font(.caption)
+                }
                 if api.isAuthenticated {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button("Đăng xuất") { api.logout() }
                             .font(.caption)
                     }
                 }
+            }
+            .alert("Kiểm tra cập nhật", isPresented: $api.showUpdateAlert) {
+                if let url = api.updateDownloadURL {
+                    Button("Tải bản mới") {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                Button("Đóng", role: .cancel) {}
+            } message: {
+                Text(api.updateMessage ?? "")
             }
         }
         .onChange(of: pendingCallbackURL) { newValue in
@@ -49,6 +65,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            Task { await api.checkForUpdate(manual: false) }
             if let cb = pendingCallbackURL {
                 triggerCallbackScan(callbackURL: cb)
             } else if api.isAuthenticated {

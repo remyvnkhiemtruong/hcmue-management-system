@@ -1,9 +1,11 @@
 package vn.edu.hcmue.attendance
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
@@ -77,6 +79,7 @@ data class SummaryItem(
 class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private val defaultServer = "https://tinhnguyen.tmkhiem.id.vn"
+    private val appVersion = "1.3.2"
     private val prefs by lazy { getSharedPreferences("hcmue_attendance", Context.MODE_PRIVATE) }
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -165,6 +168,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
         setContentView(buildMainUi())
         updateNfcStatusLabel()
+        checkForUpdate(manual = false)
 
         if (!deviceToken.isNullOrBlank()) {
             isLoggedIn = true
@@ -256,6 +260,66 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private fun currentSession(): SessionItem? = sessionsList.firstOrNull { it.id == selectedSessionId }
 
+    private fun isNewerVersion(remote: String, local: String): Boolean {
+        val r = remote.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+        val l = local.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+        val n = maxOf(r.size, l.size)
+        for (i in 0 until n) {
+            val rv = if (i < r.size) r[i] else 0
+            val lv = if (i < l.size) l[i] else 0
+            if (rv != lv) return rv > lv
+        }
+        return false
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        val base = serverUrl.trimEnd('/')
+        ioExecutor.execute {
+            try {
+                val req = Request.Builder().url("$base/api/app-version").get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string() ?: "{}"
+                    if (!resp.isSuccessful) {
+                        if (manual) {
+                            uiHandler.post {
+                                Toast.makeText(this, "Không thể kiểm tra cập nhật từ máy chủ.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        return@execute
+                    }
+                    val obj = JSONObject(raw)
+                    val latest = obj.optString("latestVersion", "")
+                    val notes = obj.optString("releaseNotes", "")
+                    val downloads = obj.optJSONObject("downloads")
+                    val apkUrl = downloads?.optString("android", "")?.ifBlank { "$base/downloads/HCMUE-DiemDanh-Android.apk" }
+                        ?: "$base/downloads/HCMUE-DiemDanh-Android.apk"
+                    if (latest.isNotBlank() && isNewerVersion(latest, appVersion)) {
+                        uiHandler.post {
+                            AlertDialog.Builder(this)
+                                .setTitle("Có phiên bản mới v$latest")
+                                .setMessage("Phiên bản hiện tại: v$appVersion\n\n$notes")
+                                .setPositiveButton("Tải bản mới") { _, _ ->
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                }
+                                .setNegativeButton("Để sau", null)
+                                .show()
+                        }
+                    } else if (manual) {
+                        uiHandler.post {
+                            Toast.makeText(this, "Ứng dụng đang ở phiên bản mới nhất (v$appVersion).", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                if (manual) {
+                    uiHandler.post {
+                        Toast.makeText(this, "Lỗi kết nối khi kiểm tra cập nhật.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
     private fun buildMainUi(): View {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F8FAFC"))
@@ -282,6 +346,12 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             setTextColor(Color.parseColor("#0F172A"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val btnUpdate = Button(this).apply {
+            text = "Cập nhật"
+            isAllCaps = false
+            textSize = 12f
+            setOnClickListener { checkForUpdate(manual = true) }
+        }
         val btnAuth = Button(this).apply {
             text = "Tài khoản"
             isAllCaps = false
@@ -289,6 +359,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             setOnClickListener { showAuthDialog() }
         }
         titleRow.addView(title)
+        titleRow.addView(btnUpdate)
         titleRow.addView(btnAuth)
         header.addView(titleRow)
 
