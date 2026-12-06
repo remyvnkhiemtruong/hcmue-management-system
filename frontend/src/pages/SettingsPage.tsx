@@ -72,30 +72,29 @@ export default function SettingsPage() {
     { id: 'SECURITY', label: 'Bảo mật & Mật khẩu', icon: KeyRound },
     { id: 'DISPLAY', label: 'Giao diện & Âm thanh', icon: Volume2 },
     { id: 'ATTENDANCE', label: 'Điểm danh & Tình nguyện', icon: CalendarCheck },
-    { id: 'DOWNLOADS', label: 'Tải công cụ (EXE / APK)', icon: Download },
+    { id: 'DOWNLOADS', label: 'Tải công cụ', icon: Download },
     { id: 'INTEGRATION', label: 'Trạng thái hệ thống', icon: Database },
   ] as const;
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Sliders className="w-5 h-5 text-[#1e3a5f]" /> Cài đặt hệ thống
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+          Cài đặt hệ thống
         </h1>
-        <p className="text-xs text-slate-500">Quản lý bảo mật, giao diện, quy tắc điểm danh, ngày tình nguyện và tích hợp dữ liệu</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex flex-wrap gap-6 border-b border-slate-200 dark:border-slate-800">
         {tabs.map((t) => {
           const Icon = t.icon;
           return (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
                 tab === t.id
-                  ? 'bg-[#1e3a5f] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               <Icon className="w-3.5 h-3.5" /> {t.label}
@@ -139,7 +138,7 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between">
             <div>
               <div className="font-bold text-slate-900 dark:text-white">Âm thanh phản hồi khi quét</div>
-              <div className="text-slate-500">Phát tiếng beep khi quét NFC / QR thành công hoặc trùng lặp</div>
+              <div className="text-slate-500 dark:text-slate-400">Phát âm báo khi quét thẻ NFC hoặc mã QR</div>
             </div>
             <button
               type="button"
@@ -269,115 +268,115 @@ export default function SettingsPage() {
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Chạy trực tiếp trên máy tính Windows, không cần cài đặt. Hỗ trợ đầu đọc <strong>ACR1252U (PC/SC)</strong>, chọn buổi &amp; lượt điểm danh <strong>Vào / Ra</strong>, và tự động làm cầu nối quét ACR1252 trực tiếp trên trình duyệt Web PC (<code className="font-mono">ws://127.0.0.1:8765</code>).
+                  Ứng dụng máy tính Windows hỗ trợ đầu đọc thẻ <strong>ACR1252U</strong>, chọn buổi và lượt điểm danh <strong>Đầu ca / Cuối ca</strong>, kết nối trực tiếp với trình duyệt.
                 </p>
               </div>
               <a
                 href="/downloads/HCMUE-NFC-Portable.exe"
                 download="HCMUE-NFC-Portable.exe"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium transition"
               >
-                <Download className="w-4 h-4" /> Tải file .EXE (Windows)
+                <Download className="w-4 h-4" /> Tải bản Windows (.exe)
               </a>
             </div>
 
             {/* Android APK */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <Smartphone className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ứng dụng điểm danh Android</h3>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Ứng dụng điểm danh Android</h3>
                     <div className="text-[11px] font-mono text-slate-500">HCMUE-DiemDanh-Android.apk</div>
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Ứng dụng Android gốc dành cho điện thoại có NFC. Hỗ trợ chạm thẻ sinh viên trực tiếp vào mặt sau điện thoại hoặc nhập MSSV để điểm danh nhanh theo từng lượt <strong>Vào / Ra</strong>.
+                  Dành cho điện thoại Android có NFC. Hỗ trợ chạm thẻ sinh viên hoặc nhập MSSV để điểm danh theo lượt <strong>Đầu ca / Cuối ca</strong>.
                 </p>
               </div>
               <a
                 href="/downloads/HCMUE-DiemDanh-Android.apk"
                 download="HCMUE-DiemDanh-Android.apk"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition"
               >
-                <Download className="w-4 h-4" /> Tải file .APK (Android)
+                <Download className="w-4 h-4" /> Tải bản Android (.apk)
               </a>
             </div>
 
             {/* Windows Health Checkup Desktop EXE */}
-            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-teal-200 dark:border-teal-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-teal-500/10 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
-                    <Monitor className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                    <Monitor className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Client Khám sức khỏe Desktop (Windows)</h3>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Ứng dụng tiếp nhận khám sức khỏe (Windows)</h3>
                     <div className="text-[11px] font-mono text-slate-500">HCMUE-KhamSucKhoe-Desktop.exe</div>
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Ấn <strong>Kích hoạt (F9)</strong> để tự mở buổi điểm danh khám sức khỏe trong ngày, đọc đồng thời <strong>NFC ACR1252 &amp; QR KAW</strong>, tự động điền <strong>STT-Họ và tên + Enter</strong> qua bàn phím ảo Unicode (không hiện mã thô), giữ nguyên tự động thêm/thay thế RFID.
+                  Bấm <strong>Kích hoạt (F9)</strong> để mở buổi điểm danh khám sức khỏe theo ngày; quét NFC/QR tự động điền <strong>STT-Họ và tên</strong> và cập nhật thẻ RFID.
                 </p>
               </div>
               <a
                 href="/downloads/HCMUE-KhamSucKhoe-Desktop.exe"
                 download="HCMUE-KhamSucKhoe-Desktop.exe"
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition"
               >
-                <Download className="w-4 h-4" /> Tải Client KSK (.EXE)
+                <Download className="w-4 h-4" /> Tải bản Windows (.exe)
               </a>
             </div>
 
             {/* Windows Fullscreen Health Data Entry Client EXE */}
-            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-sky-200 dark:border-sky-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
-                    <Monitor className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                    <Monitor className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Client Nhập liệu Khám sức khỏe Toàn màn hình (Windows)</h3>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Ứng dụng nhập liệu khám sức khỏe (Windows)</h3>
                     <div className="text-[11px] font-mono text-slate-500">HCMUE-NhapLieu-KSK.exe</div>
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Giao diện toàn màn hình dành riêng cho sinh viên tình nguyện được phân công nhập hồ sơ khám sức khỏe. Chọn <strong>Hoạt động tình nguyện</strong>, lọc bệnh <strong>ICD-10 theo từng chuyên khoa</strong>, tự tính BMI, ghi log chi tiết (Mới / Bổ sung / Chỉnh sửa) theo từng sinh viên nhập liệu.
+                  Giao diện toàn màn hình cho tình nguyện viên nhập hồ sơ khám sức khỏe. Chọn hoạt động tình nguyện, tra cứu mã bệnh <strong>ICD-10 theo chuyên khoa</strong> và ghi nhật ký chi tiết.
                 </p>
               </div>
               <a
                 href="/downloads/HCMUE-NhapLieu-KSK.exe"
                 download="HCMUE-NhapLieu-KSK.exe"
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition"
               >
-                <Download className="w-4 h-4" /> Tải Client Nhập liệu (.EXE)
+                <Download className="w-4 h-4" /> Tải bản Windows (.exe)
               </a>
             </div>
 
             {/* iOS IPA */}
-            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="md:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 flex items-center justify-center shrink-0">
-                    <Smartphone className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ứng dụng điểm danh NFC cho iPhone (iOS)</h3>
-                    <div className="text-[11px] font-mono text-slate-500">HCMUE-DiemDanh-iOS.ipa (CoreNFC)</div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Ứng dụng điểm danh NFC cho iPhone (iOS)</h3>
+                    <div className="text-[11px] font-mono text-slate-500">HCMUE-DiemDanh-iOS.ipa</div>
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Hỗ trợ đọc UID thẻ sinh viên bằng CoreNFC trên iPhone (cài qua AltStore / Sideloadly / Xcode) và trả kết quả trực tiếp về trình duyệt Safari qua liên kết <code className="font-mono">hcmue-nfc://</code>.
+                  Ứng dụng đọc thẻ sinh viên NFC trên iPhone (cài qua AltStore / Sideloadly) và trả kết quả trực tiếp về trình duyệt Safari.
                 </p>
               </div>
               <a
                 href="/downloads/HCMUE-DiemDanh-iOS.ipa"
                 download="HCMUE-DiemDanh-iOS.ipa"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#1e3a5f] text-[#1e3a5f] dark:text-sky-400 hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-semibold shrink-0 transition"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium shrink-0 transition"
               >
-                <Download className="w-4 h-4" /> Tải file .IPA (iOS)
+                <Download className="w-4 h-4" /> Tải bản iOS (.ipa)
               </a>
             </div>
           </div>
@@ -395,8 +394,8 @@ export default function SettingsPage() {
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <div>
                 <div className="font-bold">Hệ thống đang hoạt động bình thường</div>
-                <div className="mt-0.5 text-emerald-700">
-                  Cơ sở dữ liệu nội bộ PostgreSQL • Múi giờ: <strong>{health.timezone}</strong>
+                <div className="mt-0.5 text-emerald-700 dark:text-emerald-300">
+                  Kết nối cơ sở dữ liệu ổn định • Múi giờ: <strong>{health.timezone}</strong>
                 </div>
               </div>
             </div>

@@ -47,7 +47,7 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: 'TỔNG QUAN',
-    items: [{ label: 'Dashboard', path: '/admin', icon: LayoutDashboard }],
+    items: [{ label: 'Tổng quan', path: '/admin', icon: LayoutDashboard }],
   },
   {
     label: 'SINH VIÊN',
@@ -72,12 +72,12 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Kết quả & Ngày tình nguyện', path: '/admin/volunteer', icon: Award, requiredPerms: ['canManageVolunteer'] },
       { label: 'Cổng đăng ký tình nguyện', path: '/admin/portal', icon: CheckSquare },
       { label: 'Tra cứu ngày tình nguyện', path: '/admin/volunteer-lookup', icon: Search },
-      { label: 'Đăng ký mượn phòng', path: '/admin/rooms', icon: CalendarCheck, requiredPerms: ['canBookRoom', 'canManageRooms'] },
     ],
   },
   {
-    label: 'CÔNG CỤ',
+    label: 'TIỆN ÍCH',
     items: [
+      { label: 'Đăng ký mượn phòng', path: '/admin/rooms', icon: CalendarCheck, requiredPerms: ['canBookRoom', 'canManageRooms'] },
       { label: 'Tải công cụ', path: '/admin/tools', icon: Download, requiredPerms: ['canManageAttendance', 'canInputHealthCheckup'] },
     ],
   },
@@ -95,7 +95,7 @@ const NAV_GROUPS: NavGroup[] = [
 export default function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('hcmue_sidebar_collapsed') === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('hcmue_theme') === 'dark');
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
@@ -135,6 +135,10 @@ export default function AdminLayout() {
     return item.requiredPerms.some((k) => Boolean(adminPerms[k]));
   };
 
+  useEffect(() => {
+    localStorage.setItem('hcmue_sidebar_collapsed', collapsed ? 'true' : 'false');
+  }, [collapsed]);
+
   const handleLogout = async () => {
     try {
       await api.post('/auth/logout');
@@ -142,7 +146,7 @@ export default function AdminLayout() {
       // ignore
     }
     toast.success('Đã đăng xuất');
-    navigate('/admin/login');
+    navigate('/login');
   };
 
   const handleGlobalSearch = (e: React.FormEvent) => {
@@ -152,22 +156,27 @@ export default function AdminLayout() {
     }
   };
 
-  const renderNav = () => (
-    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+  const renderNav = (isCollapsed: boolean) => (
+    <nav className="flex-1 overflow-y-auto px-2.5 py-3.5 space-y-4">
       {NAV_GROUPS.map((group) => {
         const visibleItems = group.items.filter(canSeeItem);
         if (visibleItems.length === 0) return null;
         return (
         <div key={group.label}>
-          {!collapsed && (
-            <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+          {!isCollapsed && (
+            <div className="px-3 mb-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
               {group.label}
             </div>
           )}
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {visibleItems.map((item) => {
               const Icon = item.icon;
-              const active = location.pathname === item.path;
+              const active =
+                item.path === '/admin'
+                  ? location.pathname === '/admin' || location.pathname === '/admin/'
+                  : item.action === 'OPEN_SESSION_MODAL'
+                  ? location.pathname.startsWith('/admin/attendance')
+                  : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
               if (item.action === 'OPEN_SESSION_MODAL') {
                 return (
                   <button
@@ -176,10 +185,16 @@ export default function AdminLayout() {
                       setSessionModalOpen(true);
                       setMobileOpen(false);
                     }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    title={isCollapsed ? item.label : undefined}
+                    aria-label={item.label}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      active
+                        ? 'bg-[#1e3a5f] text-white'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0 text-[#1e3a5f] dark:text-sky-400" />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                    {!isCollapsed && <span className="truncate">{item.label}</span>}
                   </button>
                 );
               }
@@ -188,14 +203,16 @@ export default function AdminLayout() {
                   key={item.path}
                   to={item.path}
                   onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  title={isCollapsed ? item.label : undefined}
+                  aria-label={item.label}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                     active
-                      ? 'bg-[#1e3a5f] text-white shadow-sm'
+                      ? 'bg-[#1e3a5f] text-white'
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
+                  {!isCollapsed && <span className="truncate">{item.label}</span>}
                 </Link>
               );
             })}
@@ -214,25 +231,26 @@ export default function AdminLayout() {
           collapsed ? 'w-[76px]' : 'w-[260px]'
         }`}
       >
-        <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
-          <Link to="/admin" className="flex items-center gap-2.5 overflow-hidden">
-            <img src="/logo_hcmue.png" alt="HCMUE" className="w-9 h-9 object-contain shrink-0" />
+        <div className="h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
+          <Link to={isRegularStudent ? '/admin/portal' : '/admin'} className="flex items-center gap-2.5 overflow-hidden">
+            <img src="/logo_hcmue.png" alt="HCMUE" className="w-8 h-8 object-contain shrink-0" />
             {!collapsed && (
               <div className="leading-tight">
-                <div className="font-bold text-slate-900 dark:text-white text-sm">HCMUE MS</div>
-                <div className="text-[11px] text-slate-500">Quản lý Sinh viên</div>
+                <div className="font-bold text-slate-900 dark:text-white text-sm">HCMUE</div>
+                <div className="text-[11px] text-slate-500">Quản lý sinh viên</div>
               </div>
             )}
           </Link>
           <button
             onClick={() => setCollapsed((c) => !c)}
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-            title="Thu gọn sidebar"
+            title={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+            aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
         </div>
-        {renderNav()}
+        {renderNav(collapsed)}
         <div className="p-3 border-t border-slate-200 dark:border-slate-800">
           <button
             onClick={handleLogout}
@@ -249,13 +267,13 @@ export default function AdminLayout() {
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
           <div className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full flex flex-col shadow-xl">
-            <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
-              <span className="font-bold text-[#1e3a5f] dark:text-white">HCMUE MS</span>
-              <button onClick={() => setMobileOpen(false)} className="p-1.5 rounded-lg">
+            <div className="h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
+              <span className="font-bold text-[#1e3a5f] dark:text-white text-sm">HCMUE • Quản lý sinh viên</span>
+              <button onClick={() => setMobileOpen(false)} className="p-1.5 rounded-lg" aria-label="Đóng danh mục">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {renderNav()}
+            {renderNav(false)}
             <div className="p-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 onClick={handleLogout}
@@ -271,11 +289,12 @@ export default function AdminLayout() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 flex-1">
             <button
               onClick={() => setMobileOpen(true)}
               className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Mở danh mục"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -286,60 +305,74 @@ export default function AdminLayout() {
                   type="text"
                   value={globalSearch}
                   onChange={(e) => setGlobalSearch(e.target.value)}
-                  placeholder="Tìm nhanh sinh viên theo MSSV, Họ tên, RFID..."
-                  className="w-full pl-9 pr-4 py-2 text-sm bg-slate-100 dark:bg-slate-800 rounded-xl border border-transparent focus:border-[#1e3a5f] focus:bg-white dark:focus:bg-slate-900 outline-none transition"
+                  placeholder="Tìm sinh viên theo MSSV, Họ tên, CCCD, RFID..."
+                  className="w-full pl-9 pr-8 py-1.5 text-sm bg-slate-100 dark:bg-slate-800 rounded-lg border border-transparent focus:border-[#1e3a5f] focus:bg-white dark:focus:bg-slate-900 outline-none transition"
                 />
+                {globalSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    aria-label="Xóa từ khóa"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </form>
             )}
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2">
             {(isSuperAdmin || adminPerms.canManageAttendance) && (
               <button
                 onClick={() => setSessionModalOpen(true)}
-                className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition shadow-sm"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition"
               >
-                <CalendarCheck className="w-4 h-4" />
+                <CalendarCheck className="w-3.5 h-3.5 text-[#1e3a5f] dark:text-sky-400" />
                 Buổi điểm danh
               </button>
             )}
             <button
               onClick={() => setDarkMode((d) => !d)}
-              className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               title="Chuyển giao diện Sáng/Tối"
+              aria-label="Chuyển giao diện Sáng/Tối"
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
-              className="flex items-center gap-2 pl-2 pr-2 py-1 rounded-xl border-l border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left"
-              title="Cập nhật thông tin tài khoản (Tên, chức vụ, phòng ban, mã...)"
+              className="flex items-center gap-2 pl-2.5 pr-2 py-1 rounded-lg border-l border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left"
+              title="Thông tin tài khoản"
             >
-              <div className="w-8 h-8 rounded-full bg-[#1e3a5f]/10 text-[#1e3a5f] dark:bg-sky-900/40 dark:text-sky-300 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4" />
+              <div className="w-7 h-7 rounded-full bg-[#1e3a5f]/10 text-[#1e3a5f] dark:bg-sky-900/40 dark:text-sky-300 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5" />
               </div>
               <div className="hidden md:block text-xs leading-tight">
                 <div className="font-semibold text-slate-800 dark:text-slate-100">
                   {admin?.fullName || 'Quản trị viên'}
                 </div>
-                <div className="text-slate-500">
+                <div className="text-slate-500 text-[11px]">
                   {admin?.position ? `${admin.position}` : `@${admin?.username || 'admin'}`}
                 </div>
               </div>
-              <span className="hidden sm:inline-block text-[11px] font-semibold text-[#1e3a5f] dark:text-sky-400 bg-blue-50 dark:bg-sky-950/50 px-2 py-0.5 rounded-lg">
-                Thông tin
-              </span>
             </button>
           </div>
         </header>
 
         {admin?.mustChangePassword && (
-          <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-6 py-2.5 flex items-center justify-between text-xs text-amber-800 dark:text-amber-200">
-            <span>Bạn đang sử dụng mật khẩu mặc định ban đầu. Vui lòng đổi mật khẩu ngay để bảo mật hệ thống.</span>
-            <Link to="/admin/settings" className="font-semibold underline ml-4">
-              Đổi mật khẩu ngay
-            </Link>
+          <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-6 py-2 flex items-center justify-between text-xs text-amber-800 dark:text-amber-200">
+            <span>Bạn đang dùng mật khẩu mặc định. Vui lòng đổi mật khẩu để bảo vệ tài khoản.</span>
+            {isSuperAdmin ? (
+              <Link to="/admin/settings" className="font-semibold underline ml-4">
+                Đổi mật khẩu
+              </Link>
+            ) : (
+              <button type="button" onClick={() => setProfileModalOpen(true)} className="font-semibold underline ml-4">
+                Đổi mật khẩu
+              </button>
+            )}
           </div>
         )}
 
@@ -351,13 +384,15 @@ export default function AdminLayout() {
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 pb-safe print:hidden">
           <div className="grid grid-cols-4 gap-1 px-2 pt-1.5">
             <Link
-              to="/admin"
+              to={isRegularStudent ? '/admin/portal' : '/admin'}
               className={`flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold ${
-                location.pathname === '/admin' ? 'text-[#1e3a5f] dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
+                (isRegularStudent ? location.pathname === '/admin/portal' : location.pathname === '/admin')
+                  ? 'text-[#1e3a5f] dark:text-sky-400'
+                  : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               <LayoutDashboard className="w-5 h-5 mb-0.5" />
-              <span>Tổng quan</span>
+              <span>{isRegularStudent ? 'Trang chủ' : 'Tổng quan'}</span>
             </Link>
             <Link
               to="/admin/portal"
@@ -366,7 +401,7 @@ export default function AdminLayout() {
               }`}
             >
               <CheckSquare className="w-5 h-5 mb-0.5" />
-              <span>Đăng ký TN</span>
+              <span>Tình nguyện</span>
             </Link>
             <Link
               to="/admin/volunteer-lookup"
@@ -383,7 +418,7 @@ export default function AdminLayout() {
               className="flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold text-slate-500 dark:text-slate-400"
             >
               <Menu className="w-5 h-5 mb-0.5" />
-              <span>Menu</span>
+              <span>Danh mục</span>
             </button>
           </div>
         </nav>

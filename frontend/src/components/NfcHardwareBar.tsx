@@ -247,7 +247,7 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                   }`}
                 >
                   <Usb className="w-4 h-4 shrink-0" />
-                  {webUsbConnected ? `ACR1252 trực tiếp: ${webUsbReaderName} (Ngắt)` : 'Kết nối ACR1252 trực tiếp (WebUSB)'}
+                  {webUsbConnected ? `ACR1252 trực tiếp: ${webUsbReaderName} (Ngắt)` : 'Kết nối đầu đọc thẻ ACR1252'}
                 </button>
               )}
               <button
@@ -276,7 +276,7 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                     }`}
                   >
                     <QrCode className="w-4 h-4 shrink-0" />
-                    {kawSerialConnected ? `${kawSerialName} (Ngắt)` : 'Kết nối máy quét QR KAW (USB COM)'}
+                    {kawSerialConnected ? `${kawSerialName} (Ngắt)` : 'Kết nối máy quét QR KAW (cổng COM)'}
                   </button>
                   <select
                     value={kawBaudRate}
@@ -297,7 +297,7 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
               <div className="w-full flex items-center gap-1.5 text-[11px] text-teal-700 dark:text-teal-300 px-1">
                 <QrCode className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  Máy quét QR <strong>KAW USB HID</strong> luôn sẵn sàng (cắm là quét mọi lúc, không cần bấm ô nhập).
+                  Máy quét QR <strong>KAW (chế độ bàn phím USB)</strong> đã sẵn sàng — cắm là quét trực tiếp.
                 </span>
               </div>
             </div>
@@ -307,21 +307,21 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 leading-relaxed">
               <div className="font-bold text-slate-800 dark:text-white">1. Đầu đọc NFC ACR1252U trên Chrome/Edge:</div>
               <div>
-                • <strong>macOS / Linux / Chromebook:</strong> Bấm <strong>Kết nối ACR1252 trực tiếp (WebUSB)</strong>.
+                • <strong>macOS / Linux / Chromebook:</strong> Bấm <strong>Kết nối đầu đọc thẻ ACR1252</strong>.
               </div>
               <div>
                 • <strong>Windows (1 lần duy nhất):</strong> Mở{' '}
                 <a href="https://zadig.akeo.ie/" target="_blank" rel="noreferrer" className="underline font-semibold text-[#1e3a5f] dark:text-sky-400">
                   Zadig
                 </a>{' '}
-                → chọn <strong>ACS ACR1252 1S CL Reader (Interface 0 / PICC)</strong> → đổi sang <strong>WinUSB</strong>. Hoặc chạy app <strong>HCMUE-NFC-Portable.exe</strong>.
+                → chọn <strong>ACS ACR1252 1S CL Reader (Interface 0 / PICC)</strong> → đổi sang <strong>WinUSB</strong>. Hoặc dùng ứng dụng <strong>HCMUE-NFC-Portable.exe</strong>.
               </div>
-              <div className="font-bold text-slate-800 dark:text-white pt-1">2. Máy quét QR KAW (USB HID &amp; USB COM):</div>
+              <div className="font-bold text-slate-800 dark:text-white pt-1">2. Máy quét QR KAW:</div>
               <div>
-                • <strong>Chế độ USB HID (mặc định):</strong> Cắm dây USB là quét trực tiếp mọi lúc trên trang này. Nên chuyển <strong>UniKey sang chế độ E (tiếng Anh)</strong> để không bị lỗi ký tự khi quét mã QR URL/Base64.
+                • <strong>Chế độ bàn phím USB (mặc định):</strong> Cắm dây USB là quét trực tiếp. Nên chuyển <strong>UniKey sang chế độ E (tiếng Anh)</strong> để tránh lỗi ký tự khi quét mã QR.
               </div>
               <div>
-                • <strong>Chế độ USB COM (VCP):</strong> Bấm <strong>Kết nối máy quét QR KAW (USB COM)</strong> và chọn cổng COM của KAW — hoàn toàn không bị ảnh hưởng bởi UniKey.
+                • <strong>Chế độ cổng COM:</strong> Bấm <strong>Kết nối máy quét QR KAW (cổng COM)</strong> và chọn cổng tương ứng — không bị ảnh hưởng bởi bộ gõ UniKey.
               </div>
             </div>
           )}
@@ -371,13 +371,13 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                 <Nfc className="w-3.5 h-3.5" /> Hướng dẫn quét NFC trên iPhone (iOS)
               </div>
               <p>
-                Safari trên iOS chưa mở API Web NFC trực tiếp, nên hệ thống hỗ trợ <strong>2 cách đọc thẻ sinh viên trên iPhone</strong>:
+                Safari trên iPhone chưa hỗ trợ đọc NFC trực tiếp trên web. Có <strong>2 cách sử dụng</strong>:
               </p>
               <div>
-                <strong>1. Ứng dụng HCMUE NFC (CoreNFC native):</strong> Cài bản <code className="font-mono">HCMUE-DiemDanh-iOS.ipa</code> — bấm nút xanh phía trên sẽ tự gọi CoreNFC quét thẻ và trả mã UID ngay về Safari.
+                <strong>1. Ứng dụng đọc NFC HCMUE cho iPhone:</strong> Cài bản <code className="font-mono">HCMUE-DiemDanh-iOS.ipa</code> — bấm nút phía trên để quét thẻ và trả mã ngay về Safari.
               </div>
               <div>
-                <strong>2. Mở trực tiếp qua NFC Tools / Phím tắt iOS:</strong> Thiết lập mở URL callback về đúng trang này:
+                <strong>2. Mở qua NFC Tools / Phím tắt iOS:</strong> Thiết lập liên kết trả về trang này:
                 <div className="mt-1 flex items-center gap-1.5">
                   <code className="flex-1 px-2 py-1 rounded bg-white dark:bg-slate-900 border text-[10px] font-mono break-all">
                     {currentCallbackTemplate()}
@@ -386,11 +386,11 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                     type="button"
                     onClick={() => {
                       navigator.clipboard?.writeText(currentCallbackTemplate());
-                      toast.success('Đã copy URL callback NFC cho iOS');
+                      toast.success('Đã sao chép liên kết');
                     }}
                     className="px-2 py-1 rounded bg-[#1e3a5f] text-white text-[10px] font-semibold shrink-0 inline-flex items-center gap-1"
                   >
-                    <ExternalLink className="w-3 h-3" /> Copy
+                    <ExternalLink className="w-3 h-3" /> Sao chép
                   </button>
                 </div>
               </div>

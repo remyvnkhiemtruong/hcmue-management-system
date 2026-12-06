@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, Download, CreditCard, Eye, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Search, Download, CreditCard, Eye, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { api } from '../services/api';
 import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
@@ -80,18 +80,30 @@ export default function StudentsPage() {
   const [newCccd, setNewCccd] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newRfid, setNewRfid] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [rfidModal, setRfidModal] = useState<{ studentNo: string; fullName: string; rfid: string; original: string | null } | null>(null);
+  const [savingRfid, setSavingRfid] = useState(false);
 
   useEffect(() => {
     api.get('/students/filters').then((res) => setFilters(res)).catch(() => {});
   }, []);
 
-  const loadStudents = async () => {
+  const urlSearch = searchParams.get('search') || '';
+  useEffect(() => {
+    if (urlSearch !== search) {
+      setSearch(urlSearch);
+      setPage(1);
+    }
+  }, [urlSearch]);
+
+  const loadStudents = async (overrideSearch?: string) => {
     setLoading(true);
+    const activeSearch = overrideSearch !== undefined ? overrideSearch : search;
     try {
       const qs = new URLSearchParams({
         page: String(page),
         limit: '25',
-        ...(search ? { search } : {}),
+        ...(activeSearch ? { search: activeSearch } : {}),
         ...(department ? { department } : {}),
         ...(cohort ? { cohort } : {}),
         ...(gender ? { gender } : {}),
@@ -110,7 +122,7 @@ export default function StudentsPage() {
 
   useEffect(() => {
     loadStudents();
-  }, [page, department, cohort, gender, ethnicity, hasRfid]);
+  }, [page, department, cohort, gender, ethnicity, hasRfid, urlSearch]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,6 +132,8 @@ export default function StudentsPage() {
 
   const handleAddPerson = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await api.post('/students', {
         studentNo: newStudentNo.trim(),
@@ -147,54 +161,62 @@ export default function StudentsPage() {
       loadStudents();
     } catch (err: any) {
       toast.error(err?.message || 'Không thể thêm hồ sơ');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleQuickRfid = async (studentNo: string, currentRfid: string | null) => {
-    const newRfid = window.prompt(`Nhập RFID mới cho sinh viên ${studentNo}:`, currentRfid || '');
-    if (newRfid === null) return;
+  const handleSaveRfid = async (unlink = false) => {
+    if (!rfidModal || savingRfid) return;
+    setSavingRfid(true);
     try {
-      if (newRfid.trim() === '') {
-        await api.delete(`/students/${encodeURIComponent(studentNo)}/rfid`);
-        toast.success('Đã gỡ liên kết RFID');
+      const val = unlink ? '' : rfidModal.rfid.trim();
+      if (!val) {
+        await api.delete(`/students/${encodeURIComponent(rfidModal.studentNo)}/rfid`);
+        toast.success('Đã gỡ liên kết thẻ RFID');
       } else {
-        await api.patch(`/students/${encodeURIComponent(studentNo)}/rfid`, { rfid: newRfid.trim() });
-        toast.success('Đã cập nhật RFID');
+        await api.patch(`/students/${encodeURIComponent(rfidModal.studentNo)}/rfid`, { rfid: val });
+        toast.success('Đã cập nhật thẻ RFID');
       }
+      setRfidModal(null);
       loadStudents();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi cập nhật RFID');
+    } finally {
+      setSavingRfid(false);
     }
   };
+
+  const hasFilters = Boolean(search || department || cohort || gender || ethnicity || hasRfid);
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Danh sách sinh viên</h1>
-          <p className="text-xs text-slate-500">Tổng số: {pagination.total.toLocaleString('vi-VN')} sinh viên</p>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Danh sách sinh viên</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Tổng số: {pagination.total.toLocaleString('vi-VN')} hồ sơ</p>
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setShowAdd((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold"
+            onClick={() => window.open('/api/students/export', '_blank')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium"
           >
-            <Plus className="w-4 h-4" /> Thêm SV / Cán bộ / GV
+            <Download className="w-3.5 h-3.5" /> Xuất Excel
           </button>
           <button
-            onClick={() => window.open('/api/students/export', '_blank')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+            onClick={() => setShowAdd((s) => !s)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium"
           >
-            <Download className="w-4 h-4" /> Xuất Excel
+            <Plus className="w-3.5 h-3.5" /> Thêm hồ sơ
           </button>
         </div>
       </div>
 
       {showAdd && (
-        <form onSubmit={handleAddPerson} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <form onSubmit={handleAddPerson} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div>
-            <label className="block font-semibold mb-1">Đối tượng</label>
-            <select value={newPersonType} onChange={(e) => setNewPersonType(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+            <label className="block font-medium mb-1">Đối tượng</label>
+            <select value={newPersonType} onChange={(e) => setNewPersonType(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
               <option value="Sinh viên">Sinh viên</option>
               <option value="Cán bộ">Cán bộ</option>
               <option value="Giảng viên">Giảng viên</option>
@@ -203,40 +225,40 @@ export default function StudentsPage() {
             </select>
           </div>
           <div>
-            <label className="block font-semibold mb-1">MSSV / Mã cán bộ / Mã GV *</label>
-            <input required value={newStudentNo} onChange={(e) => setNewStudentNo(e.target.value)} placeholder="Nhập MSSV / Mã cán bộ" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-medium mb-1">MSSV / Mã cán bộ *</label>
+            <input required value={newStudentNo} onChange={(e) => setNewStudentNo(e.target.value)} placeholder="Nhập MSSV / Mã cán bộ" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Họ và tên *</label>
-            <input required value={newFullName} onChange={(e) => setNewFullName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-medium mb-1">Họ và tên *</label>
+            <input required value={newFullName} onChange={(e) => setNewFullName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Đơn vị / Khoa / Phòng (HCMUE)</label>
-            <select value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+            <label className="block font-medium mb-1">Khoa / Đơn vị</label>
+            <select value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
               {HCMUE_ALL_UNITS.map((u) => (
                 <option key={u} value={u}>{u}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block font-semibold mb-1">Lớp</label>
-            <input value={newClassName} onChange={(e) => setNewClassName(e.target.value)} placeholder="VD: 50.01.CNTT.A" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-medium mb-1">Lớp</label>
+            <input value={newClassName} onChange={(e) => setNewClassName(e.target.value)} placeholder="VD: 50.01.CNTT.A" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Khóa / Chức danh</label>
-            <input value={newCohort} onChange={(e) => setNewCohort(e.target.value)} placeholder="Nhập khóa / chức danh" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-medium mb-1">Khóa / Chức danh</label>
+            <input value={newCohort} onChange={(e) => setNewCohort(e.target.value)} placeholder="VD: K50" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Giới tính</label>
-            <select value={newGender} onChange={(e) => setNewGender(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+            <label className="block font-medium mb-1">Giới tính</label>
+            <select value={newGender} onChange={(e) => setNewGender(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
               <option value="">— Chọn —</option>
               <option value="Nam">Nam</option>
               <option value="Nữ">Nữ</option>
             </select>
           </div>
           <div>
-            <label className="block font-semibold mb-1">Dân tộc</label>
-            <select value={newEthnicity} onChange={(e) => setNewEthnicity(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+            <label className="block font-medium mb-1">Dân tộc</label>
+            <select value={newEthnicity} onChange={(e) => setNewEthnicity(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
               <option value="">— Chọn dân tộc —</option>
               {VN_ETHNICITIES.map((eth) => (
                 <option key={eth} value={eth}>{eth}</option>
@@ -244,35 +266,51 @@ export default function StudentsPage() {
             </select>
           </div>
           <div>
-            <label className="block font-semibold mb-1">Số CCCD / CMND</label>
-            <input value={newCccd} onChange={(e) => setNewCccd(e.target.value)} placeholder="CCCD 12 số" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 font-mono" />
+            <label className="block font-medium mb-1">Số CCCD</label>
+            <input value={newCccd} onChange={(e) => setNewCccd(e.target.value)} placeholder="CCCD 12 số" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Số điện thoại</label>
-            <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="09xxxxxxxx" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 font-mono" />
+            <label className="block font-medium mb-1">Số điện thoại</label>
+            <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="09xxxxxxxx" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">RFID (tùy chọn)</label>
-            <input value={newRfid} onChange={(e) => setNewRfid(e.target.value)} placeholder="UID thẻ NFC (nếu có)" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 font-mono" />
+            <label className="block font-medium mb-1">RFID (tùy chọn)</label>
+            <input value={newRfid} onChange={(e) => setNewRfid(e.target.value)} placeholder="Mã thẻ NFC (nếu có)" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
           </div>
           <div className="md:col-span-3 flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-xl border">Hủy</button>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-[#1e3a5f] text-white font-semibold">Lưu hồ sơ</button>
+            <button type="button" onClick={() => setShowAdd(false)} className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Hủy</button>
+            <button type="submit" disabled={submitting} className="px-4 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-medium disabled:opacity-50">
+              {submitting ? 'Đang lưu...' : 'Lưu hồ sơ'}
+            </button>
           </div>
         </form>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
-        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+        <form onSubmit={handleSearchSubmit} className="p-3.5 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-2">
           <div className="md:col-span-3 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm MSSV, Họ tên, CCCD, Lớp, SĐT, RFID..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
+              placeholder="Tìm MSSV, Họ tên, CCCD, Lớp, SĐT..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setPage(1);
+                  loadStudents('');
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Xóa từ khóa"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <select
             value={department}
@@ -280,9 +318,9 @@ export default function StudentsPage() {
               setDepartment(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
-            <option value="">Tất cả đơn vị / Khoa</option>
+            <option value="">Tất cả đơn vị</option>
             {filters.departments.map((d) => (
               <option key={d} value={d}>
                 {d}
@@ -295,9 +333,9 @@ export default function StudentsPage() {
               setCohort(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-1 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
-            <option value="">Tất cả khóa</option>
+            <option value="">Khóa</option>
             {filters.cohorts.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -310,7 +348,7 @@ export default function StudentsPage() {
               setGender(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-1 px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
             <option value="">Giới tính</option>
             <option value="Nam">Nam</option>
@@ -322,7 +360,7 @@ export default function StudentsPage() {
               setEthnicity(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
             <option value="">Tất cả dân tộc</option>
             {VN_ETHNICITIES.map((eth) => (
@@ -337,22 +375,39 @@ export default function StudentsPage() {
               setHasRfid(e.target.value);
               setPage(1);
             }}
-            className="md:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            className="md:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
           >
             <option value="">Trạng thái RFID</option>
             <option value="true">Đã có RFID</option>
             <option value="false">Chưa có RFID</option>
           </select>
-          <button
-            type="submit"
-            className="md:col-span-1 px-3 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold hover:bg-[#162d4a]"
-          >
-            Tìm
-          </button>
+          <div className="md:col-span-1 flex items-center gap-1">
+            <button
+              type="submit"
+              className="flex-1 px-3 py-1.5 rounded-lg bg-[#1e3a5f] text-white text-xs font-medium hover:bg-[#162d4a]"
+            >
+              Tìm
+            </button>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setDepartment('');
+                  setCohort('');
+                  setGender('');
+                  setEthnicity('');
+                  setHasRfid('');
+                  setPage(1);
+                }}
+                title="Xóa toàn bộ bộ lọc"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </form>
-      </div>
-
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
         <div className="overflow-auto max-h-[calc(100vh-290px)]">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 z-10">
@@ -425,9 +480,10 @@ export default function StudentsPage() {
                     <td className="py-2.5 px-3">
                       <div className="flex items-center justify-end gap-1">
                         <button
-                          onClick={() => handleQuickRfid(s.studentNo, s.rfid)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                          title="Cập nhật RFID thủ công"
+                          onClick={() => setRfidModal({ studentNo: s.studentNo, fullName: s.fullName, rfid: s.rfid || '', original: s.rfid || null })}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                          title="Cập nhật thẻ RFID"
+                          aria-label="Cập nhật thẻ RFID"
                         >
                           <CreditCard className="w-4 h-4" />
                         </button>
@@ -456,6 +512,7 @@ export default function StudentsPage() {
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+              aria-label="Trang trước"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -463,12 +520,69 @@ export default function StudentsPage() {
               disabled={page >= pagination.totalPages}
               onClick={() => setPage((p) => p + 1)}
               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+              aria-label="Trang sau"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
       </div>
+
+      {rfidModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !savingRfid && setRfidModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Cập nhật thẻ RFID</h2>
+              <button type="button" onClick={() => !savingRfid && setRfidModal(null)} className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-slate-600 dark:text-slate-300">
+              <div className="font-semibold text-slate-900 dark:text-white">{rfidModal.fullName}</div>
+              <div className="font-mono text-slate-500">{rfidModal.studentNo}</div>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Mã thẻ RFID</label>
+              <input
+                autoFocus
+                value={rfidModal.rfid}
+                onChange={(e) => setRfidModal({ ...rfidModal, rfid: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && handleSaveRfid(false)}
+                placeholder="Chạm thẻ hoặc nhập mã RFID..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono outline-none focus:border-[#1e3a5f]"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {rfidModal.original ? (
+                <button
+                  type="button"
+                  disabled={savingRfid}
+                  onClick={() => handleSaveRfid(true)}
+                  className="px-3 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium"
+                >
+                  Gỡ thẻ RFID
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={savingRfid} onClick={() => setRfidModal(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                  Hủy
+                </button>
+                <button type="button" disabled={savingRfid} onClick={() => handleSaveRfid(false)} className="px-4 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-medium disabled:opacity-50">
+                  {savingRfid ? 'Đang lưu...' : 'Lưu'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

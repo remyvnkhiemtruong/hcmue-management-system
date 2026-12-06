@@ -33,12 +33,12 @@ router.get('/', requireAdmin, async (req, res) => {
     const normRfid = normalizeRfidUid(search);
     where.OR = [
       { studentNo: { contains: search, mode: 'insensitive' } },
-      { studentNoNormalized: { contains: normMssv } },
-      { fullNameNormalized: { contains: normName } },
+      ...(normMssv ? [{ studentNoNormalized: { contains: normMssv } }] : []),
+      ...(normName ? [{ fullNameNormalized: { contains: normName } }] : []),
       { cccd: { contains: search, mode: 'insensitive' } },
       { className: { contains: search, mode: 'insensitive' } },
       { phone: { contains: search, mode: 'insensitive' } },
-      { rfid: { contains: normRfid } },
+      ...(normRfid ? [{ rfid: { contains: normRfid } }] : []),
     ];
   }
   if (department) where.department = department;

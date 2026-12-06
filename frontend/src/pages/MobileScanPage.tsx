@@ -126,7 +126,7 @@ export default function MobileScanPage() {
           <Smartphone className="w-5 h-5" />
           <div>
             <div className="font-bold text-sm leading-tight">Điểm danh lưu động</div>
-            <div className="text-[11px] text-sky-200">HCMUE Management System</div>
+            <div className="text-[11px] text-sky-200">Trường ĐH Sư phạm TP.HCM</div>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -146,9 +146,9 @@ export default function MobileScanPage() {
               <Link2 className="w-4 h-4" /> Ghép nối điện thoại điểm danh
             </div>
             <p className="text-xs text-slate-500">
-              Nhập mã ghép nối 6 ký tự do Admin tạo tại mục Quản lý thiết bị, hoặc{' '}
-              <Link to="/admin/login" className="underline text-[#1e3a5f] font-semibold">
-                đăng nhập Admin
+              Nhập mã ghép nối 6 ký tự từ mục Quản lý thiết bị, hoặc{' '}
+              <Link to="/login" className="underline text-[#1e3a5f] dark:text-sky-400 font-semibold">
+                đăng nhập quản trị
               </Link>
               .
             </p>

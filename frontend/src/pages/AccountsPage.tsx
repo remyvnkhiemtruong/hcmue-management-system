@@ -215,7 +215,7 @@ export default function AccountsPage() {
       {showCreate && (
         <form onSubmit={handleCreate} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div>
-            <label className="block font-semibold mb-1">Nhóm quyền (Role) *</label>
+            <label className="block font-semibold mb-1">Nhóm quyền *</label>
             <select value={role} onChange={(e) => handleRoleChange(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
               {HCMUE_ROLES.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -274,19 +274,23 @@ export default function AccountsPage() {
         </form>
       )}
 
-      <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex gap-6 border-b border-slate-200 dark:border-slate-800">
         <button
           onClick={() => setAccountTab('STAFF')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
-            accountTab === 'STAFF' ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            accountTab === 'STAFF'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
-          Tài khoản Quản trị & Đơn vị ({admins.length})
+          Tài khoản Quản trị &amp; Đơn vị ({admins.length})
         </button>
         <button
           onClick={() => setAccountTab('STUDENTS')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
-            accountTab === 'STUDENTS' ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 hover:bg-slate-100'
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            accountTab === 'STUDENTS'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
           Tài khoản Sinh viên ({studentTotal.toLocaleString('vi-VN')})
@@ -294,12 +298,12 @@ export default function AccountsPage() {
       </div>
 
       {accountTab === 'STAFF' ? (
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-slate-500 uppercase text-[11px]">
+            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
               <th className="py-3 px-4">Tài khoản</th>
-              <th className="py-3 px-4">Nhóm quyền (Role)</th>
+              <th className="py-3 px-4">Nhóm quyền</th>
               <th className="py-3 px-4">Họ và tên</th>
               <th className="py-3 px-4">Đơn vị / Chức vụ</th>
               <th className="py-3 px-4">Đăng nhập cuối</th>
@@ -313,21 +317,21 @@ export default function AccountsPage() {
                 <td className="py-3 px-4 font-mono font-bold text-[#1e3a5f] dark:text-sky-400 whitespace-nowrap">
                   <ShieldCheck className="w-3.5 h-3.5 inline mr-1" />@{a.username}
                   {a.username === 'admin' && (
-                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-sans font-bold">
+                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-sans font-semibold">
                       Cao nhất
                     </span>
                   )}
                 </td>
                 <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[#1e3a5f] font-semibold text-[10px]">
-                    {a.username === 'admin' ? 'Admin (Cao nhất)' : ROLE_LABEL_MAP[a.role] || a.role || 'Admin'}
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
+                    {a.username === 'admin' ? 'Quản trị cao nhất' : ROLE_LABEL_MAP[a.role] || a.role || 'Quản trị viên'}
                   </span>
                 </td>
                 <td className="py-3 px-4 font-medium">{a.fullName}</td>
-                <td className="py-3 px-4 text-slate-500">{[a.department, a.position].filter(Boolean).join(' • ') || '—'}</td>
-                <td className="py-3 px-4 text-slate-500 whitespace-nowrap">{formatDateTimeVN(a.lastLoginAt)}</td>
+                <td className="py-3 px-4 text-slate-500 dark:text-slate-400">{[a.department, a.position].filter(Boolean).join(' • ') || '—'}</td>
+                <td className="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">{formatDateTimeVN(a.lastLoginAt)}</td>
                 <td className="py-3 px-4">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${a.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${a.isActive ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'}`}>
                     {a.isActive ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
                   </span>
                 </td>
@@ -408,13 +412,18 @@ export default function AccountsPage() {
                       </button>
                       <button
                         onClick={async () => {
-                          await api.post(`/auth/student-accounts/${s.id}/reset-password`);
-                          toast.success(`Đã đặt lại mật khẩu ${s.username} về MSSV`);
-                          loadStudentAccounts();
+                          if (!window.confirm(`Đặt lại mật khẩu tài khoản ${s.username} về MSSV mặc định?`)) return;
+                          try {
+                            await api.post(`/auth/student-accounts/${s.id}/reset-password`);
+                            toast.success(`Đã đặt lại mật khẩu ${s.username} về MSSV`);
+                            loadStudentAccounts();
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Không thể đặt lại mật khẩu');
+                          }
                         }}
-                        className="text-xs text-[#1e3a5f] hover:underline font-semibold"
+                        className="text-xs text-[#1e3a5f] dark:text-sky-400 hover:underline font-medium"
                       >
-                        Reset mật khẩu
+                        Đặt lại mật khẩu
                       </button>
                     </td>
                   </tr>

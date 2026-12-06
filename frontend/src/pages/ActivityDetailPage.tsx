@@ -13,7 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { formatDateVN, formatDateTimeVN } from '../utils/format';
+import { formatDateVN, formatDateTimeVN, vnLabel } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function ActivityDetailPage() {
@@ -131,7 +131,7 @@ export default function ActivityDetailPage() {
   const copyLink = (path: string, label: string) => {
     const url = `${window.location.origin}${path}`;
     navigator.clipboard?.writeText(url);
-    toast.success(`Đã copy ${label}: ${url}`);
+    toast.success(`Đã sao chép ${label}`);
   };
 
   if (!activity) {
@@ -141,25 +141,25 @@ export default function ActivityDetailPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link to="/admin/activities" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#1e3a5f]">
+        <Link to="/admin/activities" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-[#1e3a5f] dark:hover:text-sky-400">
           <ArrowLeft className="w-4 h-4" /> Quay lại danh sách hoạt động
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => copyLink(`/register/${activity.id}`, 'Link đăng ký')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-[#1e3a5f] text-xs font-semibold hover:bg-blue-100"
+            onClick={() => copyLink(`/register/${activity.id}`, 'liên kết đăng ký')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
           >
-            <Copy className="w-3.5 h-3.5" /> Copy Link ĐK
+            <Copy className="w-3.5 h-3.5" /> Sao chép liên kết đăng ký
           </button>
           <button
-            onClick={() => copyLink(`/shift-register/${activity.id}`, 'Link đăng ký Ca')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 text-teal-800 text-xs font-semibold hover:bg-teal-100"
+            onClick={() => copyLink(`/shift-register/${activity.id}`, 'liên kết đăng ký ca')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
           >
-            <Copy className="w-3.5 h-3.5" /> Copy Link ĐK Ca
+            <Copy className="w-3.5 h-3.5" /> Sao chép liên kết đăng ký ca
           </button>
           <button
             onClick={handleDeleteActivity}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 hover:bg-rose-600 hover:text-white text-xs font-medium transition"
           >
             <Trash2 className="w-3.5 h-3.5" /> Xóa hoạt động
           </button>
@@ -167,22 +167,22 @@ export default function ActivityDetailPage() {
       </div>
 
       {/* Header Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white">{activity.name}</h1>
-        <div className="flex flex-wrap gap-4 mt-2 text-xs text-slate-500">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5">
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">{activity.name}</h1>
+        <div className="flex flex-wrap gap-4 mt-2 text-xs text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {formatDateVN(activity.activityDate)}</span>
           <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {activity.location || 'Chưa cập nhật địa điểm'}</span>
-          <span className="inline-flex items-center gap-1 font-bold text-[#1e3a5f]"><Award className="w-3.5 h-3.5" /> {Number(activity.volunteerDays)} ngày TN / buổi</span>
+          <span className="inline-flex items-center gap-1 font-semibold text-[#1e3a5f] dark:text-sky-400"><Award className="w-3.5 h-3.5" /> {Number(activity.volunteerDays)} ngày tình nguyện / buổi</span>
           <span className="inline-flex items-center gap-1"><Users className="w-3.5 h-3.5" /> {registrations.length} đăng ký • {shifts.length} ca</span>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex flex-wrap gap-6 border-b border-slate-200 dark:border-slate-800">
         {(
           [
             ['OVERVIEW', 'Thông tin chi tiết'],
-            ['SHIFTS', `Lịch Ca Sáng/Chiều (${shifts.length})`],
+            ['SHIFTS', `Lịch ca Sáng/Chiều (${shifts.length})`],
             ['REGISTRATIONS', `Danh sách đăng ký (${registrations.length})`],
             ['APPROVALS', `Xét duyệt (${approvals.length})`],
           ] as const
@@ -190,8 +190,10 @@ export default function ActivityDetailPage() {
           <button
             key={key}
             onClick={() => setTab(key)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
-              tab === key ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300'
+            className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+              tab === key
+                ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
             {label}
@@ -338,14 +340,14 @@ export default function ActivityDetailPage() {
         {tab === 'APPROVALS' && (
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
-              <p className="text-slate-500">
-                Chỉ sinh viên đã điểm danh đủ cả <strong>Vào (Check-in)</strong> và <strong>Ra (Check-out)</strong> trong cùng buổi mới được cộng ngày tình nguyện.
+              <p className="text-slate-500 dark:text-slate-400">
+                Chỉ sinh viên đã điểm danh đủ <strong>Đầu ca (Vào)</strong> và <strong>Cuối ca (Ra)</strong> trong cùng buổi mới được cộng ngày tình nguyện.
               </p>
               <button
                 onClick={async () => {
                   const ids = approvals.filter((a) => a.eligible && a.approvalStatus !== 'APPROVED').map((a) => a.studentId);
                   if (ids.length === 0) {
-                    toast.info('Không có sinh viên đủ điều kiện Vào & Ra chờ duyệt');
+                    toast.info('Không có sinh viên đủ điều kiện chờ duyệt');
                     return;
                   }
                   try {
@@ -356,18 +358,18 @@ export default function ActivityDetailPage() {
                     toast.error(err?.message || 'Lỗi duyệt hàng loạt');
                   }
                 }}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold"
+                className="px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-medium"
               >
-                Duyệt tất cả SV đủ Vào/Ra
+                Duyệt tất cả đủ điều kiện
               </button>
             </div>
             <table className="w-full text-left">
               <thead>
-                <tr className="border-b text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                   <th className="py-2">MSSV</th>
                   <th className="py-2">Họ tên</th>
                   <th className="py-2">Điểm danh (Vào / Ra)</th>
-                  <th className="py-2">Ngày TN</th>
+                  <th className="py-2">Ngày tình nguyện</th>
                   <th className="py-2">Trạng thái</th>
                   <th className="py-2 text-right">Thao tác</th>
                 </tr>
@@ -378,18 +380,18 @@ export default function ActivityDetailPage() {
                     <td className="py-2.5 font-mono">{a.studentNo}</td>
                     <td className="py-2.5 font-medium">{a.fullName}</td>
                     <td className="py-2.5 space-x-1.5">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${a.hasCheckIn ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                      <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${a.hasCheckIn ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
                         Vào {a.hasCheckIn ? '✓' : '✗'}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${a.hasCheckOut ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                      <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${a.hasCheckOut ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
                         Ra {a.hasCheckOut ? '✓' : '✗'}
                       </span>
-                      <span className="text-slate-500">({a.completedSessions || 0} buổi đủ)</span>
+                      <span className="text-slate-500 dark:text-slate-400">({a.completedSessions || 0} buổi đủ)</span>
                     </td>
-                    <td className="py-2.5 font-semibold text-[#1e3a5f]">
+                    <td className="py-2.5 font-semibold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
                       {a.approvalStatus === 'APPROVED' ? a.approvedDays : a.suggestedDays || 0} ngày
                     </td>
-                    <td className="py-2.5 font-semibold">{a.approvalStatus}</td>
+                    <td className="py-2.5 font-medium">{vnLabel(a.approvalStatus)}</td>
                     <td className="py-2.5 text-right">
                       {a.eligible ? (
                         <button

@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { formatDateVN } from '../utils/format';
+import { formatDateVN, vnLabel } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function StudentPortalAuthPage() {
@@ -186,7 +186,7 @@ export default function StudentPortalAuthPage() {
                   <div>
                     <div className="font-bold text-slate-900 dark:text-white">{a.name}</div>
                     <div className="text-slate-500 dark:text-slate-400 mt-0.5">
-                      {formatDateVN(a.activityDate)} • {a.volunteerDays} ngày TN / buổi
+                      {formatDateVN(a.activityDate)} • {a.volunteerDays} ngày tình nguyện / buổi
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -224,8 +224,8 @@ export default function StudentPortalAuthPage() {
                     <div className="font-medium text-slate-900 dark:text-white">{r.activity?.name}</div>
                     <div className="text-slate-400">{formatDateVN(r.activity?.activityDate)}</div>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 font-semibold">
-                    {r.status}
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
+                    {vnLabel(r.status)}
                   </span>
                 </div>
               ))}

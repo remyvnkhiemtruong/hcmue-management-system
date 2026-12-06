@@ -102,7 +102,7 @@ export default function ScanKioskPage() {
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-slate-900 dark:text-white text-base">HCMUE MS — Trạm Quét</h1>
+              <h1 className="font-bold text-slate-900 dark:text-white text-base">Trạm quét điểm danh — HCMUE</h1>
               <p className="text-xs text-slate-500">Điểm danh bằng NFC / QR / MSSV</p>
             </div>
           </div>
@@ -117,7 +117,7 @@ export default function ScanKioskPage() {
               <Link2 className="w-4 h-4" /> Thiết bị chưa được cấp quyền quét
             </div>
             <p className="text-xs text-amber-800 dark:text-amber-300">
-              Nhập mã ghép nối từ trang Quản lý thiết bị của Admin hoặc đăng nhập Admin.
+              Nhập mã ghép nối từ mục Quản lý thiết bị hoặc đăng nhập tài khoản quản trị.
             </p>
             <div className="flex gap-2">
               <input

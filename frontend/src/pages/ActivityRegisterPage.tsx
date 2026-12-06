@@ -86,7 +86,7 @@ export default function ActivityRegisterPage() {
 
   const startPhoneNfc = async () => {
     if (!('NDEFReader' in window)) {
-      toast.info('Trên PC, hãy cắm đầu đọc ACR1252U (chạy NFC Bridge hoặc đặt thẻ vào ô nhập UID). Trên điện thoại Android, dùng Chrome HTTPS để chạm thẻ NFC.');
+      toast.info('Trên máy tính, cắm đầu đọc thẻ ACR1252U. Trên điện thoại Android, mở bằng trình duyệt Chrome để chạm thẻ NFC.');
       setMode('NFC');
       inputRef.current?.focus();
       return;
@@ -101,7 +101,7 @@ export default function ActivityRegisterPage() {
       };
       ndef.onreadingerror = () => toast.error('Không đọc được thẻ NFC, vui lòng thử lại');
     } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật Web NFC');
+      toast.error(err?.message || 'Không thể bật NFC');
     }
   };
 

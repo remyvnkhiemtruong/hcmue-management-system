@@ -42,9 +42,6 @@ interface HealthRecord {
   gender: string | null;
   ethnicity: string | null;
   phone: string | null;
-  address: string | null;
-  province: string | null;
-  ward: string | null;
   heightCm: number | null;
   weightKg: number | null;
   respiratoryRate: number | null;
@@ -119,6 +116,35 @@ const SPECIALTIES: Array<{ key: string; label: string; quickCodes?: string[] }> 
 
 const DIAGNOSIS_LABELS: Record<string, string> = Object.fromEntries(SPECIALTIES.map((s) => [s.key, s.label]));
 
+const FIELD_LABELS: Record<string, string> = {
+  isExamined: 'Trạng thái khám',
+  examDate: 'Ngày khám',
+  className: 'Lớp',
+  dob: 'Ngày sinh',
+  gender: 'Giới tính',
+  ethnicity: 'Dân tộc',
+  cccd: 'Số CCCD',
+  phone: 'Số điện thoại',
+  heightCm: 'Chiều cao',
+  weightKg: 'Cân nặng',
+  respiratoryRate: 'Nhịp thở',
+  pulse: 'Mạch',
+  bpSystolic: 'Huyết áp tâm thu',
+  bpDiastolic: 'Huyết áp tâm trương',
+  visionUncorrectedRight: 'Thị lực KK (MP)',
+  visionUncorrectedLeft: 'Thị lực KK (MT)',
+  visionCorrectedRight: 'Thị lực CK (MP)',
+  visionCorrectedLeft: 'Thị lực CK (MT)',
+};
+
+function formatFieldLabel(field: string): string {
+  if (field.startsWith('diagnoses.')) {
+    const k = field.slice('diagnoses.'.length);
+    return `Chẩn đoán ${DIAGNOSIS_LABELS[k] || k}`;
+  }
+  return FIELD_LABELS[field] || field;
+}
+
 function calcBmi(heightCm: number | string | null | undefined, weightKg: number | string | null | undefined): { value: string; label: string; color: string } | null {
   const hNum = Number(heightCm);
   const wNum = Number(weightKg);
@@ -126,10 +152,10 @@ function calcBmi(heightCm: number | string | null | undefined, weightKg: number 
   const h = hNum / 100;
   const bmi = wNum / (h * h);
   const val = bmi.toFixed(1);
-  if (bmi < 18.5) return { value: val, label: 'Thiếu cân', color: 'text-amber-600' };
-  if (bmi < 25) return { value: val, label: 'Bình thường', color: 'text-emerald-600' };
-  if (bmi < 30) return { value: val, label: 'Thừa cân', color: 'text-orange-600' };
-  return { value: val, label: 'Béo phì', color: 'text-rose-600' };
+  if (bmi < 18.5) return { value: val, label: 'Thiếu cân', color: 'text-amber-600 dark:text-amber-400' };
+  if (bmi < 25) return { value: val, label: 'Bình thường', color: 'text-emerald-600 dark:text-emerald-400' };
+  if (bmi < 30) return { value: val, label: 'Thừa cân', color: 'text-amber-600 dark:text-amber-400' };
+  return { value: val, label: 'Béo phì', color: 'text-rose-600 dark:text-rose-400' };
 }
 
 function todayIso(): string {
@@ -156,9 +182,6 @@ interface FormState {
   ethnicity: string;
   cccd: string;
   phone: string;
-  address: string;
-  ward: string;
-  province: string;
   heightCm: string;
   weightKg: string;
   respiratoryRate: string;
@@ -182,9 +205,6 @@ function recordToForm(r: HealthRecord): FormState {
     ethnicity: r.ethnicity || '',
     cccd: r.cccd || '',
     phone: r.phone || '',
-    address: r.address || '',
-    ward: r.ward || '',
-    province: r.province || '',
     heightCm: r.heightCm !== null && r.heightCm !== undefined ? String(r.heightCm) : '',
     weightKg: r.weightKg !== null && r.weightKg !== undefined ? String(r.weightKg) : '',
     respiratoryRate: r.respiratoryRate !== null && r.respiratoryRate !== undefined ? String(r.respiratoryRate) : '',
@@ -216,7 +236,15 @@ export default function HealthCheckupPage() {
   const [status, setStatus] = useState<'ALL' | 'EXAMINED' | 'NOT_EXAMINED'>('ALL');
   const [examDate, setExamDate] = useState('');
   const [classFilter, setClassFilter] = useState('');
+  const [debouncedClassFilter, setDebouncedClassFilter] = useState('');
   const [examDates, setExamDates] = useState<Array<{ value: string; label?: string; count: number }>>([]);
+
+  // Create Volunteer Activity Modal
+  const [showCreateActModal, setShowCreateActModal] = useState(false);
+  const [newActName, setNewActName] = useState('');
+  const [newActDays, setNewActDays] = useState('1');
+  const [newActMode, setNewActMode] = useState<'CHECK_IN_OUT' | 'SINGLE_ROUND'>('CHECK_IN_OUT');
+  const [creatingAct, setCreatingAct] = useState(false);
 
   // Tabs & Volunteer Activity linking
   const [pageTab, setPageTab] = useState<'RECORDS' | 'LOGS'>('RECORDS');
@@ -255,6 +283,14 @@ export default function HealthCheckupPage() {
     }, 300);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedClassFilter(classFilter.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [classFilter]);
 
   useEffect(() => {
     api
@@ -304,7 +340,7 @@ export default function HealthCheckupPage() {
         status,
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
         ...(examDate ? { examDate } : {}),
-        ...(classFilter.trim() ? { className: classFilter.trim() } : {}),
+        ...(debouncedClassFilter ? { className: debouncedClassFilter } : {}),
       });
       const res = await api.get<{
         lookupOnly?: boolean;
@@ -327,7 +363,7 @@ export default function HealthCheckupPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, status, debouncedSearch, examDate, classFilter]);
+  }, [page, limit, status, debouncedSearch, examDate, debouncedClassFilter]);
 
   useEffect(() => {
     loadData();
@@ -394,26 +430,34 @@ export default function HealthCheckupPage() {
     }
   };
 
-  const handleCreateVolunteerActivity = async () => {
-    const defaultName = `Tình nguyện viên khám sức khỏe — Ngày ${formatIsoToVN(todayIso())}`;
-    const name = window.prompt('Nhập tên Hoạt động tình nguyện (hệ thống tự tạo Ca Sáng/Chiều + Buổi điểm danh):', defaultName);
-    if (!name || !name.trim()) return;
-    const daysRaw = window.prompt('Số ngày tình nguyện quy đổi (VD: 1 hoặc 0.5):', '1');
-    const volunteerDays = Number(daysRaw || '1');
-    const modeChoice = window.confirm('Chọn chế độ điểm danh:\n- OK = Điểm danh Vào/Ra (2 lượt)\n- Cancel = Điểm danh 1 lượt');
+  const openCreateActivityModal = () => {
+    setNewActName(`Tình nguyện viên khám sức khỏe — Ngày ${formatIsoToVN(todayIso())}`);
+    setNewActDays('1');
+    setNewActMode('CHECK_IN_OUT');
+    setShowCreateActModal(true);
+  };
+
+  const handleCreateVolunteerActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newActName.trim() || creatingAct) return;
+    setCreatingAct(true);
+    const volunteerDays = Number(newActDays || '1');
     try {
       const res = await api.post<{ data: HealthActivity }>('/health-checkups/activities/create', {
-        name: name.trim(),
+        name: newActName.trim(),
         volunteerDays: Number.isFinite(volunteerDays) && volunteerDays > 0 ? volunteerDays : 1,
-        mode: modeChoice ? 'CHECK_IN_OUT' : 'SINGLE_ROUND',
+        mode: newActMode,
         createDefaultShifts: true,
       });
-      toast.success(`Đã tạo HĐTN "${res.data.name}" kèm Ca Sáng/Chiều và Buổi điểm danh!`);
+      toast.success(`Đã tạo hoạt động "${res.data.name}" kèm lịch ca và buổi điểm danh`);
       setActivities((prev) => [res.data, ...prev]);
       setSelectedActivityId(res.data.id);
       localStorage.setItem('hcmue_health_activity_id', res.data.id);
+      setShowCreateActModal(false);
     } catch (err: any) {
       toast.error(err?.message || 'Không thể tạo hoạt động tình nguyện');
+    } finally {
+      setCreatingAct(false);
     }
   };
 
@@ -464,9 +508,6 @@ export default function HealthCheckupPage() {
         ethnicity: form.ethnicity.trim() || null,
         cccd: form.cccd.trim() || null,
         phone: form.phone.trim() || null,
-        address: form.address.trim() || null,
-        ward: form.ward.trim() || null,
-        province: form.province.trim() || null,
         heightCm: form.heightCm === '' ? null : Number(form.heightCm),
         weightKg: form.weightKg === '' ? null : Number(form.weightKg),
         respiratoryRate: form.respiratoryRate === '' ? null : Number(form.respiratoryRate),
@@ -501,7 +542,7 @@ export default function HealthCheckupPage() {
   const handleExport = async () => {
     if (exporting) return;
     setExporting(true);
-    const toastId = toast.loading(`Đang tạo file Excel (${total.toLocaleString('vi-VN')} dòng)...`);
+    const toastId = toast.loading(`Đang tạo tệp Excel (${total.toLocaleString('vi-VN')} dòng)...`);
     try {
       const qs = new URLSearchParams({
         status,
@@ -538,7 +579,7 @@ export default function HealthCheckupPage() {
       URL.revokeObjectURL(url);
       toast.success(`Đã xuất Excel thành công: ${fileName}`, { id: toastId });
     } catch (err: any) {
-      toast.error(err?.message || 'Không thể xuất file Excel', { id: toastId });
+      toast.error(err?.message || 'Không thể xuất tệp Excel', { id: toastId });
     } finally {
       setExporting(false);
     }
@@ -568,57 +609,51 @@ export default function HealthCheckupPage() {
     );
   }
 
+  // Keyboard shortcuts inside editor modal: Escape, Ctrl+S, Ctrl+Enter
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        setEditing(null);
+        setForm(null);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!saving) saveForm(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        if (!saving) saveForm(!lookupOnly);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editing, form, saving, lookupOnly]);
+
   const pctExamined = stats.totalAll > 0 ? ((stats.examinedCount / stats.totalAll) * 100).toFixed(1) : '0.0';
   const pctNotExamined = stats.totalAll > 0 ? ((stats.notExaminedCount / stats.totalAll) * 100).toFixed(1) : '0.0';
   const liveBmi = form ? calcBmi(form.heightCm, form.weightKg) : null;
+  const hasActiveFilters = status !== 'ALL' || Boolean(search) || Boolean(classFilter) || Boolean(examDate);
 
   return (
     <div className="space-y-4">
-      {/* Page Header */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-            <Stethoscope className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Khám sức khỏe sinh viên</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Dữ liệu ThongTinHanhChinh • Nhập liệu chi tiết &amp; tra cứu danh mục ICD-10 (Thông tư 06/2026/TT-BYT) tích hợp sẵn trong hệ thống
-            </p>
-          </div>
-        </div>
+      {/* Flat Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+          Khám sức khỏe sinh viên
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <button
-              onClick={() => setPageTab('RECORDS')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                pageTab === 'RECORDS' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
-              }`}
-            >
-              Danh sách hồ sơ
-            </button>
-            <button
-              onClick={() => setPageTab('LOGS')}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                pageTab === 'LOGS' ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
-              }`}
-            >
-              <History className="w-3.5 h-3.5" /> Nhật ký &amp; Thống kê nhập liệu
-            </button>
-          </div>
           <select
             value={selectedActivityId}
             onChange={(e) => {
               setSelectedActivityId(e.target.value);
               localStorage.setItem('hcmue_health_activity_id', e.target.value);
             }}
-            title="Chọn hoạt động tình nguyện đang nhập liệu để ghi thống kê"
-            className="max-w-[240px] px-3 py-2 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/30 text-xs font-semibold text-teal-900 dark:text-teal-200 outline-none"
+            title="Gắn hoạt động tình nguyện cho phiên nhập liệu"
+            className="max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none"
           >
-            <option value="">— Không gắn hoạt động TN —</option>
+            <option value="">— Không gắn hoạt động —</option>
             {activities.map((a) => (
               <option key={a.id} value={a.id}>
-                HĐTN: {a.name}
+                {a.name}
               </option>
             ))}
           </select>
@@ -626,17 +661,16 @@ export default function HealthCheckupPage() {
             <>
               <button
                 type="button"
-                onClick={handleCreateVolunteerActivity}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
-                title="Tạo mới hoạt động tình nguyện kèm ca tình nguyện và buổi điểm danh"
+                onClick={openCreateActivityModal}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition"
+                title="Tạo hoạt động tình nguyện kèm lịch ca và buổi điểm danh"
               >
-                <Plus className="w-3.5 h-3.5" /> Tạo HĐTN
+                <Plus className="w-3.5 h-3.5" /> Tạo hoạt động
               </button>
               {selectedActivityId && (
                 <Link
                   to={`/admin/activities/${selectedActivityId}`}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 hover:bg-teal-100 text-xs font-semibold transition"
-                  title="Mở trang quản lý ca tình nguyện, đăng ký và điểm danh của hoạt động này"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#1e3a5f] dark:text-sky-400 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition"
                 >
                   Quản lý ca &amp; điểm danh <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
@@ -645,7 +679,7 @@ export default function HealthCheckupPage() {
           )}
           <button
             onClick={pageTab === 'LOGS' ? loadLogs : loadData}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading || logLoading ? 'animate-spin' : ''}`} />
             Làm mới
@@ -654,65 +688,40 @@ export default function HealthCheckupPage() {
             <button
               onClick={handleExport}
               disabled={exporting}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#107c41] hover:bg-[#0d6535] disabled:opacity-60 text-white text-xs font-semibold transition shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] disabled:opacity-60 text-white text-xs font-medium transition"
             >
-              <Download className={`w-4 h-4 ${exporting ? 'animate-bounce' : ''}`} />
-              {exporting ? 'Đang xuất Excel...' : `Xuất Excel (${total.toLocaleString('vi-VN')})`}
+              <FileSpreadsheet className={`w-3.5 h-3.5 ${exporting ? 'animate-pulse' : ''}`} />
+              {exporting ? 'Đang xuất...' : `Xuất Excel (${total.toLocaleString('vi-VN')})`}
             </button>
           )}
         </div>
       </div>
 
-      {/* KPI Cards (Admin only — hidden in student lookup-only mode) */}
-      {!lookupOnly && (
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Tổng sinh viên trong danh sách</div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-              {stats.totalAll.toLocaleString('vi-VN')}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-            <Users className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Đã khám sức khỏe</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">
-                {stats.examinedCount.toLocaleString('vi-VN')}
-              </span>
-              <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-full">
-                {pctExamined}%
-              </span>
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200 dark:border-amber-900/50 p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs font-medium text-amber-700 dark:text-amber-400">Chưa khám sức khỏe</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-bold text-amber-700 dark:text-amber-400">
-                {stats.notExaminedCount.toLocaleString('vi-VN')}
-              </span>
-              <span className="text-xs font-semibold text-amber-600 bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 rounded-full">
-                {pctNotExamined}%
-              </span>
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center">
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
+      {/* Underline Page Tabs */}
+      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => setPageTab('RECORDS')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            pageTab === 'RECORDS'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Danh sách hồ sơ
+        </button>
+        <button
+          type="button"
+          onClick={() => setPageTab('LOGS')}
+          className={`inline-flex items-center gap-1.5 pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            pageTab === 'LOGS'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" /> Nhật ký nhập liệu
+        </button>
       </div>
-      )}
 
       {/* Logs & Volunteer Productivity Tab */}
       {pageTab === 'LOGS' ? (
@@ -733,26 +742,26 @@ export default function HealthCheckupPage() {
                 ))}
               </select>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700">
-                Mới nhập: {logStats.createdCount}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+              <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
+                Nhập mới: {logStats.createdCount}
               </span>
-              <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-700">
+              <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                 Bổ sung: {logStats.supplementedCount}
               </span>
-              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800">
+              <span className="px-2.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
                 Chỉnh sửa: {logStats.updatedCount}
               </span>
-              <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700">
-                Tổng hồ sơ SV: {logStats.distinctRecords}
+              <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                Tổng hồ sơ: {logStats.distinctRecords}
               </span>
             </div>
           </div>
 
           {/* Per-student Volunteer Contribution Table */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Thống kê số hồ sơ theo sinh viên / cán bộ nhập liệu ({logByActor.length})
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Thống kê theo người nhập liệu ({logByActor.length})
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -760,14 +769,20 @@ export default function HealthCheckupPage() {
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
                     <th className="py-2 px-3">Tài khoản / MSSV</th>
                     <th className="py-2 px-3">Họ và tên</th>
-                    <th className="py-2 px-3">Hồ sơ mới nhập</th>
+                    <th className="py-2 px-3">Nhập mới</th>
                     <th className="py-2 px-3">Bổ sung</th>
                     <th className="py-2 px-3">Chỉnh sửa</th>
-                    <th className="py-2 px-3">Tổng lượt / Hồ sơ SV</th>
+                    <th className="py-2 px-3">Tổng lượt / Hồ sơ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {logByActor.length === 0 ? (
+                  {logLoading ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        Đang tải thống kê nhập liệu...
+                      </td>
+                    </tr>
+                  ) : logByActor.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-slate-400">
                         Chưa có dữ liệu nhật ký nhập liệu
@@ -776,13 +791,13 @@ export default function HealthCheckupPage() {
                   ) : (
                     logByActor.map((a) => (
                       <tr key={a.actorUsername}>
-                        <td className="py-2 px-3 font-mono font-semibold">{a.actorUsername}</td>
-                        <td className="py-2 px-3 font-semibold text-slate-900 dark:text-white">{a.actorFullName}</td>
-                        <td className="py-2 px-3 text-emerald-700 font-bold">{a.createdCount}</td>
-                        <td className="py-2 px-3 text-sky-700 font-bold">{a.supplementedCount}</td>
-                        <td className="py-2 px-3 text-amber-700 font-bold">{a.updatedCount}</td>
-                        <td className="py-2 px-3 font-bold text-[#1e3a5f]">
-                          {a.total} lượt ({a.distinctRecords} SV)
+                        <td className="py-2 px-3 font-mono font-semibold text-slate-800 dark:text-slate-200">{a.actorUsername}</td>
+                        <td className="py-2 px-3 font-medium text-slate-900 dark:text-white">{a.actorFullName}</td>
+                        <td className="py-2 px-3 text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums">{a.createdCount}</td>
+                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300 font-semibold tabular-nums">{a.supplementedCount}</td>
+                        <td className="py-2 px-3 text-amber-700 dark:text-amber-400 font-semibold tabular-nums">{a.updatedCount}</td>
+                        <td className="py-2 px-3 font-semibold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
+                          {a.total} lượt ({a.distinctRecords} hồ sơ)
                         </td>
                       </tr>
                     ))
@@ -793,9 +808,9 @@ export default function HealthCheckupPage() {
           </div>
 
           {/* Detailed Log Entries */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Chi tiết lịch sử can thiệp hồ sơ ({logs.length})
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Lịch sử chỉnh sửa hồ sơ ({logs.length})
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -804,42 +819,56 @@ export default function HealthCheckupPage() {
                     <th className="py-2 px-3">Thời gian</th>
                     <th className="py-2 px-3">Người nhập liệu</th>
                     <th className="py-2 px-3">Hồ sơ sinh viên</th>
-                    <th className="py-2 px-3">Loại tác động</th>
+                    <th className="py-2 px-3">Thao tác</th>
                     <th className="py-2 px-3">Hoạt động tình nguyện</th>
-                    <th className="py-2 px-3">Trường đã thay đổi</th>
+                    <th className="py-2 px-3">Trường đã cập nhật</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {logs.map((l) => (
-                    <tr key={l.id}>
-                      <td className="py-2 px-3 text-slate-500 whitespace-nowrap">{formatDateTimeVN(l.createdAt)}</td>
-                      <td className="py-2 px-3">
-                        <div className="font-semibold text-slate-900 dark:text-white">{l.actorFullName}</div>
-                        <div className="text-[11px] font-mono text-slate-500">{l.actorUsername}</div>
-                      </td>
-                      <td className="py-2 px-3">
-                        <div className="font-semibold">{l.studentFullName}</div>
-                        <div className="text-[11px] font-mono text-slate-500">{l.studentNo}</div>
-                      </td>
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            l.actionType === 'CREATED'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : l.actionType === 'SUPPLEMENTED'
-                              ? 'bg-sky-100 text-sky-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {l.actionType === 'CREATED' ? 'Nhập mới' : l.actionType === 'SUPPLEMENTED' ? 'Bổ sung' : 'Chỉnh sửa'}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{l.activityName || '—'}</td>
-                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
-                        {(l.changedFields || []).join(', ') || '—'}
+                  {logLoading ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        Đang tải lịch sử chỉnh sửa...
                       </td>
                     </tr>
-                  ))}
+                  ) : logs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        Chưa có lịch sử chỉnh sửa hồ sơ
+                      </td>
+                    </tr>
+                  ) : (
+                    logs.map((l) => (
+                      <tr key={l.id}>
+                        <td className="py-2 px-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">{formatDateTimeVN(l.createdAt)}</td>
+                        <td className="py-2 px-3">
+                          <div className="font-medium text-slate-900 dark:text-white">{l.actorFullName}</div>
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">{l.actorUsername}</div>
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className="font-medium text-slate-900 dark:text-white">{l.studentFullName}</div>
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">{l.studentNo}</div>
+                        </td>
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                              l.actionType === 'CREATED'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                : l.actionType === 'SUPPLEMENTED'
+                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {l.actionType === 'CREATED' ? 'Nhập mới' : l.actionType === 'SUPPLEMENTED' ? 'Bổ sung' : 'Chỉnh sửa'}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{l.activityName || '—'}</td>
+                        <td className="py-2 px-3 text-[11px] text-slate-600 dark:text-slate-300">
+                          {(l.changedFields || []).map(formatFieldLabel).join(', ') || '—'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -847,28 +876,27 @@ export default function HealthCheckupPage() {
         </div>
       ) : lookupOnly ? (
       /* Assigned Volunteer Student Exact MSSV / CCCD Lookup Card */
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
         <div className="max-w-xl mx-auto text-center space-y-2">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Tra cứu hồ sơ khám sức khỏe để nhập liệu
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+            Tra cứu hồ sơ khám sức khỏe
           </h2>
-          <p className="text-xs text-slate-500">
-            Để bảo mật thông tin sinh viên, vui lòng nhập chính xác <strong>Mã số sinh viên (MSSV)</strong> hoặc{' '}
-            <strong>số CCCD/CMND</strong> trên phiếu khám giấy để mở hồ sơ nhập liệu.
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Nhập chính xác <strong>MSSV</strong> hoặc <strong>số CCCD</strong> trên phiếu khám để mở hồ sơ.
           </p>
           <form onSubmit={handleExactStudentLookup} className="flex gap-2 pt-2">
             <input
               type="text"
               value={exactQuery}
               onChange={(e) => setExactQuery(e.target.value)}
-              placeholder="Nhập chính xác MSSV (VD: 50.01.104.001) hoặc số CCCD 12 số..."
+              placeholder="Nhập chính xác MSSV hoặc số CCCD 12 số..."
               autoFocus
-              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+              className="flex-1 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
             />
             <button
               type="submit"
               disabled={loading}
-              className="px-5 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-sm font-semibold transition"
+              className="px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-sm font-medium transition"
             >
               Tìm hồ sơ
             </button>
@@ -876,23 +904,26 @@ export default function HealthCheckupPage() {
         </div>
 
         {rows.length > 0 && (
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2">
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-4 divide-y divide-slate-100 dark:divide-slate-800">
             {rows.map((r) => (
               <div
                 key={r.id}
                 onClick={() => openEditor(r)}
-                className="flex items-center justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-teal-600 cursor-pointer"
+                className="flex items-center justify-between py-3 px-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
               >
                 <div>
-                  <div className="font-bold text-sm text-slate-900 dark:text-white">{r.fullName}</div>
-                  <div className="text-xs text-slate-500 font-mono">
-                    MSSV: {r.studentNo} • CCCD: {r.cccd || '—'} • Lớp: {r.className || '—'}
+                  <div className="font-semibold text-sm text-slate-900 dark:text-white">{r.fullName}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                    MSSV: {r.studentNo} • Số CCCD: {r.cccd || '—'} • Lớp: {r.className || '—'}
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => openEditor(r)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-semibold"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openEditor(r);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium"
                 >
                   <Edit3 className="w-3.5 h-3.5" /> Mở phiếu nhập liệu
                 </button>
@@ -903,18 +934,15 @@ export default function HealthCheckupPage() {
       </div>
       ) : (
       /* Excel-like Spreadsheet Card (Admin full list) */
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-300 dark:border-slate-700 shadow-xs overflow-hidden flex flex-col">
-        {/* Excel Ribbon / Filter Toolbar */}
-        <div className="px-3 py-2.5 bg-[#f3f6f4] dark:bg-slate-900 border-b border-slate-300 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+        {/* Filter Toolbar */}
+        <div className="px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#107c41] text-white text-[11px] font-bold mr-1">
-              <FileSpreadsheet className="w-3.5 h-3.5" /> ThongTinHanhChinh.xlsx
-            </span>
             {(
               [
                 ['ALL', `Tất cả (${stats.totalAll.toLocaleString('vi-VN')})`],
-                ['EXAMINED', `Đã khám (${stats.examinedCount.toLocaleString('vi-VN')})`],
-                ['NOT_EXAMINED', `Chưa khám (${stats.notExaminedCount.toLocaleString('vi-VN')})`],
+                ['EXAMINED', `Đã khám (${stats.examinedCount.toLocaleString('vi-VN')} • ${pctExamined}%)`],
+                ['NOT_EXAMINED', `Chưa khám (${stats.notExaminedCount.toLocaleString('vi-VN')} • ${pctNotExamined}%)`],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -923,10 +951,10 @@ export default function HealthCheckupPage() {
                   setStatus(k);
                   setPage(1);
                 }}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
                   status === k
-                    ? 'bg-[#107c41] text-white border-[#107c41]'
-                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100'
+                    ? 'bg-[#1e3a5f] text-white border-[#1e3a5f]'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
                 {label}
@@ -942,26 +970,45 @@ export default function HealthCheckupPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm MSSV, Họ tên, CCCD, SĐT..."
-                className="w-52 pl-8 pr-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#107c41]"
+                className="w-52 pl-8 pr-7 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Xóa từ khóa"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
-            <input
-              type="text"
-              value={classFilter}
-              onChange={(e) => {
-                setClassFilter(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Lọc Lớp..."
-              className="w-28 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#107c41]"
-            />
+            <div className="relative">
+              <input
+                type="text"
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                placeholder="Lọc lớp..."
+                className="w-28 pl-2.5 pr-6 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
+              />
+              {classFilter && (
+                <button
+                  type="button"
+                  onClick={() => setClassFilter('')}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Xóa lọc lớp"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
             <select
               value={examDate}
               onChange={(e) => {
                 setExamDate(e.target.value);
                 setPage(1);
               }}
-              className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-[#107c41]"
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-[#1e3a5f]"
             >
               <option value="">Tất cả ngày khám</option>
               {examDates.map((d) => (
@@ -970,144 +1017,84 @@ export default function HealthCheckupPage() {
                 </option>
               ))}
             </select>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('ALL');
+                  setSearch('');
+                  setClassFilter('');
+                  setExamDate('');
+                  setPage(1);
+                }}
+                className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                Xóa bộ lọc
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setExcelCompact((v) => !v)}
-              className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
-              title="Chuyển đổi giữa bảng Excel đầy đủ 40 cột và chế độ rút gọn"
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+              title="Chuyển đổi giữa chế độ bảng đầy đủ và rút gọn"
             >
-              {excelCompact ? 'Hiện đủ 40 cột Excel' : 'Thu gọn cột'}
+              {excelCompact ? 'Hiện đầy đủ cột' : 'Thu gọn cột'}
             </button>
           </div>
         </div>
 
-        {/* Excel Formula Bar (fx) */}
-        {(() => {
-          const activeRec = rows.find((r) => r.id === selectedRowId) || rows[0] || null;
-          return (
-            <div className="px-3 py-1 bg-white dark:bg-slate-950 border-b border-slate-300 dark:border-slate-700 flex items-center gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-300">
-              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 shrink-0">
-                {activeRec ? `A${activeRec.stt ?? 1}` : 'A1'}
-              </span>
-              <span className="italic font-serif font-bold text-slate-400 select-none">fx</span>
-              <div className="truncate flex-1">
-                {activeRec ? (
-                  <>
-                    <strong className="text-slate-900 dark:text-white">{activeRec.studentNo}</strong> — {activeRec.fullName}
-                    {activeRec.className ? ` • Lớp ${activeRec.className}` : ''}
-                    {activeRec.cccd ? ` • CCCD: ${activeRec.cccd}` : ''}
-                    {' • '}
-                    <span className="text-[#107c41] dark:text-emerald-400 font-sans">
-                      Bấm đúp dòng để mở phiếu nhập liệu, hoặc bấm vào bất kỳ ô chuyên khoa nào để tra mã ICD-10 khoa đó.
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-slate-400 font-sans">Chọn một dòng trong bảng Excel bên dưới để xem hoặc nhập liệu...</span>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* Authentic Excel Spreadsheet Grid with Freeze Panes */}
-        <div className="overflow-auto max-h-[calc(100vh-330px)] bg-white dark:bg-slate-950">
+        {/* Clean Excel-style Spreadsheet Grid with Fixed Freeze Panes */}
+        <div className="overflow-auto max-h-[calc(100vh-215px)] bg-white dark:bg-slate-950">
           {(() => {
-            const excelLetters = (n: number) => {
-              let s = '';
-              let k = n;
-              while (k >= 0) {
-                s = String.fromCharCode((k % 26) + 65) + s;
-                k = Math.floor(k / 26) - 1;
-              }
-              return s;
-            };
-            const totalCols = excelCompact ? 11 : 41;
-            const cellBorder = 'border border-slate-300 dark:border-slate-700';
+            const totalCols = excelCompact ? 11 : 38;
+            const cellB = 'border-r border-b border-slate-200 dark:border-slate-700/80';
+            const col0 = 'sticky left-0 w-[48px] min-w-[48px] max-w-[48px]';
+            const col1 = 'sticky left-[48px] w-[64px] min-w-[64px] max-w-[64px]';
+            const col2 = 'sticky left-[112px] w-[116px] min-w-[116px] max-w-[116px]';
+            const col3 = 'sticky left-[228px] w-[180px] min-w-[180px] max-w-[180px] shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)]';
 
             return (
-              <table className="border-collapse text-[11px] select-none min-w-max w-full">
+              <table className="border-separate border-spacing-0 text-xs select-none min-w-max w-full">
                 <thead className="sticky top-0 z-20">
-                  {/* Row 0: Excel Column Letters (A, B, C, ..., AO) */}
-                  <tr className="bg-[#f3f4f6] dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-mono">
-                    {Array.from({ length: totalCols }, (_, i) => (
-                      <th
-                        key={`col-${i}`}
-                        className={`${cellBorder} py-0.5 px-1.5 text-center font-semibold ${
-                          i === 0 ? 'sticky left-0 z-30 bg-[#e5e7eb] dark:bg-slate-800 w-12' :
-                          i === 1 ? 'sticky left-12 z-30 bg-[#e5e7eb] dark:bg-slate-800 w-14' :
-                          i === 2 ? 'sticky left-[104px] z-30 bg-[#e5e7eb] dark:bg-slate-800 w-28' :
-                          i === 3 ? 'sticky left-[216px] z-30 bg-[#e5e7eb] dark:bg-slate-800 w-44' : ''
-                        }`}
-                      >
-                        {excelLetters(i)}
-                      </th>
-                    ))}
-                  </tr>
-
-                  {/* Row 1: Group Banner Headers (matching Excel Export) */}
-                  {!excelCompact && (
-                    <tr className="text-[10px] font-bold tracking-wide">
-                      <th colSpan={4} className={`${cellBorder} sticky left-0 z-30 bg-[#dce6f1] dark:bg-slate-800 text-[#1e3a5f] dark:text-sky-300 py-1 px-2 text-center`}>
-                        ĐỊNH DANH (CỐ ĐỊNH)
-                      </th>
-                      <th colSpan={10} className={`${cellBorder} bg-[#dce6f1] dark:bg-slate-800/90 text-[#1e3a5f] dark:text-sky-300 py-1 px-2 text-center`}>
-                        THÔNG TIN HÀNH CHÍNH
-                      </th>
-                      <th colSpan={11} className={`${cellBorder} bg-[#e2efda] dark:bg-emerald-950/60 text-[#166534] dark:text-emerald-300 py-1 px-2 text-center`}>
-                        CHỈ SỐ THỂ LỰC &amp; THỊ LỰC
-                      </th>
-                      <th colSpan={15} className={`${cellBorder} bg-[#e0f2fe] dark:bg-teal-950/60 text-[#0f766e] dark:text-teal-300 py-1 px-2 text-center`}>
-                        CHẨN ĐOÁN 15 CHUYÊN KHOA (ICD-10 TT06/2026) — CLICK Ô ĐỂ NHẬP MÃ KHOA ĐÓ
-                      </th>
-                      <th colSpan={1} className={`${cellBorder} bg-[#f1f5f9] dark:bg-slate-800 text-slate-700 dark:text-slate-300 py-1 px-2 text-center`}>
-                        THEO DÕI
-                      </th>
-                    </tr>
-                  )}
-
-                  {/* Row 2: Column Names */}
-                  <tr className="bg-[#f8fafc] dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold text-[11px]">
-                    <th className={`${cellBorder} sticky left-0 z-30 bg-[#eef2f6] dark:bg-slate-800 py-1.5 px-2 text-center w-12`}>STT</th>
-                    <th className={`${cellBorder} sticky left-12 z-30 bg-[#eef2f6] dark:bg-slate-800 py-1.5 px-1.5 text-center w-14`}>Đã khám</th>
-                    <th className={`${cellBorder} sticky left-[104px] z-30 bg-[#eef2f6] dark:bg-slate-800 py-1.5 px-2 text-left w-28`}>Mã số SV</th>
-                    <th className={`${cellBorder} sticky left-[216px] z-30 bg-[#eef2f6] dark:bg-slate-800 py-1.5 px-2 text-left w-44 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]`}>Họ và tên</th>
-                    <th className={`${cellBorder} py-1.5 px-2 text-left`}>Lớp</th>
-                    <th className={`${cellBorder} py-1.5 px-2 text-center`}>Ngày khám</th>
+                  <tr className="bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold text-[11px]">
+                    <th className={`${cellB} ${col0} z-30 bg-slate-100 dark:bg-slate-800 py-2 px-1 text-center`}>STT</th>
+                    <th className={`${cellB} ${col1} z-30 bg-slate-100 dark:bg-slate-800 py-2 px-1 text-center`}>Đã khám</th>
+                    <th className={`${cellB} ${col2} z-30 bg-slate-100 dark:bg-slate-800 py-2 px-2 text-left`}>MSSV</th>
+                    <th className={`${cellB} ${col3} z-30 bg-slate-100 dark:bg-slate-800 py-2 px-2 text-left`}>Họ và tên</th>
+                    <th className={`${cellB} py-2 px-2.5 text-left`}>Lớp</th>
+                    <th className={`${cellB} py-2 px-2.5 text-center`}>Ngày khám</th>
                     {!excelCompact ? (
                       <>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>CCCD / CMND</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center`}>Ngày sinh</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center`}>Giới tính</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Dân tộc</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Số điện thoại</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Chỗ ở hiện tại</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Phường / Xã</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Tỉnh / TP</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-right bg-[#f2f9ee] dark:bg-emerald-950/30`}>Cao (cm)</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-right bg-[#f2f9ee] dark:bg-emerald-950/30`}>Nặng (kg)</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center bg-[#f2f9ee] dark:bg-emerald-950/30`}>BMI</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-right bg-[#f2f9ee] dark:bg-emerald-950/30`}>Nhịp thở</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-right bg-[#f2f9ee] dark:bg-emerald-950/30`}>Mạch</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-right bg-[#f2f9ee] dark:bg-emerald-950/30`}>HA TT</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-right bg-[#f2f9ee] dark:bg-emerald-950/30`}>HA TTr</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center bg-[#f2f9ee] dark:bg-emerald-950/30`}>KK (MP)</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center bg-[#f2f9ee] dark:bg-emerald-950/30`}>KK (MT)</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center bg-[#f2f9ee] dark:bg-emerald-950/30`}>CK (MP)</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center bg-[#f2f9ee] dark:bg-emerald-950/30`}>CK (MT)</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Số CCCD</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>Ngày sinh</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>Giới tính</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Dân tộc</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Số điện thoại</th>
+                        <th className={`${cellB} py-2 px-2.5 text-right`}>Cao (cm)</th>
+                        <th className={`${cellB} py-2 px-2.5 text-right`}>Nặng (kg)</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>BMI</th>
+                        <th className={`${cellB} py-2 px-2.5 text-right`}>Nhịp thở</th>
+                        <th className={`${cellB} py-2 px-2.5 text-right`}>Mạch</th>
+                        <th className={`${cellB} py-2 px-2.5 text-right`}>HA TT</th>
+                        <th className={`${cellB} py-2 px-2.5 text-right`}>HA TTr</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>KK (MP)</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>KK (MT)</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>CK (MP)</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>CK (MT)</th>
                         {SPECIALTIES.map((sp) => (
-                          <th key={sp.key} className={`${cellBorder} py-1.5 px-2 text-left bg-[#f0f9ff] dark:bg-teal-950/30 whitespace-nowrap`}>
+                          <th key={sp.key} className={`${cellB} py-2 px-2.5 text-left whitespace-nowrap`}>
                             {sp.label}
                           </th>
                         ))}
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Cập nhật cuối</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Cập nhật cuối</th>
                       </>
                     ) : (
                       <>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>CCCD / SĐT</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Thể lực</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Thị lực</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-left`}>Chẩn đoán ICD-10</th>
-                        <th className={`${cellBorder} py-1.5 px-2 text-center`}>Thao tác</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Số CCCD / SĐT</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Thể lực</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Thị lực</th>
+                        <th className={`${cellB} py-2 px-2.5 text-left`}>Chẩn đoán ICD-10</th>
+                        <th className={`${cellB} py-2 px-2.5 text-center`}>Thao tác</th>
                       </>
                     )}
                   </tr>
@@ -1115,13 +1102,13 @@ export default function HealthCheckupPage() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={totalCols} className={`${cellBorder} py-12 text-center text-slate-400`}>
-                        Đang tải bảng dữ liệu Excel...
+                      <td colSpan={totalCols} className={`${cellB} py-12 text-center text-slate-400`}>
+                        Đang tải danh sách hồ sơ...
                       </td>
                     </tr>
                   ) : rows.length === 0 ? (
                     <tr>
-                      <td colSpan={totalCols} className={`${cellBorder} py-12 text-center text-slate-400`}>
+                      <td colSpan={totalCols} className={`${cellB} py-12 text-center text-slate-400`}>
                         Không tìm thấy hồ sơ khám sức khỏe phù hợp
                       </td>
                     </tr>
@@ -1132,80 +1119,80 @@ export default function HealthCheckupPage() {
                       const diagEntries = Object.entries(diag).filter(([, v]) => Boolean(v));
                       const isSel = selectedRowId === r.id;
                       const rowBg = isSel
-                        ? 'bg-[#e6f4ea] dark:bg-emerald-950/50'
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/35'
                         : idx % 2 === 0
                         ? 'bg-white dark:bg-slate-950'
-                        : 'bg-[#fafbfc] dark:bg-slate-900/60';
+                        : 'bg-slate-50/50 dark:bg-slate-900/40';
                       const stickyBg = isSel
-                        ? 'bg-[#d9efe0] dark:bg-emerald-950/80'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/70'
                         : idx % 2 === 0
                         ? 'bg-white dark:bg-slate-950'
-                        : 'bg-[#f8fafc] dark:bg-slate-900';
+                        : 'bg-slate-50 dark:bg-slate-900';
 
                       return (
                         <tr
                           key={r.id}
                           onClick={() => setSelectedRowId(r.id)}
                           onDoubleClick={() => openEditor(r)}
-                          className={`${rowBg} hover:bg-[#edf7f0] dark:hover:bg-emerald-950/30 cursor-cell transition-colors`}
+                          className={`${rowBg} hover:bg-slate-100/70 dark:hover:bg-slate-800/50 cursor-pointer transition-colors`}
                         >
-                          <td className={`${cellBorder} sticky left-0 z-10 ${stickyBg} py-1 px-2 text-center font-mono text-slate-500 tabular-nums`}>
+                          <td className={`${cellB} ${col0} z-10 ${stickyBg} py-1.5 px-1 text-center font-mono text-[11px] text-slate-500 tabular-nums truncate`}>
                             {r.stt ?? (page - 1) * limit + idx + 1}
                           </td>
-                          <td className={`${cellBorder} sticky left-12 z-10 ${stickyBg} py-1 px-1.5 text-center font-bold`}>
+                          <td className={`${cellB} ${col1} z-10 ${stickyBg} py-1.5 px-1 text-center font-bold`}>
                             {r.isExamined ? (
-                              <span className="text-[#107c41] dark:text-emerald-400">x</span>
+                              <span className="text-emerald-600 dark:text-emerald-400">x</span>
                             ) : (
                               <span className="text-slate-300 dark:text-slate-700">—</span>
                             )}
                           </td>
-                          <td className={`${cellBorder} sticky left-[104px] z-10 ${stickyBg} py-1 px-2 font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap`}>
+                          <td className={`${cellB} ${col2} z-10 ${stickyBg} py-1.5 px-2 font-mono text-[11px] font-semibold text-slate-900 dark:text-white truncate`} title={r.studentNo}>
                             {r.studentNo}
                           </td>
-                          <td className={`${cellBorder} sticky left-[216px] z-10 ${stickyBg} py-1 px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]`}>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate max-w-[145px]" title={r.fullName}>{r.fullName}</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditor(r);
-                                }}
-                                title="Mở phiếu nhập liệu"
-                                className="p-0.5 rounded text-slate-400 hover:text-[#107c41] hover:bg-emerald-100/70 shrink-0"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                              </button>
+                          <td className={`${cellB} ${col3} z-10 ${stickyBg} py-1.5 px-2 font-medium text-slate-900 dark:text-white`}>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="truncate" title={r.fullName}>{r.fullName}</span>
+                              {!excelCompact && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditor(r);
+                                  }}
+                                  title="Mở phiếu nhập liệu"
+                                  aria-label={`Nhập liệu cho ${r.fullName}`}
+                                  className="p-0.5 rounded text-slate-400 hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 shrink-0"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                              )}
                             </div>
                           </td>
-                          <td className={`${cellBorder} py-1 px-2 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap`}>
+                          <td className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap`}>
                             {r.className || ''}
                           </td>
-                          <td className={`${cellBorder} py-1 px-2 text-center font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap`}>
+                          <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap`}>
                             {r.examDateVN || formatIsoToVN(r.examDate)}
                           </td>
 
                           {!excelCompact ? (
                             <>
-                              <td className={`${cellBorder} py-1 px-2 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.cccd || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap`}>{r.dob || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.gender || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.ethnicity || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.phone || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-slate-600 dark:text-slate-400 max-w-[200px] truncate`} title={r.address || ''}>{r.address || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-slate-600 dark:text-slate-400 whitespace-nowrap`}>{r.ward || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-slate-600 dark:text-slate-400 whitespace-nowrap`}>{r.province || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-right font-mono tabular-nums`}>{r.heightCm ?? ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-right font-mono tabular-nums`}>{r.weightKg ?? ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center font-mono font-semibold tabular-nums ${bmi ? bmi.color : ''}`}>{bmi ? bmi.value : ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-right font-mono tabular-nums`}>{r.respiratoryRate ?? ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-right font-mono tabular-nums`}>{r.pulse ?? ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-right font-mono tabular-nums`}>{r.bpSystolic ?? ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-right font-mono tabular-nums`}>{r.bpDiastolic ?? ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center font-mono`}>{r.visionUncorrectedRight || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center font-mono`}>{r.visionUncorrectedLeft || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center font-mono`}>{r.visionCorrectedRight || ''}</td>
-                              <td className={`${cellBorder} py-1 px-2 text-center font-mono`}>{r.visionCorrectedLeft || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.cccd || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap`}>{r.dob || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.gender || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.ethnicity || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap`}>{r.phone || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-right font-mono text-[11px] tabular-nums`}>{r.heightCm ?? ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-right font-mono text-[11px] tabular-nums`}>{r.weightKg ?? ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px] font-semibold tabular-nums ${bmi ? bmi.color : ''}`}>{bmi ? bmi.value : ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-right font-mono text-[11px] tabular-nums`}>{r.respiratoryRate ?? ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-right font-mono text-[11px] tabular-nums`}>{r.pulse ?? ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-right font-mono text-[11px] tabular-nums`}>{r.bpSystolic ?? ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-right font-mono text-[11px] tabular-nums`}>{r.bpDiastolic ?? ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px]`}>{r.visionUncorrectedRight || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px]`}>{r.visionUncorrectedLeft || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px]`}>{r.visionCorrectedRight || ''}</td>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center font-mono text-[11px]`}>{r.visionCorrectedLeft || ''}</td>
                               {SPECIALTIES.map((sp) => {
                                 const codeVal = diag[sp.key] || '';
                                 return (
@@ -1216,40 +1203,40 @@ export default function HealthCheckupPage() {
                                       openEditor(r, sp.key);
                                     }}
                                     title={`Bấm để nhập mã ICD-10 chuyên khoa ${sp.label} cho ${r.fullName}`}
-                                    className={`${cellBorder} py-1 px-2 font-mono whitespace-nowrap hover:bg-teal-100/70 dark:hover:bg-teal-900/50 cursor-pointer ${
-                                      codeVal ? 'font-bold text-teal-800 dark:text-teal-300 bg-teal-50/40 dark:bg-teal-950/20' : 'text-slate-300'
+                                    className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] whitespace-nowrap hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer ${
+                                      codeVal ? 'font-semibold text-[#1e3a5f] dark:text-sky-300' : 'text-slate-300'
                                     }`}
                                   >
                                     {codeVal}
                                   </td>
                                 );
                               })}
-                              <td className={`${cellBorder} py-1 px-2 text-[10px] text-slate-500 whitespace-nowrap`}>
+                              <td className={`${cellB} py-1.5 px-2.5 text-[11px] text-slate-500 whitespace-nowrap`}>
                                 {r.lastEditedBy || ''}
                               </td>
                             </>
                           ) : (
                             <>
-                              <td className={`${cellBorder} py-1 px-2 font-mono whitespace-nowrap`}>
+                              <td className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] whitespace-nowrap`}>
                                 {[r.cccd, r.phone].filter(Boolean).join(' • ') || ''}
                               </td>
-                              <td className={`${cellBorder} py-1 px-2 font-mono whitespace-nowrap`}>
+                              <td className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] whitespace-nowrap`}>
                                 {r.heightCm || r.weightKg ? `${r.heightCm ?? '—'}cm / ${r.weightKg ?? '—'}kg${bmi ? ` (${bmi.value})` : ''}` : ''}
                               </td>
-                              <td className={`${cellBorder} py-1 px-2 font-mono whitespace-nowrap`}>
+                              <td className={`${cellB} py-1.5 px-2.5 font-mono text-[11px] whitespace-nowrap`}>
                                 {r.visionUncorrectedRight || r.visionUncorrectedLeft ? `${r.visionUncorrectedRight || '—'}/${r.visionUncorrectedLeft || '—'}` : ''}
                               </td>
-                              <td className={`${cellBorder} py-1 px-2 max-w-[240px] truncate font-mono text-teal-800 dark:text-teal-300`}>
+                              <td className={`${cellB} py-1.5 px-2.5 max-w-[240px] truncate font-mono text-[11px] text-[#1e3a5f] dark:text-sky-300`}>
                                 {diagEntries.map(([k, v]) => `${DIAGNOSIS_LABELS[k] || k}: ${v}`).join('; ')}
                               </td>
-                              <td className={`${cellBorder} py-1 px-2 text-center`}>
+                              <td className={`${cellB} py-1.5 px-2.5 text-center`}>
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openEditor(r);
                                   }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#107c41] text-white text-[10px] font-semibold"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-[11px] font-medium"
                                 >
                                   <Edit3 className="w-3 h-3" /> Nhập
                                 </button>
@@ -1266,30 +1253,27 @@ export default function HealthCheckupPage() {
           })()}
         </div>
 
-        {/* Excel Bottom Sheet Tab Bar & Pagination */}
+        {/* Pagination Footer */}
         {total > 0 && (
-          <div className="px-3 py-2 bg-[#f3f4f6] dark:bg-slate-900 border-t border-slate-300 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
+          <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="px-3 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 border-b-2 border-b-[#107c41] rounded-t text-[11px] font-bold text-[#107c41] dark:text-emerald-400">
-                ThongTinHanhChinh
-              </span>
               <span>
-                Dòng{' '}
-                <strong className="text-slate-900 dark:text-white">
+                Hiển thị{' '}
+                <strong className="text-slate-900 dark:text-white tabular-nums">
                   {((page - 1) * limit + 1).toLocaleString('vi-VN')}–
                   {Math.min(total, page * limit).toLocaleString('vi-VN')}
                 </strong>{' '}
-                / <strong className="text-slate-900 dark:text-white">{total.toLocaleString('vi-VN')}</strong>
+                / <strong className="text-slate-900 dark:text-white tabular-nums">{total.toLocaleString('vi-VN')}</strong> hồ sơ
               </span>
               <label className="inline-flex items-center gap-1.5">
-                <span>Hiển thị:</span>
+                <span>Mỗi trang:</span>
                 <select
                   value={limit}
                   onChange={(e) => {
                     setLimit(Number(e.target.value));
                     setPage(1);
                   }}
-                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium outline-none"
+                  className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium outline-none"
                 >
                   <option value={20}>20</option>
                   <option value={50}>50</option>
@@ -1402,7 +1386,7 @@ export default function HealthCheckupPage() {
                     }
                     className="w-4 h-4 accent-emerald-600"
                   />
-                  Đã khám sức khỏe (x)
+                  Đã khám sức khỏe
                 </label>
 
                 <input
@@ -1485,7 +1469,7 @@ export default function HealthCheckupPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">Số CMND / CCCD</label>
+                    <label className="block text-[11px] text-slate-500 mb-1">Số CCCD</label>
                     <input
                       value={form.cccd}
                       onChange={(e) => setForm({ ...form, cccd: e.target.value })}
@@ -1498,30 +1482,6 @@ export default function HealthCheckupPage() {
                       value={form.phone}
                       onChange={(e) => setForm({ ...form, phone: e.target.value })}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-[11px] text-slate-500 mb-1">Chỗ ở hiện tại</label>
-                    <input
-                      value={form.address}
-                      onChange={(e) => setForm({ ...form, address: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-[11px] text-slate-500 mb-1">Phường / Xã</label>
-                    <input
-                      value={form.ward}
-                      onChange={(e) => setForm({ ...form, ward: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-[11px] text-slate-500 mb-1">Tỉnh / Thành phố</label>
-                    <input
-                      value={form.province}
-                      onChange={(e) => setForm({ ...form, province: e.target.value })}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
                     />
                   </div>
                 </div>
@@ -1648,23 +1608,20 @@ export default function HealthCheckupPage() {
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-bold text-slate-800 dark:text-slate-200 uppercase text-[11px] tracking-wider flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                    3. Chẩn đoán chuyên khoa (Danh mục ICD-10 Thông tư 06/2026/TT-BYT tích hợp)
+                    <BookOpen className="w-3.5 h-3.5 text-[#1e3a5f] dark:text-sky-400" />
+                    3. Chẩn đoán chuyên khoa (ICD-10)
                   </h3>
-                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400">
-                    Dữ liệu nội bộ • Tra cứu tức thì
-                  </span>
                 </div>
 
                 {/* Local ICD-10 Search Bar */}
-                <div className="p-4 rounded-xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-900 space-y-3">
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
                   <div className="flex flex-col sm:flex-row gap-2">
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] font-semibold text-teal-900 dark:text-teal-200">Thêm vào:</span>
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Thêm vào:</span>
                       <select
                         value={activeSpecialty}
                         onChange={(e) => selectSpecialty(e.target.value)}
-                        className="px-2.5 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs font-bold text-teal-800 dark:text-teal-200 outline-none"
+                        className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#1e3a5f] dark:text-sky-300 outline-none"
                       >
                         {SPECIALTIES.map((sp) => (
                           <option key={sp.key} value={sp.key}>
@@ -1674,13 +1631,13 @@ export default function HealthCheckupPage() {
                       </select>
                     </div>
                     <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-teal-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={icdQuery}
                         onChange={(e) => setIcdQuery(e.target.value)}
                         placeholder={`Tìm bệnh thuộc chuyên khoa ${DIAGNOSIS_LABELS[activeSpecialty] || activeSpecialty}...`}
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-800 text-xs outline-none focus:border-teal-600"
+                        className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
                       />
                     </div>
                   </div>
@@ -1688,7 +1645,7 @@ export default function HealthCheckupPage() {
                   {/* Local ICD-10 Results */}
                   <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
                     {icdLoading ? (
-                      <div className="py-3 text-center text-[11px] text-teal-700">Đang tìm mã ICD-10...</div>
+                      <div className="py-3 text-center text-[11px] text-slate-500">Đang tìm mã ICD-10...</div>
                     ) : icdResults.length === 0 ? (
                       <div className="py-3 text-center text-[11px] text-slate-400">
                         Không tìm thấy mã ICD-10 khớp với "{icdQuery}"
@@ -1696,14 +1653,15 @@ export default function HealthCheckupPage() {
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {icdResults.slice(0, 12).map((it) => (
-                          <div
+                          <button
                             key={it.code}
+                            type="button"
                             onClick={() => appendIcdCode(activeSpecialty, it.code)}
-                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-teal-200/70 dark:border-slate-700 hover:border-teal-600 hover:bg-teal-50/70 dark:hover:bg-teal-950/40 cursor-pointer transition"
+                            className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#1e3a5f] dark:hover:border-sky-400 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-bold text-teal-800 dark:text-teal-300 shrink-0">{it.code}</span>
+                                <span className="font-mono font-bold text-[#1e3a5f] dark:text-sky-400 shrink-0">{it.code}</span>
                                 <span className="text-slate-800 dark:text-slate-200 font-medium truncate">
                                   {it.nameVn}
                                 </span>
@@ -1712,19 +1670,16 @@ export default function HealthCheckupPage() {
                                 <div className="text-[10px] text-slate-400 truncate mt-0.5">{it.groupName}</div>
                               )}
                             </div>
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-semibold shrink-0">
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-[#1e3a5f] text-white text-[10px] font-semibold shrink-0">
                               <Plus className="w-3 h-3" /> Chọn
                             </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     )}
                   </div>
-                  <div className="text-[10px] text-teal-700/80 dark:text-teal-400 flex items-center justify-between">
-                    <span>
-                      Bấm vào bất kỳ ô chuyên khoa bên dưới để chọn đích, rồi click kết quả ICD-10 để điền nhanh (nhiều mã tự ngăn cách bằng dấu phẩy).
-                    </span>
-                    {icdSource && <span className="font-mono uppercase opacity-75">ICD-10 TT06/2026</span>}
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Chọn chuyên khoa bên dưới rồi bấm vào mã bệnh để điền nhanh.
                   </div>
                 </div>
 
@@ -1784,15 +1739,15 @@ export default function HealthCheckupPage() {
 
             {/* Modal Footer */}
             <div className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="text-[11px] text-slate-500">
-                Mọi thay đổi đều được ghi nhật ký nhập liệu tự động.
+              <div className="text-[11px] text-slate-400">
+                Phím tắt: Ctrl+S (Lưu) • Ctrl+Enter (Lưu &amp; tiếp) • Esc (Đóng)
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => (setEditing(null), setForm(null))}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   Đóng
                 </button>
@@ -1800,7 +1755,11 @@ export default function HealthCheckupPage() {
                   type="button"
                   disabled={saving}
                   onClick={() => saveForm(false)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] disabled:opacity-50 text-white text-xs font-semibold transition"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${
+                    lookupOnly
+                      ? 'bg-[#1e3a5f] hover:bg-[#162d4a] text-white'
+                      : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
                 >
                   <Save className="w-3.5 h-3.5" />
                   {saving ? 'Đang lưu...' : 'Lưu hồ sơ'}
@@ -1810,15 +1769,97 @@ export default function HealthCheckupPage() {
                     type="button"
                     disabled={saving}
                     onClick={() => saveForm(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold transition"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] disabled:opacity-50 text-white text-xs font-semibold transition"
                   >
-                    Lưu &amp; SV tiếp theo
+                    Lưu &amp; hồ sơ tiếp
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Create Volunteer Activity Modal */}
+      {showCreateActModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => !creatingAct && setShowCreateActModal(false)}
+        >
+          <form
+            onSubmit={handleCreateVolunteerActivity}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Tạo hoạt động tình nguyện khám sức khỏe
+              </h2>
+              <button
+                type="button"
+                onClick={() => !creatingAct && setShowCreateActModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Tên hoạt động *</label>
+                <input
+                  required
+                  value={newActName}
+                  onChange={(e) => setNewActName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số ngày tình nguyện</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={newActDays}
+                    onChange={(e) => setNewActDays(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Chế độ điểm danh</label>
+                  <select
+                    value={newActMode}
+                    onChange={(e) => setNewActMode(e.target.value as 'CHECK_IN_OUT' | 'SINGLE_ROUND')}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                  >
+                    <option value="CHECK_IN_OUT">Đầu ca &amp; Cuối ca (2 lượt)</option>
+                    <option value="SINGLE_ROUND">Điểm danh 1 lượt</option>
+                  </select>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Hệ thống sẽ tự động tạo sẵn Ca Sáng, Ca Chiều và buổi điểm danh tương ứng.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={creatingAct}
+                onClick={() => setShowCreateActModal(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={creatingAct}
+                className="px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {creatingAct ? 'Đang tạo...' : 'Tạo hoạt động'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

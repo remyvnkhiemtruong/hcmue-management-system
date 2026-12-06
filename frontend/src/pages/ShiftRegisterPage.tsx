@@ -56,7 +56,7 @@ export default function ShiftRegisterPage() {
 
   const submitShiftReg = async (regMode: 'MSSV' | 'QR' | 'NFC', val: string) => {
     if (selectedShifts.length === 0) {
-      toast.error('Vui lòng tick chọn ít nhất 1 ca tình nguyện ở bảng lịch phía trên');
+      toast.error('Vui lòng chọn ít nhất 1 ca tình nguyện ở bảng lịch phía trên');
       return;
     }
     const trimmed = val.trim();
@@ -86,7 +86,7 @@ export default function ShiftRegisterPage() {
 
   const startPhoneNfc = async () => {
     if (!('NDEFReader' in window)) {
-      toast.info('Trên PC: cắm đầu đọc ACR1252U. Trên Android: dùng Chrome HTTPS để chạm thẻ NFC.');
+      toast.info('Trên máy tính: cắm đầu đọc thẻ ACR1252U. Trên Android: mở bằng trình duyệt Chrome để chạm thẻ NFC.');
       setMode('NFC');
       inputRef.current?.focus();
       return;
@@ -131,7 +131,7 @@ export default function ShiftRegisterPage() {
       <div className="max-w-3xl mx-auto space-y-6">
         <div className="bg-[#1e3a5f] text-white rounded-2xl p-6 shadow-md space-y-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[11px] font-semibold">
-            <HeartHandshake className="w-3.5 h-3.5" /> Đăng ký Ca Tình Nguyện theo Lịch
+            <HeartHandshake className="w-3.5 h-3.5" /> Đăng ký ca tình nguyện theo lịch
           </div>
           <h1 className="text-xl font-bold">{activity.name}</h1>
           <p className="text-xs text-sky-100">

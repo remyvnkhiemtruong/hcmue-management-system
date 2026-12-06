@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ShieldCheck, Lock, User, Eye, EyeOff } from 'lucide-react';
+import { Lock, User, Eye, EyeOff } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
 
@@ -32,10 +32,13 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 p-8">
         <div className="flex flex-col items-center text-center mb-7">
-          <div className="w-12 h-12 rounded-xl bg-[#1e3a5f] text-white flex items-center justify-center mb-3">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <h1 className="text-lg font-bold text-slate-900 dark:text-white">HCMUE Management System</h1>
+          <img src="/logo_hcmue.png" alt="Trường ĐH Sư phạm TP.HCM" className="w-12 h-12 object-contain mb-3" />
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+            Hệ thống Quản lý Sinh viên
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Trường Đại học Sư phạm TP.HCM
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -89,11 +92,11 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-          <Link to="/portal" className="hover:text-[#1e3a5f] font-medium">
+        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <Link to="/portal" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 font-medium">
             Hoạt động tình nguyện
           </Link>
-          <Link to="/volunteer-lookup" className="hover:text-[#1e3a5f] font-medium">
+          <Link to="/volunteer-lookup" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 font-medium">
             Tra cứu ngày tình nguyện
           </Link>
         </div>

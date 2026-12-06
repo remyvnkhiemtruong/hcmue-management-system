@@ -356,66 +356,70 @@ export default function ActivitiesPage() {
                     </Link>
                   </td>
                   <td className="py-3 px-4">{formatDateVN(a.activityDate)}</td>
-                  <td className="py-3 px-4 font-bold text-[#1e3a5f]">{Number(a.volunteerDays)}</td>
-                  <td className="py-3 px-4">
-                    {a._count.registrations} ĐK / {a._count.attendanceRecords} ĐD
+                  <td className="py-3 px-4 font-semibold text-[#1e3a5f] dark:text-sky-400 tabular-nums">{Number(a.volunteerDays)}</td>
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                    {a._count.registrations} đăng ký / {a._count.attendanceRecords} điểm danh
                   </td>
-                  <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#1e3a5f] font-semibold text-[11px]">
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
                       {vnLabel(a.status)}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right space-x-1.5">
+                  <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                     <button
                       onClick={() => {
                         const url = `${window.location.origin}/register/${a.id}`;
                         navigator.clipboard?.writeText(url);
-                        toast.success(`Đã copy link đăng ký: ${url}`);
+                        toast.success('Đã sao chép liên kết đăng ký');
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-[#1e3a5f] hover:bg-[#1e3a5f] hover:text-white font-semibold transition"
-                      title="Copy link trang đăng ký tình nguyện"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
+                      title="Sao chép liên kết đăng ký tình nguyện"
                     >
-                      Link ĐK
+                      Liên kết ĐK
                     </button>
                     <button
                       onClick={() => openShifts(a)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-600 hover:text-white font-semibold transition"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
                       title="Cấu hình lịch ca Sáng/Chiều"
                     >
-                      Lịch Ca
+                      Lịch ca
                     </button>
                     <button
                       onClick={() => {
                         const url = `${window.location.origin}/shift-register/${a.id}`;
                         navigator.clipboard?.writeText(url);
-                        toast.success(`Đã copy link đăng ký Ca: ${url}`);
+                        toast.success('Đã sao chép liên kết đăng ký ca');
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-600 hover:text-white font-semibold transition"
-                      title="Copy link trang đăng ký theo Ca"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
+                      title="Sao chép liên kết đăng ký theo ca"
                     >
-                      Link ĐK Ca
+                      Liên kết ca
                     </button>
                     <Link
                       to={`/admin/activities/${a.id}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#1e3a5f] hover:text-white font-semibold transition"
-                      title="Xem & sửa chi tiết hoạt động"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#1e3a5f] dark:text-sky-400 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
+                      title="Xem chi tiết hoạt động"
                     >
                       <Eye className="w-3.5 h-3.5" /> Chi tiết
                     </Link>
                     <button
                       onClick={() => openApprovals(a)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#1e3a5f] hover:text-white font-semibold transition"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
                     >
                       <Users className="w-3.5 h-3.5" /> Duyệt
                     </button>
                     <button
                       onClick={async () => {
                         if (!window.confirm(`Xác nhận xóa vĩnh viễn hoạt động "${a.name}"?`)) return;
-                        await api.delete(`/activities/${a.id}?force=true`);
-                        toast.success('Đã xóa hoạt động');
-                        load();
+                        try {
+                          await api.delete(`/activities/${a.id}?force=true`);
+                          toast.success('Đã xóa hoạt động');
+                          load();
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Không thể xóa hoạt động');
+                        }
                       }}
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 inline-flex items-center"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center"
                       title="Xóa hoạt động"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -436,9 +440,9 @@ export default function ActivitiesPage() {
               href={`/shift-register/${shiftActivity.id}`}
               target="_blank"
               rel="noreferrer"
-              className="text-xs font-semibold text-[#1e3a5f] underline"
+              className="text-xs font-medium text-[#1e3a5f] dark:text-sky-400 underline"
             >
-              Mở trang đăng ký Ca (/shift-register/{shiftActivity.id})
+              Mở trang đăng ký ca
             </a>
           </div>
           <form onSubmit={handleAddShift} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">

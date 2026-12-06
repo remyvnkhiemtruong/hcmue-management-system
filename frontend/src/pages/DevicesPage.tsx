@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Shield, Cpu } from 'lucide-react';
 import { api } from '../services/api';
-import { formatDateTimeVN } from '../utils/format';
+import { formatDateTimeVN, vnLabel } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function DevicesPage() {
@@ -40,14 +40,14 @@ export default function DevicesPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Quản lý thiết bị quét</h1>
-          <p className="text-xs text-slate-500">Ghép nối NFC Local Bridge, điện thoại Android/iOS Companion và máy quét USB</p>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Quản lý thiết bị quét</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Ghép nối máy tính, điện thoại và đầu đọc thẻ NFC/QR</p>
         </div>
         <button
           onClick={generateCode}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium"
         >
-          <Plus className="w-4 h-4" /> Tạo mã ghép nối
+          <Plus className="w-3.5 h-3.5" /> Tạo mã ghép nối
         </button>
       </div>
 
@@ -63,13 +63,13 @@ export default function DevicesPage() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-slate-500 uppercase text-[11px]">
+            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
               <th className="py-3 px-4">Tên thiết bị</th>
               <th className="py-3 px-4">Loại / Nền tảng</th>
-              <th className="py-3 px-4">Lần online cuối</th>
+              <th className="py-3 px-4">Hoạt động gần nhất</th>
               <th className="py-3 px-4">Tổng lượt quét</th>
               <th className="py-3 px-4">Quyền cập nhật RFID</th>
               <th className="py-3 px-4 text-right">Thao tác</th>
@@ -86,7 +86,7 @@ export default function DevicesPage() {
               devices.map((d) => (
                 <tr key={d.id}>
                   <td className="py-3 px-4 font-semibold">{d.name}</td>
-                  <td className="py-3 px-4">{d.deviceType} / {d.platform || '—'}</td>
+                  <td className="py-3 px-4">{vnLabel(d.deviceType)} / {vnLabel(d.platform)}</td>
                   <td className="py-3 px-4 text-slate-500">{formatDateTimeVN(d.lastSeen)}</td>
                   <td className="py-3 px-4 font-semibold">{d._count?.scanLogs || 0}</td>
                   <td className="py-3 px-4">

@@ -63,10 +63,10 @@ export default function VolunteerPage() {
       fd.append('type', 'VOLUNTEER');
       fd.append('dryRun', 'false');
       const res = await api.post('/import/excel', fd);
-      toast.success(`Đã import ${res.summary?.insertedRows || 0} bản ghi mới (bỏ qua ${res.summary?.skippedRows || 0} dòng trùng)`);
+      toast.success(`Đã nhập ${res.summary?.insertedRows || 0} bản ghi mới (bỏ qua ${res.summary?.skippedRows || 0} dòng trùng)`);
       load();
     } catch (err: any) {
-      toast.error(err?.message || 'Lỗi import Excel');
+      toast.error(err?.message || 'Lỗi nhập tệp Excel');
     } finally {
       setImporting(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -84,71 +84,70 @@ export default function VolunteerPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Kết quả & Ngày tình nguyện</h1>
-          <p className="text-xs text-slate-500">
-            Tổng cộng: <strong>{stats?.totalVolunteerDays?.toLocaleString('vi-VN') || 0}</strong> ngày ({stats?.totalRecords?.toLocaleString('vi-VN') || 0} bản ghi)
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Kết quả &amp; Ngày tình nguyện</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Tổng cộng: <strong className="tabular-nums">{stats?.totalVolunteerDays?.toLocaleString('vi-VN') || 0}</strong> ngày ({stats?.totalRecords?.toLocaleString('vi-VN') || 0} bản ghi)
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input ref={fileRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImportFile} />
           <button
-            onClick={() => setShowAdd((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold"
-          >
-            <Plus className="w-4 h-4" /> Thêm thủ công
-          </button>
-          <button
             onClick={() => window.open('/api/import/template?type=VOLUNTEER', '_blank')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium"
           >
-            <Download className="w-4 h-4" /> Tải file mẫu
+            <Download className="w-3.5 h-3.5" /> Tải tệp mẫu
           </button>
           <button
             disabled={importing}
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium disabled:opacity-50"
           >
-            <Upload className="w-4 h-4" /> {importing ? 'Đang import...' : 'Import Excel'}
+            <Upload className="w-3.5 h-3.5" /> {importing ? 'Đang nhập...' : 'Nhập Excel'}
           </button>
           <button
             onClick={() => window.open('/api/volunteer/export', '_blank')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium"
           >
-            <Download className="w-4 h-4" /> Export Excel (DATA)
+            <Download className="w-3.5 h-3.5" /> Xuất Excel
+          </button>
+          <button
+            onClick={() => setShowAdd((s) => !s)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium"
+          >
+            <Plus className="w-3.5 h-3.5" /> Thêm thủ công
           </button>
         </div>
       </div>
 
       {showAdd && (
-        <form onSubmit={handleAdd} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
-          <input required value={mssv} onChange={(e) => setMssv(e.target.value)} placeholder="MSSV" className="px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
-          <input required value={activityName} onChange={(e) => setActivityName(e.target.value)} placeholder="Tên hoạt động tham gia" className="md:col-span-2 px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
-          <input type="number" step="0.5" min="0.5" required value={volunteerDays} onChange={(e) => setVolunteerDays(e.target.value)} placeholder="Số ngày" className="px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+        <form onSubmit={handleAdd} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
+          <input required value={mssv} onChange={(e) => setMssv(e.target.value)} placeholder="MSSV" className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <input required value={activityName} onChange={(e) => setActivityName(e.target.value)} placeholder="Tên hoạt động tham gia" className="md:col-span-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <input type="number" step="0.5" min="0.5" required value={volunteerDays} onChange={(e) => setVolunteerDays(e.target.value)} placeholder="Số ngày" className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
           <div className="flex gap-2">
-            <input type="date" value={activityDate} onChange={(e) => setActivityDate(e.target.value)} className="flex-1 px-2 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[#1e3a5f] text-white font-semibold">Lưu</button>
+            <input type="date" value={activityDate} onChange={(e) => setActivityDate(e.target.value)} className="flex-1 px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+            <button type="submit" className="px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-medium">Lưu</button>
           </div>
         </form>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (setPage(1), load())}
-            placeholder="Tìm MSSV, Họ tên, Tên hoạt động..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none"
-          />
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+        <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (setPage(1), load())}
+              placeholder="Tìm MSSV, Họ tên, Tên hoạt động..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none"
+            />
+          </div>
+          <button onClick={() => (setPage(1), load())} className="px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium">
+            Tìm
+          </button>
         </div>
-        <button onClick={() => (setPage(1), load())} className="px-4 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold">
-          Tìm
-        </button>
-      </div>
-
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
         <div className="overflow-auto max-h-[calc(100vh-280px)]">
         <table className="w-full text-left border-collapse text-xs">
           <thead className="sticky top-0 z-10">
@@ -168,7 +167,7 @@ export default function VolunteerPage() {
                 <td className="py-3 px-4 font-medium">{r.student?.fullName}</td>
                 <td className="py-3 px-4 font-mono">{r.student?.studentNo}</td>
                 <td className="py-3 px-4 text-slate-500">{r.student?.department || '—'}</td>
-                <td className="py-3 px-4 font-bold text-[#1e3a5f]">{r.volunteerDays}</td>
+                <td className="py-3 px-4 font-semibold text-[#1e3a5f] dark:text-sky-400 tabular-nums">{r.volunteerDays}</td>
                 <td className="py-3 px-4">{r.activityName}</td>
                 <td className="py-3 px-4 text-slate-500">{formatDateVN(r.activityDate)}</td>
                 <td className="py-3 px-4 text-right">

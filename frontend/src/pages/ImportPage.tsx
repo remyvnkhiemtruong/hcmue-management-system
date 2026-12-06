@@ -32,10 +32,10 @@ export default function ImportPage() {
       fd.append('dryRun', String(dryRun));
       const res = await api.post('/import/excel', fd);
       setResult(res);
-      toast.success(dryRun ? 'Đã kiểm thử Dry Run thành công' : 'Đã import dữ liệu thành công');
+      toast.success(dryRun ? 'Đã chạy thử kiểm tra dữ liệu thành công' : 'Đã nhập dữ liệu thành công');
       if (!dryRun) loadHistory();
     } catch (err: any) {
-      toast.error(err?.message || 'Lỗi import file');
+      toast.error(err?.message || 'Lỗi nhập tệp Excel');
     } finally {
       setUploading(false);
     }
@@ -44,11 +44,11 @@ export default function ImportPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Import dữ liệu Excel</h1>
-        <p className="text-xs text-slate-500">Hỗ trợ nhập file Excel Danh sách Sinh viên & RFID hoặc Kết quả tình nguyện (không ghi đè RFID mới hơn)</p>
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Nhập dữ liệu từ Excel</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Hỗ trợ danh sách sinh viên, thẻ RFID và kết quả tình nguyện</p>
       </div>
 
-      <form onSubmit={handleUpload} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+      <form onSubmit={handleUpload} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
           <div className="md:col-span-4">
             <label className="block text-xs font-semibold mb-1.5">Loại dữ liệu</label>
@@ -62,7 +62,7 @@ export default function ImportPage() {
             </select>
           </div>
           <div className="md:col-span-4">
-            <label className="block text-xs font-semibold mb-1.5">Chọn file Excel (.xlsx)</label>
+            <label className="block text-xs font-medium mb-1.5">Chọn tệp Excel (.xlsx)</label>
             <input
               type="file"
               accept=".xlsx,.xls"
@@ -80,7 +80,7 @@ export default function ImportPage() {
               onClick={() => window.open(`/api/import/template?type=${type}`, '_blank')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-semibold"
             >
-              <Download className="w-4 h-4" /> File mẫu
+              <Download className="w-4 h-4" /> Tệp mẫu
             </button>
             <button
               type="submit"
@@ -104,15 +104,15 @@ export default function ImportPage() {
         )}
       </form>
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <div className="px-5 py-3.5 border-b font-bold text-sm flex items-center gap-2">
-          <FileSpreadsheet className="w-4 h-4 text-[#1e3a5f]" /> Lịch sử Import
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-semibold text-sm flex items-center gap-2">
+          <FileSpreadsheet className="w-4 h-4 text-[#1e3a5f] dark:text-sky-400" /> Lịch sử nhập dữ liệu
         </div>
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-slate-500">
+            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500">
               <th className="py-2.5 px-4">Thời gian</th>
-              <th className="py-2.5 px-4">File</th>
+              <th className="py-2.5 px-4">Tên tệp</th>
               <th className="py-2.5 px-4">Tổng</th>
               <th className="py-2.5 px-4">Thêm mới</th>
               <th className="py-2.5 px-4">Xung đột</th>

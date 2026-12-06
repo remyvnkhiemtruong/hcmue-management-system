@@ -24,7 +24,7 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
 
   const nav = [
     { label: 'Hoạt động tình nguyện', path: '/portal' },
-    { label: 'Tra cứu ngày TN', path: '/volunteer-lookup' },
+    { label: 'Tra cứu ngày tình nguyện', path: '/volunteer-lookup' },
     { label: 'Đăng nhập', path: '/login' },
   ];
 
@@ -34,7 +34,7 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <Link to="/portal" className="flex items-center gap-2.5">
             <img src="/logo_hcmue.png" alt="HCMUE" className="w-8 h-8 object-contain" />
-            <span className="font-bold text-sm tracking-tight text-[#1e3a5f] dark:text-white">HCMUE MS</span>
+            <span className="font-bold text-sm tracking-tight text-[#1e3a5f] dark:text-white">ĐH Sư phạm TP.HCM</span>
           </Link>
           <nav className="flex items-center gap-4 text-xs font-medium">
             {nav.map((item) => (

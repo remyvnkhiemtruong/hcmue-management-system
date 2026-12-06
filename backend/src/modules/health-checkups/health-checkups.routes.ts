@@ -451,7 +451,18 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
   if (!record) {
     const student = await prisma.student.findUnique({
       where: { studentNoNormalized: norm },
-      select: { studentNo: true, studentNoNormalized: true, fullName: true, fullNameNormalized: true, phone: true },
+      select: {
+        studentNo: true,
+        studentNoNormalized: true,
+        fullName: true,
+        fullNameNormalized: true,
+        className: true,
+        dob: true,
+        gender: true,
+        ethnicity: true,
+        cccd: true,
+        phone: true,
+      },
     });
     if (!student) {
       res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên trong hệ thống' });
@@ -468,6 +479,11 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
         examDate: markExamined ? todayDate : null,
         fullName: student.fullName,
         fullNameNormalized: student.fullNameNormalized,
+        className: student.className || null,
+        dob: student.dob || null,
+        gender: student.gender || null,
+        ethnicity: student.ethnicity || null,
+        cccd: student.cccd || null,
         phone: student.phone || null,
       },
     });
@@ -847,12 +863,12 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
     views: [{ state: 'frozen', xSplit: 3, ySplit: 2 }],
   });
 
-  // Column widths (41 columns: A..AO)
+  // Column widths (38 columns: A..AL)
   const colWidths = [
-    7, 9, 16, 18, 13, 16, 26, 13, 10, 13, 14, 30, 18, 20, // A..N (14 admin cols)
-    11, 11, 9, 10, 10, 10, 10, 12, 12, 12, 12,            // O..Y (11 vital/vision cols)
-    14, 15, 15, 14, 13, 14, 14, 14, 14, 15, 14, 14, 15, 13, 13, // Z..AN (15 specialties)
-    24,                                                    // AO (lastEditedBy)
+    7, 9, 16, 18, 13, 16, 26, 13, 10, 13, 14, // A..K (11 admin cols)
+    11, 11, 9, 10, 10, 10, 10, 12, 12, 12, 12, // L..V (11 vital/vision cols)
+    14, 15, 15, 14, 13, 14, 14, 14, 14, 15, 14, 14, 15, 13, 13, // W..AK (15 specialties)
+    24, // AL (lastEditedBy)
   ];
   colWidths.forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
@@ -861,19 +877,19 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
   // Row 1: Group headers
   const row1 = ws.getRow(1);
   row1.height = 24;
-  ws.mergeCells('A1:N1');
+  ws.mergeCells('A1:K1');
   ws.getCell('A1').value = 'THÔNG TIN HÀNH CHÍNH';
-  ws.mergeCells('O1:Y1');
-  ws.getCell('O1').value = 'CHỈ SỐ THỂ LỰC & THỊ LỰC';
-  ws.mergeCells('Z1:AN1');
-  ws.getCell('Z1').value = 'CHẨN ĐOÁN 15 CHUYÊN KHOA (ICD-10 TT06/2026)';
-  ws.getCell('AO1').value = 'THEO DÕI';
+  ws.mergeCells('L1:V1');
+  ws.getCell('L1').value = 'CHỈ SỐ THỂ LỰC & THỊ LỰC';
+  ws.mergeCells('W1:AK1');
+  ws.getCell('W1').value = 'CHẨN ĐOÁN 15 CHUYÊN KHOA (ICD-10)';
+  ws.getCell('AL1').value = 'THEO DÕI';
 
   const groupStyles: Array<{ from: number; to: number; bg: string; fg: string }> = [
-    { from: 1, to: 14, bg: 'FFDCE6F1', fg: 'FF1E3A5F' },
-    { from: 15, to: 25, bg: 'FFE2EFDA', fg: 'FF166534' },
-    { from: 26, to: 40, bg: 'FFE0F2FE', fg: 'FF0F766E' },
-    { from: 41, to: 41, bg: 'FFF1F5F9', fg: 'FF334155' },
+    { from: 1, to: 11, bg: 'FFDCE6F1', fg: 'FF1E3A5F' },
+    { from: 12, to: 22, bg: 'FFE2EFDA', fg: 'FF166534' },
+    { from: 23, to: 37, bg: 'FFE0F2FE', fg: 'FF0F766E' },
+    { from: 38, to: 38, bg: 'FFF1F5F9', fg: 'FF334155' },
   ];
   const thinBorder: Partial<ExcelJS.Borders> = {
     top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
@@ -893,8 +909,8 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
 
   // Row 2: Column headers
   const headers = [
-    'STT', 'Đã khám', 'Mã số SV', 'Lớp', 'Ngày khám', 'Số CMND/CCCD', 'Họ và tên',
-    'Ngày sinh', 'Giới tính', 'Dân tộc', 'Số điện thoại', 'Chỗ ở hiện tại', 'Phường/Xã', 'Tỉnh/TP',
+    'STT', 'Đã khám', 'Mã số SV', 'Lớp', 'Ngày khám', 'Số CCCD', 'Họ và tên',
+    'Ngày sinh', 'Giới tính', 'Dân tộc', 'Số điện thoại',
     'Cao (cm)', 'Nặng (kg)', 'BMI', 'Nhịp thở', 'Mạch', 'HA TT', 'HA TTr',
     'TL KK (MP)', 'TL KK (MT)', 'TL CK (MP)', 'TL CK (MT)',
     ...EXPORT_SPECIALTIES.map((s) => s.label),
@@ -955,9 +971,6 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
       r.gender || '',
       r.ethnicity || '',
       r.phone || '',
-      r.address || '',
-      r.ward || '',
-      r.province || '',
       r.heightCm ?? '',
       r.weightKg ?? '',
       bmiVal,
@@ -977,7 +990,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
     excelRow.getCell(2).alignment = { horizontal: 'center' };
     excelRow.getCell(5).alignment = { horizontal: 'center' };
     excelRow.getCell(9).alignment = { horizontal: 'center' };
-    excelRow.getCell(17).alignment = { horizontal: 'center' };
+    excelRow.getCell(14).alignment = { horizontal: 'center' };
     if (r.isExamined) {
       excelRow.getCell(2).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF15803D' } };
     }
@@ -995,7 +1008,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
 
   const totalRows = rows.length;
   const pct = (n: number) => (totalRows > 0 ? `${((n / totalRows) * 100).toFixed(1)}%` : '0.0%');
-  wsSum.addRow({ label: 'Tổng số sinh viên xuất Excel', count: totalRows, pct: '100.0%' });
+  wsSum.addRow({ label: 'Tổng số sinh viên', count: totalRows, pct: '100.0%' });
   wsSum.addRow({ label: 'Đã khám sức khỏe (x)', count: examinedCount, pct: pct(examinedCount) });
   wsSum.addRow({ label: 'Chưa khám sức khỏe', count: totalRows - examinedCount, pct: pct(totalRows - examinedCount) });
   wsSum.addRow({ label: '', count: '', pct: '' });
@@ -1095,9 +1108,6 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
   if (body.gender !== undefined) trackField('gender', existing.gender, toStr(body.gender));
   if (body.ethnicity !== undefined) trackField('ethnicity', existing.ethnicity, toStr(body.ethnicity));
   if (body.phone !== undefined) trackField('phone', existing.phone, toStr(body.phone));
-  if (body.address !== undefined) trackField('address', existing.address, toStr(body.address));
-  if (body.province !== undefined) trackField('province', existing.province, toStr(body.province));
-  if (body.ward !== undefined) trackField('ward', existing.ward, toStr(body.ward));
   if (body.heightCm !== undefined) trackField('heightCm', existing.heightCm, toNum(body.heightCm));
   if (body.weightKg !== undefined) trackField('weightKg', existing.weightKg, toNum(body.weightKg));
   if (body.respiratoryRate !== undefined) trackField('respiratoryRate', existing.respiratoryRate, toNum(body.respiratoryRate));
@@ -1147,9 +1157,6 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
       ...(body.gender !== undefined ? { gender: toStr(body.gender) } : {}),
       ...(body.ethnicity !== undefined ? { ethnicity: toStr(body.ethnicity) } : {}),
       ...(body.phone !== undefined ? { phone: toStr(body.phone) } : {}),
-      ...(body.address !== undefined ? { address: toStr(body.address) } : {}),
-      ...(body.province !== undefined ? { province: toStr(body.province) } : {}),
-      ...(body.ward !== undefined ? { ward: toStr(body.ward) } : {}),
       ...(body.heightCm !== undefined ? { heightCm: toNum(body.heightCm) } : {}),
       ...(body.weightKg !== undefined ? { weightKg: toNum(body.weightKg) } : {}),
       ...(body.respiratoryRate !== undefined ? { respiratoryRate: toNum(body.respiratoryRate) } : {}),

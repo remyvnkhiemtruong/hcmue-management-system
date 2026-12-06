@@ -15,24 +15,33 @@ export default function LogsPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Nhật ký hệ thống</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setTab('SCAN')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${tab === 'SCAN' ? 'bg-[#1e3a5f] text-white' : 'bg-white border'}`}
-          >
-            Lịch sử quét ({scanLogs.length})
-          </button>
-          <button
-            onClick={() => setTab('AUDIT')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${tab === 'AUDIT' ? 'bg-[#1e3a5f] text-white' : 'bg-white border'}`}
-          >
-            Nhật ký quản trị ({auditLogs.length})
-          </button>
-        </div>
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Nhật ký hệ thống</h1>
       </div>
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="flex gap-6 border-b border-slate-200 dark:border-slate-800">
+        <button
+          onClick={() => setTab('SCAN')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            tab === 'SCAN'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Lịch sử quét ({scanLogs.length})
+        </button>
+        <button
+          onClick={() => setTab('AUDIT')}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            tab === 'AUDIT'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Nhật ký quản trị ({auditLogs.length})
+        </button>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         {tab === 'SCAN' ? (
           <table className="w-full text-left text-xs">
             <thead>
@@ -50,7 +59,7 @@ export default function LogsPage() {
               {scanLogs.map((l) => (
                 <tr key={l.id}>
                   <td className="py-2.5 px-4 text-slate-500">{formatDateTimeVN(l.createdAt)}</td>
-                  <td className="py-2.5 px-4 font-semibold">{l.scanType}</td>
+                  <td className="py-2.5 px-4 font-semibold">{vnLabel(l.scanType)}</td>
                   <td className="py-2.5 px-4 font-mono">{l.maskedIdentifier}</td>
                   <td className="py-2.5 px-4">{l.student ? `${l.student.fullName} (${l.student.studentNo})` : '—'}</td>
                   <td className="py-2.5 px-4">{vnLabel(l.source)}</td>
@@ -65,7 +74,7 @@ export default function LogsPage() {
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-slate-500">
                 <th className="py-2.5 px-4">Thời gian</th>
-                <th className="py-2.5 px-4">Admin</th>
+                <th className="py-2.5 px-4">Người thực hiện</th>
                 <th className="py-2.5 px-4">Hành động</th>
                 <th className="py-2.5 px-4">Đối tượng</th>
               </tr>
@@ -74,9 +83,9 @@ export default function LogsPage() {
               {auditLogs.map((a) => (
                 <tr key={a.id}>
                   <td className="py-2.5 px-4 text-slate-500">{formatDateTimeVN(a.createdAt)}</td>
-                  <td className="py-2.5 px-4 font-medium">{a.admin?.username || 'System'}</td>
-                  <td className="py-2.5 px-4 font-semibold text-[#1e3a5f]">{a.action}</td>
-                  <td className="py-2.5 px-4">{a.targetType} ({a.targetId || '—'})</td>
+                  <td className="py-2.5 px-4 font-medium">{a.admin?.username || 'Hệ thống'}</td>
+                  <td className="py-2.5 px-4 font-semibold text-[#1e3a5f] dark:text-sky-400">{vnLabel(a.action)}</td>
+                  <td className="py-2.5 px-4">{vnLabel(a.targetType)}</td>
                 </tr>
               ))}
             </tbody>

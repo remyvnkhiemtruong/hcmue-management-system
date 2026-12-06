@@ -579,9 +579,6 @@ model HealthCheckup {
   gender                 String?
   ethnicity              String?
   phone                  String?
-  address                String?
-  province               String?
-  ward                   String?
   heightCm               Float?   @map("height_cm")
   weightKg               Float?   @map("weight_kg")
   respiratoryRate        Float?   @map("respiratory_rate")
