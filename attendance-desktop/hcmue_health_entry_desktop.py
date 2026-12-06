@@ -128,7 +128,7 @@ class LoginDialog(QDialog):
         self.pass_input = QLineEdit()
         self.pass_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.pass_input.setPlaceholderText("Mật khẩu")
-        form.addRow("Server:", self.server_input)
+        form.addRow("Máy chủ:", self.server_input)
         form.addRow("Tài khoản:", self.user_input)
         form.addRow("Mật khẩu:", self.pass_input)
         lay.addLayout(form)
@@ -225,10 +225,10 @@ class HealthEntryWindow(QMainWindow):
     def _toggle_fullscreen(self):
         if self.isFullScreen():
             self.showMaximized()
-            self.btn_fs.setText("⛶ Toàn màn hình (F11)")
+            self.btn_fs.setText("Toàn màn hình (F11)")
         else:
             self.showFullScreen()
-            self.btn_fs.setText("❐ Thoát toàn màn hình (F11)")
+            self.btn_fs.setText("Thoát toàn màn hình (F11)")
 
     def _build_ui(self):
         central = QWidget()
@@ -259,7 +259,7 @@ class HealthEntryWindow(QMainWindow):
 
         tl.addStretch()
 
-        lbl_act = QLabel("Buổi / Hoạt động TN:")
+        lbl_act = QLabel("Hoạt động tình nguyện:")
         lbl_act.setStyleSheet("color: #cbd5e1; font-size: 11px; font-weight: 600; background: transparent;")
         self.activity_combo = QComboBox()
         self.activity_combo.setMinimumWidth(260)
@@ -269,7 +269,7 @@ class HealthEntryWindow(QMainWindow):
         tl.addWidget(self.activity_combo)
 
         if self.auth_info.get("isAdmin"):
-            btn_new_act = QPushButton("+ Tạo HĐTN")
+            btn_new_act = QPushButton("+ Tạo hoạt động")
             btn_new_act.setStyleSheet("background:#0284c7;color:white;border:none;border-radius:8px;padding:6px 10px;font-weight:bold;")
             btn_new_act.clicked.connect(self._create_volunteer_activity)
             tl.addWidget(btn_new_act)
@@ -280,7 +280,7 @@ class HealthEntryWindow(QMainWindow):
         )
         tl.addWidget(self.lbl_session_stats)
 
-        self.btn_fs = QPushButton("⛶ Toàn màn hình (F11)")
+        self.btn_fs = QPushButton("Toàn màn hình (F11)")
         self.btn_fs.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:8px;padding:6px 12px;font-weight:bold;")
         self.btn_fs.clicked.connect(self._toggle_fullscreen)
         tl.addWidget(self.btn_fs)
@@ -334,7 +334,7 @@ class HealthEntryWindow(QMainWindow):
         self.status_combo.addItem("Chưa khám (cần nhập)", "NOT_EXAMINED")
         self.status_combo.addItem("Đã khám (chỉnh/bổ sung)", "EXAMINED")
         self.status_combo.currentIndexChanged.connect(lambda _: self._reload_students_page1())
-        btn_ref_list = QPushButton("↻")
+        btn_ref_list = QPushButton("Làm mới")
         btn_ref_list.setFixedWidth(34)
         btn_ref_list.clicked.connect(self._load_students)
         self.status_combo.setVisible(is_admin)
@@ -462,7 +462,7 @@ class HealthEntryWindow(QMainWindow):
         fl.addWidget(g_vit)
 
         # Group 2: 15 Specialty ICD-10 Diagnoses
-        lbl_sp = QLabel("CHẨN ĐOÁN 15 CHUYÊN KHOA (Click vào chuyên khoa để lọc đúng danh mục ICD-10 bên phải)")
+        lbl_sp = QLabel("CHẨN ĐOÁN 15 CHUYÊN KHOA (Chọn chuyên khoa để tra danh mục mã bệnh bên phải)")
         lbl_sp.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         lbl_sp.setStyleSheet("color: #0f766e;")
         fl.addWidget(lbl_sp)
@@ -496,13 +496,13 @@ class HealthEntryWindow(QMainWindow):
 
         # Save Action Footer
         act_row = QHBoxLayout()
-        self.lbl_save_status = QLabel("Phím tắt: Ctrl+S (Lưu) • Ctrl+Enter (Lưu & SV tiếp theo)")
+        self.lbl_save_status = QLabel("Phím tắt: Ctrl+S (Lưu) • Ctrl+Enter (Lưu và chuyển tiếp)")
         self.lbl_save_status.setStyleSheet("color: #64748b; font-size: 11px;")
-        btn_save = QPushButton("💾 Lưu hồ sơ (Ctrl+S)")
+        btn_save = QPushButton("Lưu hồ sơ (Ctrl+S)")
         btn_save.setMinimumHeight(40)
         btn_save.setStyleSheet("background:#1e3a5f;color:white;border:none;border-radius:8px;padding:0 18px;font-weight:bold;")
         btn_save.clicked.connect(lambda: self._save_current(False))
-        btn_next_sv = QPushButton("Lưu & SV tiếp theo → (Ctrl+Enter)")
+        btn_next_sv = QPushButton("Lưu và chuyển tiếp (Ctrl+Enter)")
         btn_next_sv.setMinimumHeight(40)
         btn_next_sv.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:8px;padding:0 20px;font-weight:bold;")
         btn_next_sv.clicked.connect(lambda: self._save_current(True))
@@ -553,7 +553,7 @@ class HealthEntryWindow(QMainWindow):
         splitter.setSizes([300, 620, 360])
         root.addWidget(splitter, 1)
 
-        lbl_footer = QLabel("HCMUE Management System — Nhập liệu Khám sức khỏe  •  © Copyright 2026 by Truong Minh Khiem")
+        lbl_footer = QLabel("Hệ thống Quản lý HCMUE — Nhập liệu Khám sức khỏe  •  © Copyright 2026 by Truong Minh Khiem")
         lbl_footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_footer.setStyleSheet("color: #64748b; font-size: 11px; padding: 2px 0;")
         root.addWidget(lbl_footer)
@@ -657,7 +657,7 @@ class HealthEntryWindow(QMainWindow):
             pag = j.get("pagination") or {}
             self.total_items = int(pag.get("total", len(self.rows)))
             self.total_pages = max(1, int(pag.get("totalPages", 1)))
-            self.lbl_page.setText(f"Trang {self.page} / {self.total_pages} ({self.total_items:,} SV)")
+            self.lbl_page.setText(f"Trang {self.page} / {self.total_pages} ({self.total_items:,} sinh viên)")
             self.btn_prev.setEnabled(self.page > 1)
             self.btn_next.setEnabled(self.page < self.total_pages)
 
@@ -666,7 +666,7 @@ class HealthEntryWindow(QMainWindow):
             self.student_list.clear()
             restore_row = 0
             for idx, r in enumerate(self.rows):
-                badge = "✓ Đã khám" if r.get("isExamined") else "⏳ Chưa khám"
+                badge = "Đã khám" if r.get("isExamined") else "Chưa khám"
                 stt = f"#{r['stt']} " if r.get("stt") is not None else ""
                 item = QListWidgetItem(f"{stt}{r.get('fullName', '')}\n{r.get('studentNo', '')} • {r.get('className') or '—'} • {badge}")
                 self.student_list.addItem(item)
@@ -844,7 +844,7 @@ class HealthEntryWindow(QMainWindow):
             if 0 <= cur_idx < len(self.rows) and data.get("data"):
                 self.rows[cur_idx] = data["data"]
                 r = self.rows[cur_idx]
-                badge = "✓ Đã khám" if r.get("isExamined") else "⏳ Chưa khám"
+                badge = "Đã khám" if r.get("isExamined") else "Chưa khám"
                 stt = f"#{r['stt']} " if r.get("stt") is not None else ""
                 self.student_list.item(cur_idx).setText(f"{stt}{r.get('fullName', '')}\n{r.get('studentNo', '')} • {r.get('className') or '—'} • {badge}")
 
@@ -872,7 +872,7 @@ def apply_light_theme(app: QApplication):
     app.setPalette(pal)
     app.setStyleSheet(
         """
-        QMainWindow, QDialog, QWidget { background-color: #f1f5f9; color: #0f172a; font-family: "Segoe UI"; }
+        QMainWindow, QDialog, QWidget { background-color: #f1f5f9; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Ubuntu", "Noto Sans", sans-serif; }
         QLineEdit, QComboBox, QDateEdit { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; }
         QLineEdit:focus, QComboBox:focus, QDateEdit:focus { border: 1.5px solid #0f766e; }
         QPushButton { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; }

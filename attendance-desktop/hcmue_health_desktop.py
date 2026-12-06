@@ -391,7 +391,7 @@ class NfcReaderThread(QThread):
 
     def run(self):
         if not HAS_PYSCARD:
-            self.reader_status.emit("Thiếu thư viện pyscard", False)
+            self.reader_status.emit("Chưa cài đặt trình điều khiển đầu đọc thẻ NFC", False)
             return
 
         last_status = ""
@@ -399,7 +399,7 @@ class NfcReaderThread(QThread):
             try:
                 rlist = pcsc_readers()
                 if not rlist:
-                    msg = "NFC: Chưa phát hiện đầu đọc PC/SC"
+                    msg = "NFC: Chưa kết nối đầu đọc thẻ"
                     if msg != last_status:
                         self.reader_status.emit(msg, False)
                         last_status = msg
@@ -506,14 +506,14 @@ class KawQrSerialThread(QThread):
 
     def run(self):
         if not HAS_PYSERIAL:
-            self.qr_status.emit("QR KAW: USB HID sẵn sàng", False)
+            self.qr_status.emit("Máy quét QR: Sẵn sàng", False)
             return
 
         last_status = ""
         while self._running:
             self._reload = False
             if self.port_mode == "OFF":
-                msg = "QR KAW: Chế độ USB HID"
+                msg = "Máy quét QR: Chế độ bàn phím"
                 if msg != last_status:
                     self.qr_status.emit(msg, True)
                     last_status = msg
@@ -522,7 +522,7 @@ class KawQrSerialThread(QThread):
 
             dev, _ = self._pick_port()
             if not dev:
-                msg = "QR KAW: USB HID sẵn sàng (chưa có cổng COM)"
+                msg = "Máy quét QR: Sẵn sàng (chế độ bàn phím)"
                 if msg != last_status:
                     self.qr_status.emit(msg, True)
                     last_status = msg
@@ -682,7 +682,7 @@ class AuthDialog(QDialog):
         self.cfg = cfg
         self.http_session = http_session
         self.auth_info: dict[str, Any] = {}
-        self.setWindowTitle("HCMUE — Khám sức khỏe Desktop")
+        self.setWindowTitle("HCMUE — Tiếp nhận Khám sức khỏe")
         self.setMinimumWidth(420)
         self._build_ui()
 
@@ -706,7 +706,7 @@ class AuthDialog(QDialog):
 
         srv_form = QFormLayout()
         self.server_input = QLineEdit(self.cfg.get("server_url", DEFAULT_SERVER))
-        srv_form.addRow("Server:", self.server_input)
+        srv_form.addRow("Máy chủ:", self.server_input)
         lay.addLayout(srv_form)
 
         tabs = QTabWidget()
@@ -860,7 +860,7 @@ class HealthDesktopWindow(QMainWindow):
             hl.addWidget(logo)
 
         tb = QVBoxLayout()
-        t1 = QLabel("HCMUE — Client Khám sức khỏe (NFC & QR → Gõ STT-Tên + Enter)")
+        t1 = QLabel("HCMUE — Tiếp nhận Khám sức khỏe (Tự điền STT - Họ tên)")
         t1.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         t1.setStyleSheet("color: #0f172a; background: transparent; border: none;")
         t2 = QLabel(f"{self.auth_info['label']}  •  {self.auth_info['server_url']}")
@@ -891,7 +891,7 @@ class HealthDesktopWindow(QMainWindow):
         cl.setSpacing(10)
 
         top_row = QHBoxLayout()
-        self.btn_activate = QPushButton("▶  KÍCH HOẠT KHÁM SỨC KHỎE (F9)")
+        self.btn_activate = QPushButton("Kích hoạt tiếp nhận")
         self.btn_activate.setMinimumHeight(46)
         self.btn_activate.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         self.btn_activate.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:10px;padding:0 20px;")
@@ -906,7 +906,7 @@ class HealthDesktopWindow(QMainWindow):
 
         opts_row = QHBoxLayout()
         opts_row.setSpacing(14)
-        self.chk_swallow_hid = QCheckBox("Chặn ký tự thô QR KAW USB HID (không hiện mã lên Excel/phần mềm)")
+        self.chk_swallow_hid = QCheckBox("Chặn ký tự thô từ máy quét QR (chỉ điền STT - Họ tên)")
         self.chk_swallow_hid.setChecked(True)
         self.chk_swallow_hid.stateChanged.connect(self._sync_hook_state)
         self.chk_mark_examined = QCheckBox("Tự đánh dấu Đã khám & Ngày khám hôm nay")
@@ -921,7 +921,7 @@ class HealthDesktopWindow(QMainWindow):
 
         com_row = QHBoxLayout()
         com_row.setSpacing(8)
-        lbl_com = QLabel("Cổng COM QR KAW (tùy chọn):")
+        lbl_com = QLabel("Cổng kết nối máy quét QR (tùy chọn):")
         lbl_com.setStyleSheet("color: #475569; font-size: 11px; font-weight: 600;")
         self.com_combo = QComboBox()
         self.com_combo.currentIndexChanged.connect(self._on_com_changed)
@@ -929,7 +929,7 @@ class HealthDesktopWindow(QMainWindow):
         self.baud_combo.addItem("9600", 9600)
         self.baud_combo.addItem("115200", 115200)
         self.baud_combo.currentIndexChanged.connect(self._on_com_changed)
-        btn_ref = QPushButton("↻ Quét cổng COM")
+        btn_ref = QPushButton("Quét lại cổng")
         btn_ref.clicked.connect(lambda: self._refresh_com_ports())
         com_row.addWidget(lbl_com)
         com_row.addWidget(self.com_combo, 1)
@@ -988,8 +988,8 @@ class HealthDesktopWindow(QMainWindow):
         cur = select_port if select_port is not None else (self.com_combo.currentData() or "AUTO")
         self.com_combo.blockSignals(True)
         self.com_combo.clear()
-        self.com_combo.addItem("Tự động COM (KAW)", "AUTO")
-        self.com_combo.addItem("Chỉ USB HID (tắt COM)", "OFF")
+        self.com_combo.addItem("Tự động nhận cổng kết nối", "AUTO")
+        self.com_combo.addItem("Chế độ bàn phím (không dùng cổng nối tiếp)", "OFF")
         for dev, desc in list_com_ports():
             self.com_combo.addItem(f"{dev} — {desc[:30]}", dev)
         idx = self.com_combo.findData(cur)
@@ -1023,7 +1023,7 @@ class HealthDesktopWindow(QMainWindow):
             self.nfc_thread.set_active(False)
             self.qr_thread.set_active(False)
             self._sync_hook_state()
-            self.btn_activate.setText("▶  KÍCH HOẠT KHÁM SỨC KHỎE (F9)")
+            self.btn_activate.setText("Kích hoạt tiếp nhận")
             self.btn_activate.setStyleSheet("background:#0f766e;color:white;border:none;border-radius:10px;padding:0 20px;")
             self.lbl_session.setText("Đã tạm dừng đọc NFC & QR (nhấn Kích hoạt hoặc F9 để tiếp tục)")
             self.lbl_session.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 600; padding-left: 10px;")
@@ -1047,7 +1047,7 @@ class HealthDesktopWindow(QMainWindow):
             self.round_id = rnd.get("id")
             self.session_name = sess.get("name") or "Khám sức khỏe sinh viên"
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi kết nối server", str(e))
+            QMessageBox.critical(self, "Lỗi kết nối máy chủ", str(e))
             return
 
         self.active = True
@@ -1056,12 +1056,12 @@ class HealthDesktopWindow(QMainWindow):
         self._sync_hook_state()
         play_beep("ok")
 
-        self.btn_activate.setText("■  ĐANG KÍCH HOẠT — NHẤN ĐỂ DỪNG (F9)")
+        self.btn_activate.setText("Đang hoạt động — Nhấn để tạm dừng")
         self.btn_activate.setStyleSheet("background:#dc2626;color:white;border:none;border-radius:10px;padding:0 20px;")
         self.lbl_session.setText(f"ĐANG HOẠT ĐỘNG • Buổi: {self.session_name}")
         self.lbl_session.setStyleSheet("color: #059669; font-size: 12px; font-weight: 700; padding-left: 10px;")
         self.res_card.setStyleSheet("#resCard { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; border-radius: 12px; }")
-        self.lbl_res_title.setText("Đã kích hoạt! Hãy đặt con trỏ chuột vào ô cần nhập (Excel / HIS)...")
+        self.lbl_res_title.setText("Đã kích hoạt. Hãy đặt con trỏ chuột vào ô cần nhập trên Excel hoặc phần mềm khám...")
         self.lbl_res_sub.setText("Chạm thẻ NFC hoặc quét QR KAW — máy sẽ tự gõ STT-Họ và tên rồi Enter.")
 
     def _on_nfc_status(self, msg: str, ready: bool):
@@ -1158,7 +1158,7 @@ def apply_light_theme(app: QApplication):
     app.setPalette(pal)
     app.setStyleSheet(
         """
-        QMainWindow, QDialog, QWidget { background-color: #f8fafc; color: #0f172a; font-family: "Segoe UI"; }
+        QMainWindow, QDialog, QWidget { background-color: #f8fafc; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Ubuntu", "Noto Sans", sans-serif; }
         QLineEdit, QComboBox { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; }
         QPushButton { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; }
         QPushButton:hover { background: #f1f5f9; }

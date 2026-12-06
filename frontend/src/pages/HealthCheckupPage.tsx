@@ -239,11 +239,20 @@ export default function HealthCheckupPage() {
   const [debouncedClassFilter, setDebouncedClassFilter] = useState('');
   const [examDates, setExamDates] = useState<Array<{ value: string; label?: string; count: number }>>([]);
 
-  // Create Volunteer Activity Modal
+  // Create Detailed Volunteer Activity Modal (same full fields as ActivitiesPage)
   const [showCreateActModal, setShowCreateActModal] = useState(false);
   const [newActName, setNewActName] = useState('');
   const [newActDays, setNewActDays] = useState('1');
-  const [newActMode, setNewActMode] = useState<'CHECK_IN_OUT' | 'SINGLE_ROUND'>('CHECK_IN_OUT');
+  const [newActShiftCapacity, setNewActShiftCapacity] = useState('30');
+  const [newActStartDate, setNewActStartDate] = useState(todayIso());
+  const [newActEndDate, setNewActEndDate] = useState(todayIso());
+  const [newActDaysOfWeek, setNewActDaysOfWeek] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [newActSessionsPerDay, setNewActSessionsPerDay] = useState<string[]>(['Sáng', 'Chiều']);
+  const [newActLocation, setNewActLocation] = useState('Trường ĐH Sư phạm TP.HCM');
+  const [newActOrganizer, setNewActOrganizer] = useState('Phòng Công tác chính trị và Học sinh, sinh viên');
+  const [newActStatus, setNewActStatus] = useState('REGISTRATION_OPEN');
+  const [newActDescription, setNewActDescription] = useState('');
+  const [newActRequireReg, setNewActRequireReg] = useState(true);
   const [creatingAct, setCreatingAct] = useState(false);
 
   // Tabs & Volunteer Activity linking
@@ -431,10 +440,28 @@ export default function HealthCheckupPage() {
   };
 
   const openCreateActivityModal = () => {
-    setNewActName(`Tình nguyện viên khám sức khỏe — Ngày ${formatIsoToVN(todayIso())}`);
+    const today = todayIso();
+    setNewActName(`Tình nguyện viên khám sức khỏe — Ngày ${formatIsoToVN(today)}`);
     setNewActDays('1');
-    setNewActMode('CHECK_IN_OUT');
+    setNewActShiftCapacity('30');
+    setNewActStartDate(today);
+    setNewActEndDate(today);
+    setNewActDaysOfWeek([1, 2, 3, 4, 5, 6]);
+    setNewActSessionsPerDay(['Sáng', 'Chiều']);
+    setNewActLocation('Trường ĐH Sư phạm TP.HCM');
+    setNewActOrganizer('Phòng Công tác chính trị và Học sinh, sinh viên');
+    setNewActStatus('REGISTRATION_OPEN');
+    setNewActDescription('Hỗ trợ công tác tiếp nhận và nhập liệu hồ sơ khám sức khỏe sinh viên.');
+    setNewActRequireReg(true);
     setShowCreateActModal(true);
+  };
+
+  const toggleNewActDay = (d: number) => {
+    setNewActDaysOfWeek((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
+  };
+
+  const toggleNewActSession = (s: string) => {
+    setNewActSessionsPerDay((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
   const handleCreateVolunteerActivity = async (e: React.FormEvent) => {
@@ -442,14 +469,26 @@ export default function HealthCheckupPage() {
     if (!newActName.trim() || creatingAct) return;
     setCreatingAct(true);
     const volunteerDays = Number(newActDays || '1');
+    const shiftCapacity = Number(newActShiftCapacity || '30');
     try {
-      const res = await api.post<{ data: HealthActivity }>('/health-checkups/activities/create', {
+      const res = await api.post<{ data: HealthActivity }>('/activities', {
         name: newActName.trim(),
-        volunteerDays: Number.isFinite(volunteerDays) && volunteerDays > 0 ? volunteerDays : 1,
-        mode: newActMode,
-        createDefaultShifts: true,
+        description: newActDescription.trim() || null,
+        location: newActLocation.trim() || null,
+        organizer: newActOrganizer.trim() || null,
+        activityDate: newActStartDate || todayIso(),
+        startDate: newActStartDate || todayIso(),
+        endDate: newActEndDate || newActStartDate || todayIso(),
+        daysOfWeek: newActDaysOfWeek,
+        sessionsPerDay: newActSessionsPerDay,
+        shiftCapacity: Number.isFinite(shiftCapacity) && shiftCapacity > 0 ? shiftCapacity : 30,
+        volunteerDays: Number.isFinite(volunteerDays) && volunteerDays >= 0 ? volunteerDays : 1,
+        mode: 'CHECK_IN_OUT',
+        status: newActStatus,
+        requireRegistration: newActRequireReg,
+        requireApproval: true,
       });
-      toast.success(`Đã tạo hoạt động "${res.data.name}" kèm lịch ca và buổi điểm danh`);
+      toast.success(`Đã tạo hoạt động "${res.data.name}" kèm đầy đủ lịch ca và buổi điểm danh`);
       setActivities((prev) => [res.data, ...prev]);
       setSelectedActivityId(res.data.id);
       localStorage.setItem('hcmue_health_activity_id', res.data.id);
@@ -1781,7 +1820,7 @@ export default function HealthCheckupPage() {
         </div>
       )}
 
-      {/* Create Volunteer Activity Modal */}
+      {/* Create Detailed Volunteer Activity Modal */}
       {showCreateActModal && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
@@ -1790,9 +1829,9 @@ export default function HealthCheckupPage() {
           <form
             onSubmit={handleCreateVolunteerActivity}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-5 space-y-4"
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl p-5 space-y-4 text-xs"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                 Tạo hoạt động tình nguyện khám sức khỏe
               </h2>
@@ -1804,45 +1843,165 @@ export default function HealthCheckupPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Tên hoạt động *</label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Tên hoạt động tình nguyện *</label>
                 <input
                   required
                   value={newActName}
                   onChange={(e) => setNewActName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số ngày tình nguyện</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    value={newActDays}
-                    onChange={(e) => setNewActDays(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Chế độ điểm danh</label>
-                  <select
-                    value={newActMode}
-                    onChange={(e) => setNewActMode(e.target.value as 'CHECK_IN_OUT' | 'SINGLE_ROUND')}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
-                  >
-                    <option value="CHECK_IN_OUT">Đầu ca &amp; Cuối ca (2 lượt)</option>
-                    <option value="SINGLE_ROUND">Điểm danh 1 lượt</option>
-                  </select>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số ngày tình nguyện / buổi</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={newActDays}
+                  onChange={(e) => setNewActDays(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Chỉ tiêu / ca</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={newActShiftCapacity}
+                  onChange={(e) => setNewActShiftCapacity(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Ngày bắt đầu *</label>
+                <input
+                  type="date"
+                  required
+                  value={newActStartDate}
+                  onChange={(e) => {
+                    setNewActStartDate(e.target.value);
+                    if (!newActEndDate || newActEndDate < e.target.value) setNewActEndDate(e.target.value);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Ngày kết thúc *</label>
+                <input
+                  type="date"
+                  required
+                  min={newActStartDate}
+                  value={newActEndDate}
+                  onChange={(e) => setNewActEndDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Các thứ trong tuần</label>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {[
+                    { d: 1, label: 'T2' },
+                    { d: 2, label: 'T3' },
+                    { d: 3, label: 'T4' },
+                    { d: 4, label: 'T5' },
+                    { d: 5, label: 'T6' },
+                    { d: 6, label: 'T7' },
+                    { d: 0, label: 'CN' },
+                  ].map((item) => (
+                    <button
+                      key={item.d}
+                      type="button"
+                      onClick={() => toggleNewActDay(item.d)}
+                      className={`px-2.5 py-1.5 rounded-lg border font-medium transition ${
+                        newActDaysOfWeek.includes(item.d)
+                          ? 'bg-[#1e3a5f] text-white border-[#1e3a5f]'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Hệ thống sẽ tự động tạo sẵn Ca Sáng, Ca Chiều và buổi điểm danh tương ứng.
-              </p>
+
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Các buổi trong ngày (tự tạo lịch ca &amp; buổi điểm danh Đầu/Cuối ca)
+                </label>
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {['Sáng', 'Chiều', 'Tối'].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => toggleNewActSession(s)}
+                      className={`px-3 py-1.5 rounded-lg border font-medium transition ${
+                        newActSessionsPerDay.includes(s)
+                          ? 'bg-[#1e3a5f] text-white border-[#1e3a5f]'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Ca {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Trạng thái</label>
+                <select
+                  value={newActStatus}
+                  onChange={(e) => setNewActStatus(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                >
+                  <option value="REGISTRATION_OPEN">Đang mở đăng ký</option>
+                  <option value="IN_PROGRESS">Đang diễn ra</option>
+                  <option value="DRAFT">Nháp</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Địa điểm</label>
+                <input
+                  value={newActLocation}
+                  onChange={(e) => setNewActLocation(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Đơn vị tổ chức</label>
+                <input
+                  value={newActOrganizer}
+                  onChange={(e) => setNewActOrganizer(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
+              <div className="sm:col-span-2 flex items-end pb-1.5">
+                <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newActRequireReg}
+                    onChange={(e) => setNewActRequireReg(e.target.checked)}
+                  />
+                  Yêu cầu sinh viên đăng ký trước
+                </label>
+              </div>
+
+              <div className="sm:col-span-4">
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Mô tả chi tiết / Yêu cầu</label>
+                <textarea
+                  rows={2}
+                  value={newActDescription}
+                  onChange={(e) => setNewActDescription(e.target.value)}
+                  placeholder="Nhập nội dung công việc, trang phục, lưu ý cho tình nguyện viên..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 outline-none focus:border-[#1e3a5f]"
+                />
+              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 disabled={creatingAct}

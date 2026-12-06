@@ -341,7 +341,7 @@ class NfcReaderThread(QThread):
 
     def run(self):
         if not HAS_PYSCARD:
-            self.reader_status.emit("Thiếu thư viện pyscard", "", False)
+            self.reader_status.emit("Chưa cài đặt trình điều khiển đầu đọc thẻ NFC", "", False)
             return
 
         last_status = ""
@@ -349,7 +349,7 @@ class NfcReaderThread(QThread):
             try:
                 rlist = pcsc_readers()
                 if not rlist:
-                    msg = "Chưa phát hiện đầu đọc NFC PC/SC"
+                    msg = "Chưa kết nối đầu đọc thẻ NFC"
                     if msg != last_status:
                         self.reader_status.emit(msg, "", False)
                         last_status = msg
@@ -449,14 +449,14 @@ class KawQrSerialThread(QThread):
 
     def run(self):
         if not HAS_PYSERIAL:
-            self.qr_status.emit("QR KAW: USB HID sẵn sàng", "", False)
+            self.qr_status.emit("Máy quét QR: Sẵn sàng", "", False)
             return
 
         last_status = ""
         while self._running:
             self._reload_flag = False
             if self.port_mode == "OFF":
-                msg = "QR KAW: USB HID sẵn sàng"
+                msg = "Máy quét QR: Sẵn sàng"
                 if msg != last_status:
                     self.qr_status.emit(msg, "", False)
                     last_status = msg
@@ -465,7 +465,7 @@ class KawQrSerialThread(QThread):
 
             dev, desc = self._pick_port()
             if not dev:
-                msg = "QR KAW: USB HID sẵn sàng (chưa có cổng COM)"
+                msg = "Máy quét QR: Sẵn sàng (chế độ bàn phím)"
                 if msg != last_status:
                     self.qr_status.emit(msg, "", False)
                     last_status = msg
@@ -779,7 +779,7 @@ class AuthDialog(QDialog):
         tabs.addTab(pair_tab, "Ghép nối Thiết bị")
         layout.addWidget(tabs)
 
-        btn_bridge = QPushButton("Chạy Cầu nối ACR1252 cho Trình duyệt Web PC (Không cần đăng nhập)")
+        btn_bridge = QPushButton("Kết nối đầu đọc thẻ cho trình duyệt web (không cần đăng nhập)")
         btn_bridge.setStyleSheet("background:#059669;color:white;padding:9px;border-radius:8px;font-weight:bold;border:none;")
         btn_bridge.clicked.connect(self._use_web_bridge)
         layout.addWidget(btn_bridge)
@@ -852,7 +852,7 @@ class AuthDialog(QDialog):
 
     def _use_web_bridge(self):
         server = self.server_input.text().strip().rstrip("/") or DEFAULT_SERVER
-        self.auth_info = {"mode": "WEB_BRIDGE", "server_url": server, "label": "Cầu nối ACR1252 -> Trình duyệt Web PC", "headers": {}}
+        self.auth_info = {"mode": "WEB_BRIDGE", "server_url": server, "label": "Kết nối đầu đọc thẻ cho trình duyệt web", "headers": {}}
         self.accept()
 
 
@@ -888,9 +888,9 @@ class NfcPortableWindow(QMainWindow):
         if self.auth_info.get("mode") == "WEB_BRIDGE":
             self.chk_web_bridge.setChecked(True)
             self.chk_web_only.setChecked(True)
-            self.lbl_open_count.setText("Chế độ Cầu nối Web PC (ws://127.0.0.1:8765)")
-            self.lbl_session_name.setText("Điều khiển trực tiếp trên Trình duyệt Web PC")
-            self.lbl_session_meta.setText("Đặt thẻ ACR1252 hoặc quét QR KAW — tự gửi qua ws://127.0.0.1:8765")
+            self.lbl_open_count.setText("Chế độ kết nối trình duyệt web")
+            self.lbl_session_name.setText("Điều khiển trực tiếp trên trình duyệt web")
+            self.lbl_session_meta.setText("Chạm thẻ NFC hoặc quét mã QR để gửi dữ liệu lên trình duyệt web")
             self.btn_pick_session.setEnabled(False)
             self.btn_export_excel.setVisible(False)
         else:
@@ -960,7 +960,7 @@ class NfcPortableWindow(QMainWindow):
         self.lbl_nfc = QLabel("● NFC: Đang kiểm tra...")
         self.lbl_nfc.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.lbl_nfc.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600; background: transparent; border: none;")
-        self.lbl_kaw = QLabel("● QR KAW: USB HID sẵn sàng")
+        self.lbl_kaw = QLabel("● Máy quét QR: Sẵn sàng")
         self.lbl_kaw.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.lbl_kaw.setStyleSheet("color: #0f766e; font-size: 11px; font-weight: 600; background: transparent; border: none;")
         hw_box.addWidget(self.lbl_nfc)
@@ -1032,10 +1032,10 @@ class NfcPortableWindow(QMainWindow):
 
         round_btns = QHBoxLayout()
         round_btns.setSpacing(8)
-        self.btn_round_in = QPushButton("Đầu ca (Check-in)")
+        self.btn_round_in = QPushButton("Đầu ca (Vào)")
         self.btn_round_in.setMinimumHeight(36)
         self.btn_round_in.clicked.connect(lambda: self._select_round_kind(False))
-        self.btn_round_out = QPushButton("Cuối ca (Check-out)")
+        self.btn_round_out = QPushButton("Cuối ca (Ra)")
         self.btn_round_out.setMinimumHeight(36)
         self.btn_round_out.clicked.connect(lambda: self._select_round_kind(True))
         round_btns.addWidget(self.btn_round_in, 1)
@@ -1058,7 +1058,7 @@ class NfcPortableWindow(QMainWindow):
         c_lay.addLayout(mssv_row)
 
         # KAW 2D QR Scanner USB COM Port selector (HID always works automatically!)
-        kaw_lbl = QLabel("Máy quét QR KAW (USB HID tự động + USB COM)")
+        kaw_lbl = QLabel("Cổng kết nối máy quét QR")
         kaw_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
         kaw_lbl.setStyleSheet("color: #0f766e; background: transparent; border: none;")
         c_lay.addWidget(kaw_lbl)
@@ -1073,20 +1073,20 @@ class NfcPortableWindow(QMainWindow):
         self.kaw_baud_combo.addItem("9600", 9600)
         self.kaw_baud_combo.addItem("115200", 115200)
         self.kaw_baud_combo.currentIndexChanged.connect(self._on_kaw_config_changed)
-        btn_kaw_ref = QPushButton("↻")
+        btn_kaw_ref = QPushButton("Quét lại")
         btn_kaw_ref.setFixedWidth(32)
         btn_kaw_ref.setMinimumHeight(30)
-        btn_kaw_ref.setToolTip("Quét lại danh sách cổng COM")
+        btn_kaw_ref.setToolTip("Quét lại danh sách cổng kết nối")
         btn_kaw_ref.clicked.connect(lambda: self._refresh_kaw_ports())
         kaw_row.addWidget(self.kaw_port_combo, 1)
         kaw_row.addWidget(self.kaw_baud_combo)
         kaw_row.addWidget(btn_kaw_ref)
         c_lay.addLayout(kaw_row)
 
-        self.chk_web_bridge = QCheckBox("Chuyển tiếp ACR1252 & QR KAW lên Web PC")
+        self.chk_web_bridge = QCheckBox("Chuyển tiếp dữ liệu quét lên trình duyệt web")
         self.chk_web_bridge.setChecked(True)
         self.chk_web_bridge.setStyleSheet("color: #334155; font-size: 11px;")
-        self.chk_web_only = QCheckBox("Chỉ quét trên trình duyệt (không tự gửi từ app)")
+        self.chk_web_only = QCheckBox("Chỉ gửi lên trình duyệt (không điểm danh tại ứng dụng này)")
         self.chk_web_only.setChecked(False)
         self.chk_web_only.setStyleSheet("color: #64748b; font-size: 11px;")
         c_lay.addWidget(self.chk_web_bridge)
@@ -1108,7 +1108,7 @@ class NfcPortableWindow(QMainWindow):
         self.lbl_result_status.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         self.lbl_result_status.setWordWrap(True)
         self.lbl_result_status.setStyleSheet("color: #0f172a; background: transparent; border: none;")
-        self.lbl_result_detail = QLabel("Hỗ trợ đầu đọc NFC ACR1252 và máy quét QR KAW (USB HID / USB COM).")
+        self.lbl_result_detail = QLabel("Hỗ trợ đầu đọc thẻ NFC và máy quét mã QR.")
         self.lbl_result_detail.setWordWrap(True)
         self.lbl_result_detail.setStyleSheet("color: #64748b; font-size: 12px; background: transparent; border: none;")
         r_lay.addWidget(self.lbl_result_badge)
@@ -1264,7 +1264,7 @@ class NfcPortableWindow(QMainWindow):
         h2_lay.addLayout(t_hdr)
 
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Thời gian", "MSSV / UID", "Họ và tên", "Trạng thái", "Chi tiết"])
+        self.table.setHorizontalHeaderLabels(["Thời gian", "MSSV / Mã thẻ", "Họ và tên", "Trạng thái", "Chi tiết"])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setShowGrid(False)
@@ -1374,13 +1374,13 @@ class NfcPortableWindow(QMainWindow):
             self.btn_export_excel.setText("Xuất Excel")
         else:
             self.lbl_round_title.setText("Chọn lượt đang quét")
-            self.btn_round_in.setText("Đầu ca (Check-in)")
+            self.btn_round_in.setText("Đầu ca (Vào)")
             self.btn_round_out.setVisible(True)
             self.filter_combo.setVisible(True)
             self.kpi_out_card.setVisible(True)
             self.kpi_done_card.setVisible(True)
             self.kpi_miss_card.setVisible(True)
-            self.btn_export_excel.setText("Xuất Excel (2 sheet)")
+            self.btn_export_excel.setText("Xuất Excel")
             active_r = next((r for r in rounds if r.get("id") == self.selected_round_id), None)
             is_out = bool(active_r and is_round_checkout(active_r))
             if is_out:
@@ -1536,7 +1536,7 @@ class NfcPortableWindow(QMainWindow):
         if not sess:
             return
         default_name = f"{sanitize_filename(sess.get('name', ''), 'diem-danh')}.xlsx"
-        save_path, _ = QFileDialog.getSaveFileName(self, "Lưu file Excel điểm danh", default_name, "Excel Files (*.xlsx)")
+        save_path, _ = QFileDialog.getSaveFileName(self, "Lưu tệp Excel điểm danh", default_name, "Tệp Excel (*.xlsx)")
         if not save_path:
             return
         try:
@@ -1568,8 +1568,8 @@ class NfcPortableWindow(QMainWindow):
         cur_port = select_port if select_port is not None else (self.kaw_port_combo.currentData() or "AUTO")
         self.kaw_port_combo.blockSignals(True)
         self.kaw_port_combo.clear()
-        self.kaw_port_combo.addItem("Tự động COM (KAW)", "AUTO")
-        self.kaw_port_combo.addItem("Chỉ USB HID (tắt COM)", "OFF")
+        self.kaw_port_combo.addItem("Tự động nhận cổng kết nối", "AUTO")
+        self.kaw_port_combo.addItem("Chế độ bàn phím (không dùng cổng nối tiếp)", "OFF")
         for dev, desc in list_kaw_com_ports():
             short = desc if len(desc) <= 30 else desc[:27] + "..."
             self.kaw_port_combo.addItem(f"{dev} — {short}", dev)
@@ -1608,7 +1608,7 @@ class NfcPortableWindow(QMainWindow):
         if self.chk_web_only.isChecked():
             play_beep("ok")
             self.result_frame.setStyleSheet("#resultCard { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #0f766e; border-radius: 12px; }")
-            self.lbl_result_badge.setText("ĐÃ CHUYỂN QR KAW LÊN WEB PC")
+            self.lbl_result_badge.setText("ĐÃ GỬI MÃ QR LÊN TRÌNH DUYỆT")
             self.lbl_result_badge.setStyleSheet("color: #0f766e; font-size: 11px; font-weight: 700; background: transparent; border: none;")
             self.lbl_result_status.setText(cleaned[:48] + ("..." if len(cleaned) > 48 else ""))
             self.lbl_result_detail.setText(f"Đã gửi QR qua ws://127.0.0.1:8765 ({reader_name})")
@@ -1692,7 +1692,7 @@ class NfcPortableWindow(QMainWindow):
         if self.chk_web_only.isChecked():
             play_beep("ok")
             self.result_frame.setStyleSheet("#resultCard { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #1e3a5f; border-radius: 12px; }")
-            self.lbl_result_badge.setText("ĐÃ CHUYỂN LÊN TRÌNH DUYỆT WEB PC")
+            self.lbl_result_badge.setText("ĐÃ GỬI MÃ THẺ LÊN TRÌNH DUYỆT")
             self.lbl_result_badge.setStyleSheet("color: #1e3a5f; font-size: 11px; font-weight: 700; background: transparent; border: none;")
             self.lbl_result_status.setText(uid)
             self.lbl_result_detail.setText(f"Đã gửi UID qua ws://127.0.0.1:8765 ({reader_name})")
@@ -1791,7 +1791,7 @@ def apply_light_theme(app: QApplication):
     app.setPalette(pal)
     app.setStyleSheet(
         """
-        QMainWindow, QDialog, QWidget { background-color: #f8fafc; color: #0f172a; font-family: "Segoe UI"; }
+        QMainWindow, QDialog, QWidget { background-color: #f8fafc; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Ubuntu", "Noto Sans", sans-serif; }
         QLineEdit, QComboBox { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; }
         QPushButton { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; }
         QPushButton:hover { background: #f1f5f9; }

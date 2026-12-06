@@ -391,7 +391,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             ).apply { topMargin = dp(10) }
         }
         btnRoundIn = Button(this).apply {
-            text = "Đầu ca (Check-in)"
+            text = "Đầu ca (Vào)"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             isAllCaps = false
@@ -399,7 +399,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             setOnClickListener { selectRoundKind(false) }
         }
         btnRoundOut = Button(this).apply {
-            text = "Cuối ca (Check-out)"
+            text = "Cuối ca (Ra)"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             isAllCaps = false
@@ -633,7 +633,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         root.addView(historyContainer)
 
         val footer = TextView(this).apply {
-            text = "© Copyright by Truong Minh Khiem"
+            text = "© Copyright 2026 by Truong Minh Khiem"
             textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#94A3B8"))
@@ -803,7 +803,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             return
         }
 
-        btnRoundIn.text = "Đầu ca (Check-in)"
+        btnRoundIn.text = "Đầu ca (Vào)"
         btnRoundOut.visibility = View.VISIBLE
         filterRow.visibility = View.VISIBLE
         val active = sess.rounds.firstOrNull { it.id == selectedRoundId }
@@ -842,7 +842,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             setPadding(dp(20), dp(14), dp(20), dp(8))
         }
         val edtServer = EditText(this).apply {
-            hint = "Địa chỉ server"
+            hint = "Địa chỉ máy chủ"
             setText(serverUrl)
         }
         val edtUser = EditText(this).apply {
@@ -1129,9 +1129,9 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                     val cin = formatIsoVn(r.checkInTime, false)
                     val cout = if (r.checkOutTime.isNotBlank()) formatIsoVn(r.checkOutTime, false) else "Chưa ra"
                     val badge = if (r.status == "COMPLETED") {
-                        if (r.durationMinutes != null) "✓ Đủ Vào & Ra (${r.durationMinutes}p)" else "✓ Đủ Vào & Ra"
+                        if (r.durationMinutes != null) "Đủ đầu & cuối ca (${r.durationMinutes}p)" else "Đủ đầu & cuối ca"
                     } else {
-                        "⏳ Thiếu Cuối ca"
+                        "Thiếu cuối ca"
                     }
                     "$stt. ${r.fullName} (${r.studentNo})\n   Vào: $cin  |  Ra: $cout  |  $badge"
                 }
@@ -1253,7 +1253,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         } else {
             vibrate(280)
             resultCard.background = cardBg("#FEF2F2", "#EF4444")
-            lblResultBadge.text = if (status == "MISSING_CHECK_IN") "CHƯA ĐIỂM DANH ĐẦU CA" else "KHÔNG THÀNH CÔNG ($mode)"
+            lblResultBadge.text = if (status == "MISSING_CHECK_IN") "CHƯA ĐIỂM DANH ĐẦU CA" else "KHÔNG THÀNH CÔNG"
             lblResultBadge.setTextColor(Color.parseColor("#DC2626"))
             lblResultName.text = if (fullName != "—") "$fullName ($studentNo)" else raw
         }
