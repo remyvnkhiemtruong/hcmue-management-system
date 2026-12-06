@@ -61,6 +61,9 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
         </div>
         {children}
       </main>
+      <footer className="py-5 text-center text-[11px] text-slate-400 print:hidden">
+        © Copyright 2026 by Truong Minh Khiem
+      </footer>
     </div>
   );
 }
