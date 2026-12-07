@@ -10,7 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.util.Size
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -19,8 +21,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -53,11 +57,14 @@ class QrScannerActivity : AppCompatActivity() {
     private val isProcessing = AtomicBoolean(false)
 
     private lateinit var previewView: PreviewView
+    private lateinit var lblHint: TextView
     private lateinit var overlayCard: LinearLayout
     private lateinit var lblBadge: TextView
     private lateinit var lblStudentName: TextView
     private lateinit var lblStudentMeta: TextView
     private lateinit var lblMessage: TextView
+    private var cameraControlRef: Camera? = null
+    private var torchOn = false
 
     private var serverUrl = "https://tinhnguyen.tmkhiem.id.vn"
     private var deviceToken: String? = null
@@ -132,9 +139,37 @@ class QrScannerActivity : AppCompatActivity() {
                 setStroke(dp(3), Color.parseColor("#38BDF8"))
                 cornerRadius = dp(18).toFloat()
             }
-            layoutParams = FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(260), dp(260), Gravity.CENTER)
         }
         root.addView(frameGuide)
+
+        lblHint = TextView(this).apply {
+            text = "Đưa mã QR vào khung • Chạm màn hình để lấy nét"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = roundedBg("#990F172A", "#38BDF8", 99, 1)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ).apply {
+                topMargin = dp(165)
+            }
+        }
+        root.addView(lblHint)
+
+        previewView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                val factory = previewView.meteringPointFactory
+                val pt = factory.createPoint(event.x, event.y)
+                cameraControlRef?.cameraControl?.startFocusAndMetering(
+                    FocusMeteringAction.Builder(pt).build()
+                )
+            }
+            true
+        }
 
         // Top Bar
         val topBar = LinearLayout(this).apply {
@@ -163,6 +198,24 @@ class QrScannerActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Color.parseColor("#CBD5E1"))
         })
+        val btnFlash = Button(this).apply {
+            text = "Đèn"
+            isAllCaps = false
+            stateListAnimator = null
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = roundedBg("#1E3A5F", "#38BDF8", 10, 1)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+            setOnClickListener {
+                torchOn = !torchOn
+                cameraControlRef?.cameraControl?.enableTorch(torchOn)
+                text = if (torchOn) "Tắt đèn" else "Đèn"
+            }
+        }
         val btnClose = Button(this).apply {
             text = "Đóng"
             isAllCaps = false
@@ -174,6 +227,7 @@ class QrScannerActivity : AppCompatActivity() {
             setOnClickListener { finish() }
         }
         topBar.addView(titleCol)
+        topBar.addView(btnFlash)
         topBar.addView(btnClose)
         root.addView(topBar)
 
@@ -227,10 +281,12 @@ class QrScannerActivity : AppCompatActivity() {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
             val options = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
                 .build()
             val scanner = BarcodeScanning.getClient(options)
+            @Suppress("DEPRECATION")
             val analysis = ImageAnalysis.Builder()
+                .setTargetResolution(Size(1280, 720))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { imageProxy ->
@@ -238,7 +294,7 @@ class QrScannerActivity : AppCompatActivity() {
             }
             try {
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                cameraControlRef = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             } catch (_: Exception) {
             }
         }, ContextCompat.getMainExecutor(this))
@@ -254,16 +310,25 @@ class QrScannerActivity : AppCompatActivity() {
         val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         scanner.process(image)
             .addOnSuccessListener { barcodes ->
-                val raw = barcodes.firstOrNull()?.rawValue?.trim()
+                val b = barcodes.firstOrNull()
+                val raw = (b?.rawValue ?: b?.displayValue ?: b?.rawBytes?.let { String(it, Charsets.UTF_8) })?.trim()
                 if (!raw.isNullOrEmpty()) {
                     val now = System.currentTimeMillis()
                     if ((raw != lastQr || now - lastQrTime > 3000L) && isProcessing.compareAndSet(false, true)) {
                         lastQr = raw
                         lastQrTime = now
                         vibrateShort()
+                        uiHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                lblHint.text = "Đã nhận mã QR — đang tra cứu..."
+                            }
+                        }
                         sendQrToServer(raw)
                     }
                 }
+            }
+            .addOnFailureListener {
+                // Keep scanning on frame decode error
             }
             .addOnCompleteListener {
                 imageProxy.close()
@@ -333,6 +398,7 @@ class QrScannerActivity : AppCompatActivity() {
             lblStudentMeta.visibility = if (lblStudentMeta.text.isNotBlank()) View.VISIBLE else View.GONE
             lblMessage.text = message
             overlayCard.visibility = View.VISIBLE
+            lblHint.text = "Đưa mã QR vào khung • Chạm màn hình để lấy nét"
 
             uiHandler.removeCallbacks(hideOverlayRunnable)
             uiHandler.postDelayed(hideOverlayRunnable, 3000L)
