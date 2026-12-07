@@ -1065,6 +1065,33 @@ router.get('/public/:id/shifts', async (req, res) => {
   });
 });
 
+router.post('/public/shifts/cancel', async (req, res) => {
+  const registrationId = String(req.body?.registrationId || '').trim();
+  const studentNo = String(req.body?.studentNo || '').trim();
+  if (!registrationId || !studentNo) {
+    res.status(400).json({ success: false, message: 'Thiếu thông tin ca đăng ký cần hủy' });
+    return;
+  }
+  const norm = normalizeStudentNo(studentNo);
+  const reg = await prisma.activityShiftRegistration.findUnique({
+    where: { id: registrationId },
+    include: {
+      student: { select: { studentNoNormalized: true } },
+      activity: { select: { status: true } },
+    },
+  });
+  if (!reg || reg.student.studentNoNormalized !== norm) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
+    return;
+  }
+  if (reg.activity.status !== 'REGISTRATION_OPEN') {
+    res.status(400).json({ success: false, message: 'Đợt tình nguyện đã đóng đăng ký, không thể hủy ca' });
+    return;
+  }
+  await prisma.activityShiftRegistration.delete({ where: { id: reg.id } });
+  res.json({ success: true, message: 'Đã hủy ca tình nguyện thành công' });
+});
+
 router.post('/public/:id/shifts/register', async (req, res) => {
   const activityId = String(req.params.id);
   const { shiftIds, mode, uid, qr, studentNo, platform } = req.body || {};

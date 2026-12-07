@@ -238,9 +238,38 @@ export default function VolunteerPortalPage() {
                               {s.dayOfWeek} ({formatDateVN(s.shiftDate)}) — Ca {s.sessionLabel} ({s.timeRange || '—'})
                             </div>
                           </div>
-                          <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-                            {s.volunteerDaysPerShift} ngày TN / buổi
-                          </span>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span className="font-medium text-slate-700 dark:text-slate-300">
+                              {s.volunteerDaysPerShift} ngày TN / buổi
+                            </span>
+                            {s.activityId && (
+                              <Link
+                                to={`/shift-register/${s.activityId}`}
+                                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-[#1e3a5f] dark:text-sky-400"
+                              >
+                                Đổi ca
+                              </Link>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Bạn có chắc muốn hủy Ca ${s.sessionLabel} (${formatDateVN(s.shiftDate)})?`)) return;
+                                try {
+                                  await api.post('/activities/public/shifts/cancel', {
+                                    registrationId: s.id,
+                                    studentNo: myData.student.studentNo,
+                                  });
+                                  toast.success('Đã hủy ca tình nguyện');
+                                  lookupMyRegs({ studentNo: myData.student.studentNo });
+                                } catch (err: any) {
+                                  toast.error(err?.message || 'Không thể hủy ca');
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 hover:bg-rose-600 hover:text-white text-[11px] font-semibold transition"
+                            >
+                              Hủy ca
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
