@@ -640,18 +640,6 @@ export default function HealthCheckupPage() {
     return out;
   };
 
-  if (forbidden) {
-    return (
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
-        <Stethoscope className="w-10 h-10 text-slate-400 mx-auto" />
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">Không có quyền truy cập</h2>
-        <p className="text-xs text-slate-500">
-          Chỉ quản trị viên hoặc sinh viên tình nguyện được phân công nhập liệu khám sức khỏe mới có quyền truy cập trang này.
-        </p>
-      </div>
-    );
-  }
-
   // Keyboard shortcuts inside editor modal: Escape, Ctrl+S, Ctrl+Enter
   useEffect(() => {
     if (!editing) return;
@@ -670,6 +658,18 @@ export default function HealthCheckupPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editing, form, saving, lookupOnly]);
+
+  if (forbidden) {
+    return (
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
+        <Stethoscope className="w-10 h-10 text-slate-400 mx-auto" />
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">Không có quyền truy cập</h2>
+        <p className="text-xs text-slate-500">
+          Chỉ quản trị viên hoặc sinh viên tình nguyện được phân công nhập liệu khám sức khỏe mới có quyền truy cập trang này.
+        </p>
+      </div>
+    );
+  }
 
   const pctExamined = stats.totalAll > 0 ? ((stats.examinedCount / stats.totalAll) * 100).toFixed(1) : '0.0';
   const pctNotExamined = stats.totalAll > 0 ? ((stats.notExaminedCount / stats.totalAll) * 100).toFixed(1) : '0.0';

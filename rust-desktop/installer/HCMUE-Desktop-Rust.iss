@@ -16,7 +16,7 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppCopyright=© Copyright 2026 by Truong Minh Khiem
 SetupIconFile=..\..\attendance-desktop\assets\logo_hcmue.ico
-UninstallDisplayIcon={app}\hcmue-nfc-rust.exe
+UninstallDisplayIcon={app}\logo_hcmue.ico
 DefaultDirName={autopf}\HCMUE Desktop Suite (Rust)
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -46,6 +46,7 @@ Name: "health_entry"; Description: "Nhập liệu Khám sức khỏe (Rust)"; Ty
 Name: "desktopicon"; Description: "Tạo biểu tượng trên màn hình Desktop"; GroupDescription: "Tùy chọn thêm:"
 
 [Files]
+Source: "..\..\attendance-desktop\assets\logo_hcmue.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\hcmue-nfc-rust.exe"; DestDir: "{app}"; Components: nfc; Flags: ignoreversion
 Source: "..\target\release\hcmue-health-rust.exe"; DestDir: "{app}"; Components: health; Flags: ignoreversion
 Source: "..\target\release\hcmue-health-entry-rust.exe"; DestDir: "{app}"; Components: health_entry; Flags: ignoreversion

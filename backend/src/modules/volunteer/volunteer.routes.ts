@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
 import { ExportService } from '../export/export.service';
 import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { parseQrContent } from '../../services/qr.service';
@@ -102,7 +102,7 @@ router.post('/lookup', async (req, res) => {
   });
 });
 
-router.get('/records', requireAdmin, async (req, res) => {
+router.get('/records', requireAdmin, requireRealAdmin, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
   const search = String(req.query.search || '').trim();
@@ -171,17 +171,23 @@ router.get('/statistics', requireAdmin, async (_req, res) => {
   });
 });
 
-router.get('/export', requireAdmin, async (_req, res) => {
+router.get('/export', requireAdmin, requireRealAdmin, async (_req, res) => {
   const buffer = await ExportService.exportVolunteerRecords();
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="ket-qua-tinh-nguyen-hcmue.xlsx"');
   res.send(buffer);
 });
 
-router.post('/records', requireAdmin, async (req, res) => {
+router.post('/records', requireAdmin, requireRealAdmin, async (req, res) => {
   const { studentNo, activityName, activityDate, volunteerDays } = req.body || {};
-  if (!studentNo || !activityName || !volunteerDays) {
-    res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ MSSV, Tên hoạt động và Số ngày' });
+  const daysNum = Number(volunteerDays);
+  if (!studentNo || !activityName || !Number.isFinite(daysNum) || daysNum <= 0 || daysNum > 365) {
+    res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ MSSV, Tên hoạt động và Số ngày hợp lệ (0 < ngày <= 365)' });
+    return;
+  }
+  const parsedDate = activityDate ? new Date(activityDate) : new Date();
+  if (Number.isNaN(parsedDate.getTime())) {
+    res.status(400).json({ success: false, message: 'Ngày hoạt động không hợp lệ' });
     return;
   }
   const student = await prisma.student.findUnique({
@@ -211,7 +217,7 @@ router.post('/records', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, data: rec });
 });
 
-router.delete('/records/:id', requireAdmin, async (req, res) => {
+router.delete('/records/:id', requireAdmin, requireRealAdmin, async (req, res) => {
   const id = String(req.params.id);
   const rec = await prisma.volunteerRecord.findUnique({ where: { id } });
   if (!rec) {

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../../utils/prisma';
-import { hasAnyDelegatedPermission, requireAdmin } from '../../middleware/auth.middleware';
+import { hasAnyDelegatedPermission, requireAdmin, requireRealAdmin, requireSuperAdmin } from '../../middleware/auth.middleware';
 import { SettingsService } from '../../services/settings.service';
 import { recordAuditLog } from '../../services/audit.service';
 
@@ -138,7 +138,7 @@ router.get('/dashboard/stats', requireAdmin, async (req, res) => {
   });
 });
 
-router.get('/audit-logs', requireAdmin, async (req, res) => {
+router.get('/audit-logs', requireAdmin, requireSuperAdmin, async (req, res) => {
   const limit = Math.min(200, Number(req.query.limit || 50));
   const logs = await prisma.auditLog.findMany({
     take: limit,
@@ -148,7 +148,7 @@ router.get('/audit-logs', requireAdmin, async (req, res) => {
   res.json({ success: true, data: logs });
 });
 
-router.get('/scan-logs', requireAdmin, async (req, res) => {
+router.get('/scan-logs', requireAdmin, requireRealAdmin, async (req, res) => {
   const limit = Math.min(200, Number(req.query.limit || 50));
   const logs = await prisma.scanLog.findMany({
     take: limit,
@@ -161,12 +161,12 @@ router.get('/scan-logs', requireAdmin, async (req, res) => {
   res.json({ success: true, data: logs });
 });
 
-router.get('/settings', requireAdmin, async (_req, res) => {
+router.get('/settings', requireAdmin, requireSuperAdmin, async (_req, res) => {
   const settings = await SettingsService.getAll();
   res.json({ success: true, data: settings });
 });
 
-router.put('/settings', requireAdmin, async (req, res) => {
+router.put('/settings', requireAdmin, requireSuperAdmin, async (req, res) => {
   const entries = req.body as Record<string, string>;
   await SettingsService.setMany(entries);
   await recordAuditLog({
@@ -178,7 +178,7 @@ router.put('/settings', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã lưu cài đặt hệ thống' });
 });
 
-router.post('/approvals/:id/revoke', requireAdmin, async (req, res) => {
+router.post('/approvals/:id/revoke', requireAdmin, requireRealAdmin, async (req, res) => {
   const reason = String(req.body?.reason || 'Admin thu hồi kết quả');
   const approval = await prisma.activityApproval.findUnique({ where: { id: String(req.params.id) } });
   if (!approval) {

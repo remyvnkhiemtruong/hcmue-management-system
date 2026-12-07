@@ -131,8 +131,8 @@ export function createApp() {
   app.use('/api/import', importRoutes);
   app.use('/api/rooms', roomsRoutes);
   app.use('/api/health-checkups', healthCheckupsRoutes);
-  app.get('/api/app-version', (req, res) => {
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
+  app.get('/api/app-version', (_req, res) => {
+    const baseUrl = (process.env.APP_URL || 'https://tinhnguyen.tmkhiem.id.vn').replace(/\/+$/, '');
     res.json({
       success: true,
       latestVersion: '1.3.5',
@@ -165,8 +165,20 @@ export function createApp() {
 
   app.use('/api', systemRoutes);
 
-  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: Error & { code?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error('[Express Error]', err);
+    if (err.code === 'P2025') {
+      res.status(404).json({ success: false, message: 'Không tìm thấy dữ liệu yêu cầu' });
+      return;
+    }
+    if (err.code === 'P2002') {
+      res.status(409).json({ success: false, message: 'Dữ liệu đã tồn tại trong hệ thống' });
+      return;
+    }
+    if (err.code === 'P2003') {
+      res.status(400).json({ success: false, message: 'Dữ liệu liên kết không hợp lệ' });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Lỗi máy chủ nội bộ' });
   });
 

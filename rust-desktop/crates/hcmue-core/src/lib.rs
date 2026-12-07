@@ -250,7 +250,12 @@ impl HcmueClient {
             .map_err(|_| "Không thể tải tổng hợp điểm danh.".to_string())?;
         let body: Value = resp.json().unwrap_or_else(|_| json!({}));
         let mut out = SummaryData::default();
-        if let Some(items) = body.pointer("/data/items").or_else(|| body.get("items")).and_then(|v| v.as_array()) {
+        if let Some(items) = body
+            .get("data")
+            .and_then(|v| v.as_array())
+            .or_else(|| body.pointer("/data/items").and_then(|v| v.as_array()))
+            .or_else(|| body.get("items").and_then(|v| v.as_array()))
+        {
             for item in items {
                 let ci = item.get("checkInTime").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let co = item.get("checkOutTime").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -287,7 +292,7 @@ impl HcmueClient {
             ),
             "QR" => (
                 "/api/scan/qr",
-                json!({ "qrData": value, "sessionId": session_id, "roundId": round_id, "source": "WINDOWS_RUST" }),
+                json!({ "qr": value, "sessionId": session_id, "roundId": round_id, "source": "WINDOWS_RUST" }),
             ),
             _ => (
                 "/api/scan/student-no",

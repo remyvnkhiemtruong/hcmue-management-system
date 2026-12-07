@@ -25,11 +25,15 @@ class KeepAliveService : Service() {
         const val ACTION_STOP = "vn.edu.hcmue.attendance.STOP_KEEP_ALIVE"
 
         fun start(context: Context) {
-            val intent = Intent(context, KeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                val intent = Intent(context, KeepAliveService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Ignore ForegroundServiceStartNotAllowedException on restricted background starts
             }
         }
 
@@ -123,6 +127,11 @@ class KeepAliveService : Service() {
             .setOngoing(true)
             .setContentIntent(pi)
             .build()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {

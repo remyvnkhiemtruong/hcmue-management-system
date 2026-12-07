@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireAdminOrDevice } from '../../middleware/auth.middleware';
+import { requireAdmin, requireAdminOrDevice, requireRealAdmin } from '../../middleware/auth.middleware';
 import { sha256 } from '../../utils/normalize';
 import { recordAuditLog } from '../../services/audit.service';
 
 const router = Router();
 
-router.get('/', requireAdmin, async (_req, res) => {
+router.get('/', requireAdmin, requireRealAdmin, async (_req, res) => {
   const devices = await prisma.device.findMany({
     orderBy: { createdAt: 'desc' },
     include: {
@@ -18,7 +18,7 @@ router.get('/', requireAdmin, async (_req, res) => {
   res.json({ success: true, data: devices });
 });
 
-router.post('/pairing-code', requireAdmin, async (req, res) => {
+router.post('/pairing-code', requireAdmin, requireRealAdmin, async (req, res) => {
   const code = crypto.randomBytes(3).toString('hex').toUpperCase(); // 6-char code
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
   const pairing = await prisma.devicePairingCode.create({
@@ -88,7 +88,7 @@ router.post('/heartbeat', requireAdminOrDevice, async (req, res) => {
   res.json({ success: true, serverTime: new Date().toISOString() });
 });
 
-router.patch('/:id', requireAdmin, async (req, res) => {
+router.patch('/:id', requireAdmin, requireRealAdmin, async (req, res) => {
   const { name, canUpdateRfid, currentSessionId, isActive } = req.body;
   const device = await prisma.device.update({
     where: { id: String(req.params.id) },
@@ -109,7 +109,7 @@ router.patch('/:id', requireAdmin, async (req, res) => {
   res.json({ success: true, data: device });
 });
 
-router.delete('/:id', requireAdmin, async (req, res) => {
+router.delete('/:id', requireAdmin, requireRealAdmin, async (req, res) => {
   await prisma.device.delete({ where: { id: String(req.params.id) } });
   await recordAuditLog({
     adminId: req.admin!.id,
