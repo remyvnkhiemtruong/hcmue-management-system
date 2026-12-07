@@ -377,7 +377,7 @@ export default function AdminLayout() {
         )}
 
         <main className="flex-1 overflow-y-auto p-3.5 sm:p-4 lg:p-5 pb-24 lg:pb-6 max-w-[1600px] w-full mx-auto">
-          <Outlet />
+          <Outlet context={{ admin, isSuperAdmin, isDelegatedStudent: Boolean(admin && admin.role === 'SINH_VIEN') }} />
           <footer className="mt-6 pt-3 border-t border-slate-200 dark:border-slate-800 text-center text-[11px] text-slate-400 print:hidden">
             © Copyright 2026 by Truong Minh Khiem
           </footer>

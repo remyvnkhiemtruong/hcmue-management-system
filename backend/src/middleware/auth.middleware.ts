@@ -163,6 +163,14 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   next();
 }
 
+export function requireRealAdmin(req: Request, res: Response, next: NextFunction): void {
+  if (!req.admin || req.admin.isDelegatedStudent) {
+    res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền thực hiện thao tác này' });
+    return;
+  }
+  next();
+}
+
 export function requireSuperAdmin(req: Request, res: Response, next: NextFunction): void {
   const admin = req.admin;
   if (!admin) {

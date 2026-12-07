@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import {
   Stethoscope,
   Search,
@@ -220,6 +220,8 @@ function recordToForm(r: HealthRecord): FormState {
 }
 
 export default function HealthCheckupPage() {
+  const outletCtx = useOutletContext<{ isDelegatedStudent?: boolean } | null>();
+  const isDelegatedStudent = Boolean(outletCtx?.isDelegatedStudent);
   const [rows, setRows] = useState<HealthRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
@@ -306,11 +308,13 @@ export default function HealthCheckupPage() {
       .get<{ examDates: Array<{ value: string; label?: string; count: number }> }>('/health-checkups/filters')
       .then((res) => setExamDates(res.examDates || []))
       .catch(() => {});
-    api
-      .get<{ data: HealthActivity[] }>('/health-checkups/activities')
-      .then((res) => setActivities(res.data || []))
-      .catch(() => {});
-  }, []);
+    if (!isDelegatedStudent) {
+      api
+        .get<{ data: HealthActivity[] }>('/health-checkups/activities')
+        .then((res) => setActivities(res.data || []))
+        .catch(() => {});
+    }
+  }, [isDelegatedStudent]);
 
   const loadLogs = useCallback(async () => {
     setLogLoading(true);
@@ -538,7 +542,7 @@ export default function HealthCheckupPage() {
     setSaving(true);
     try {
       const payload = {
-        activityId: selectedActivityId || null,
+        activityId: !isDelegatedStudent && !lookupOnly ? (selectedActivityId || null) : null,
         isExamined: form.isExamined,
         examDate: form.examDate.trim() || (form.isExamined ? todayIso() : null),
         className: form.className.trim() || null,
@@ -680,24 +684,24 @@ export default function HealthCheckupPage() {
           Khám sức khỏe sinh viên
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedActivityId}
-            onChange={(e) => {
-              setSelectedActivityId(e.target.value);
-              localStorage.setItem('hcmue_health_activity_id', e.target.value);
-            }}
-            title="Gắn hoạt động tình nguyện cho phiên nhập liệu"
-            className="max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none"
-          >
-            <option value="">— Không gắn hoạt động —</option>
-            {activities.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          {!lookupOnly && (
+          {!isDelegatedStudent && !lookupOnly && (
             <>
+              <select
+                value={selectedActivityId}
+                onChange={(e) => {
+                  setSelectedActivityId(e.target.value);
+                  localStorage.setItem('hcmue_health_activity_id', e.target.value);
+                }}
+                title="Gắn hoạt động tình nguyện cho phiên nhập liệu"
+                className="max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none"
+              >
+                <option value="">— Không gắn hoạt động —</option>
+                {activities.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={openCreateActivityModal}
@@ -766,21 +770,23 @@ export default function HealthCheckupPage() {
       {pageTab === 'LOGS' ? (
         <div className="space-y-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Lọc theo Hoạt động tình nguyện:</span>
-              <select
-                value={logActivityFilter}
-                onChange={(e) => setLogActivityFilter(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
-              >
-                <option value="">Tất cả buổi / hoạt động</option>
-                {activities.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!isDelegatedStudent && !lookupOnly && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Lọc theo Hoạt động tình nguyện:</span>
+                <select
+                  value={logActivityFilter}
+                  onChange={(e) => setLogActivityFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
+                >
+                  <option value="">Tất cả buổi / hoạt động</option>
+                  {activities.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
               <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
                 Nhập mới: {logStats.createdCount}

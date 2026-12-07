@@ -259,16 +259,17 @@ class HealthEntryWindow(QMainWindow):
 
         tl.addStretch()
 
-        lbl_act = QLabel("Hoạt động tình nguyện:")
-        lbl_act.setStyleSheet("color: #cbd5e1; font-size: 11px; font-weight: 600; background: transparent;")
-        self.activity_combo = QComboBox()
-        self.activity_combo.setMinimumWidth(260)
-        self.activity_combo.setMaximumWidth(360)
-        self.activity_combo.currentIndexChanged.connect(lambda _: self._load_session_stats())
-        tl.addWidget(lbl_act)
-        tl.addWidget(self.activity_combo)
-
+        self.activity_combo = None
         if self.auth_info.get("isAdmin"):
+            lbl_act = QLabel("Hoạt động tình nguyện:")
+            lbl_act.setStyleSheet("color: #cbd5e1; font-size: 11px; font-weight: 600; background: transparent;")
+            self.activity_combo = QComboBox()
+            self.activity_combo.setMinimumWidth(260)
+            self.activity_combo.setMaximumWidth(360)
+            self.activity_combo.currentIndexChanged.connect(lambda _: self._load_session_stats())
+            tl.addWidget(lbl_act)
+            tl.addWidget(self.activity_combo)
+
             btn_new_act = QPushButton("+ Tạo hoạt động")
             btn_new_act.setStyleSheet("background:#0284c7;color:white;border:none;border-radius:8px;padding:6px 10px;font-weight:bold;")
             btn_new_act.clicked.connect(self._create_volunteer_activity)
@@ -598,6 +599,8 @@ class HealthEntryWindow(QMainWindow):
         self.lbl_bmi.setText("BMI: —")
 
     def _load_activities(self):
+        if not self.auth_info.get("isAdmin") or self.activity_combo is None:
+            return
         try:
             res = self.http_session.get(f"{self.server_url}/api/health-checkups/activities", timeout=10)
             items = (res.json() or {}).get("data", []) if res.ok else []
@@ -612,7 +615,7 @@ class HealthEntryWindow(QMainWindow):
 
     def _load_session_stats(self):
         try:
-            act_id = self.activity_combo.currentData() or ""
+            act_id = (self.activity_combo.currentData() or "") if (self.auth_info.get("isAdmin") and self.activity_combo is not None) else ""
             params = {"limit": 1}
             if act_id:
                 params["activityId"] = act_id
@@ -810,7 +813,7 @@ class HealthEntryWindow(QMainWindow):
 
         exam_date_iso = self.date_exam.date().toString("yyyy-MM-dd") if (self.chk_has_date.isChecked() or self.chk_examined.isChecked()) else None
         payload = {
-            "activityId": self.activity_combo.currentData() or None,
+            "activityId": (self.activity_combo.currentData() or None) if (self.auth_info.get("isAdmin") and self.activity_combo is not None) else None,
             "isExamined": self.chk_examined.isChecked(),
             "examDate": exam_date_iso,
             "heightCm": num(self.ed_height),

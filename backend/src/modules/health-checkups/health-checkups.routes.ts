@@ -599,10 +599,13 @@ router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) =>
 });
 
 /**
- * List active volunteer activities so assigned students can pick which volunteer shift/activity
- * their health data entry belongs to.
+ * Admin only: list active volunteer activities for linking health checkup management.
  */
-router.get('/activities', requireAdmin, requireHealthAccess, async (_req, res) => {
+router.get('/activities', requireAdmin, async (req, res) => {
+  if (req.admin?.isDelegatedStudent) {
+    res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền chọn hoạt động tình nguyện' });
+    return;
+  }
   const activities = await prisma.activity.findMany({
     where: { status: { notIn: ['ARCHIVED', 'CANCELLED'] } },
     orderBy: [{ createdAt: 'desc' }],
@@ -1137,7 +1140,8 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
     actionType = 'UPDATED';
   }
 
-  const reqActivityId = body.activityId ? String(body.activityId).trim() : null;
+  // Only real Admins may link a volunteer activity; delegated students cannot select activityId
+  const reqActivityId = !req.admin?.isDelegatedStudent && body.activityId ? String(body.activityId).trim() : null;
   let activityName: string | null = null;
   if (reqActivityId) {
     const act = await prisma.activity.findUnique({ where: { id: reqActivityId }, select: { name: true } });
@@ -1203,28 +1207,6 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
       changedFields: changedFields.length > 0 ? changedFields : Prisma.DbNull,
     },
   });
-
-  // Automatically register the volunteer student into the linked Volunteer Activity (if any)
-  if (reqActivityId && req.admin?.isDelegatedStudent) {
-    try {
-      await prisma.activityRegistration.upsert({
-        where: {
-          activityId_studentId: {
-            activityId: reqActivityId,
-            studentId: req.admin.id,
-          },
-        },
-        update: { status: 'APPROVED' },
-        create: {
-          activityId: reqActivityId,
-          studentId: req.admin.id,
-          status: 'APPROVED',
-        },
-      });
-    } catch {
-      // Non-blocking if activity doesn't exist
-    }
-  }
 
   await recordAuditLog({
     adminId: req.admin!.id,
