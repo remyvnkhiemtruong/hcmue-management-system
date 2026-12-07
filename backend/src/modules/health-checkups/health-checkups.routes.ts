@@ -954,7 +954,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
       r.stt ?? i + 1,
       r.isExamined ? 'x' : '',
       r.studentNo || '',
-      '' || '',
+      '',
       dateVn,
       r.cccd || '',
       r.fullName || '',
@@ -1024,7 +1024,8 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
   const statusTag = String(req.query.status || 'ALL').toUpperCase();
   const statusLabel = statusTag === 'EXAMINED' ? 'Da-kham' : statusTag === 'NOT_EXAMINED' ? 'Chua-kham' : 'Tat-ca';
   const dateTag = req.query.examDate ? `-${String(req.query.examDate).replace(/[^0-9-]/g, '')}` : '';
-  const asciiName = `Kham-suc-khoe-HCMUE-${statusLabel}${dateTag}${classTag}.xlsx`;
+  const asciiName = `Kham-suc-khoe-HCMUE-${statusLabel}${dateTag}.xlsx`;
+  const utf8Name = `Kham-suc-khoe-HCMUE-${statusLabel}${dateTag}.xlsx`;
   const encoded = encodeURIComponent(utf8Name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 
   const buffer = await wb.xlsx.writeBuffer();
@@ -1091,7 +1092,6 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
 
   if (body.isExamined !== undefined) trackField('isExamined', existing.isExamined, nextIsExamined);
   if (body.examDate !== undefined) trackField('examDate', formatDateIso(existing.examDate), formatDateIso(nextExamDate));
-  if (body.className !== undefined) trackField('className', existing.className, toStr(body.className));
   if (body.cccd !== undefined) trackField('cccd', existing.cccd, toStr(body.cccd));
   if (body.dob !== undefined) trackField('dob', existing.dob, toStr(body.dob));
   if (body.gender !== undefined) trackField('gender', existing.gender, toStr(body.gender));
