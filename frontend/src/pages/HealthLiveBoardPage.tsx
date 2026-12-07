@@ -1,15 +1,43 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, CheckCircle2, ClipboardCheck, Clock, RefreshCw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, CheckCircle2, ClipboardCheck, Clock, RefreshCw, Sparkles } from 'lucide-react';
 import { api } from '../services/api';
+
+const FIREWORK_PARTICLES = Array.from({ length: 28 }, (_, i) => {
+  const angle = (i / 28) * Math.PI * 2;
+  const dist = 120 + (i % 4) * 45;
+  const colors = ['#ef4444', '#f59e0b', '#10b981', '#0ea5e9', '#eab308', '#ec4899'];
+  return {
+    id: i,
+    tx: `${Math.round(Math.cos(angle) * dist)}px`,
+    ty: `${Math.round(Math.sin(angle) * dist)}px`,
+    color: colors[i % colors.length],
+    delay: `${(i % 5) * 0.08}s`,
+  };
+});
 
 export default function HealthLiveBoardPage() {
   const [data, setData] = useState<any>(null);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('vi-VN'));
+  const [celebration, setCelebration] = useState<{ fullName: string; studentNo: string; stt?: number | null } | null>(null);
+  const seenCheckedOutRef = useRef<Set<string> | null>(null);
+  const timerRef = useRef<number | null>(null);
 
   const load = async () => {
     try {
       const res = await api.get('/health-checkups/live-board');
       setData(res);
+      const list: any[] = res?.waitingEntry || [];
+      if (seenCheckedOutRef.current === null) {
+        seenCheckedOutRef.current = new Set(list.map((x) => x.studentNo));
+      } else {
+        const newlyDone = list.find((x) => !seenCheckedOutRef.current!.has(x.studentNo));
+        list.forEach((x) => seenCheckedOutRef.current!.add(x.studentNo));
+        if (newlyDone) {
+          setCelebration({ fullName: newlyDone.fullName, studentNo: newlyDone.studentNo, stt: newlyDone.stt });
+          if (timerRef.current) window.clearTimeout(timerRef.current);
+          timerRef.current = window.setTimeout(() => setCelebration(null), 4000);
+        }
+      }
     } catch {
       // ignore transient poll errors
     }
@@ -28,7 +56,78 @@ export default function HealthLiveBoardPage() {
   const counts = data?.counts || { inProgress: 0, waitingEntry: 0, completed: 0 };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col relative overflow-hidden">
+      <style>{`
+        @keyframes hcmue-fw {
+          0% { transform: translate(0, 0) scale(0.3); opacity: 1; }
+          70% { opacity: 1; }
+          100% { transform: translate(var(--tx), var(--ty)) scale(1.1); opacity: 0; }
+        }
+        @keyframes hcmue-pop {
+          0% { transform: scale(0.75); opacity: 0; }
+          15% { transform: scale(1.03); opacity: 1; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+      `}</style>
+
+      {celebration && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
+          <div className="relative bg-white rounded-3xl border-2 border-emerald-400 shadow-2xl px-10 py-8 max-w-2xl w-full text-center overflow-visible" style={{ animation: 'hcmue-pop 0.35s ease-out forwards' }}>
+            {/* Fireworks burst */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              {FIREWORK_PARTICLES.map((p) => (
+                <span
+                  key={p.id}
+                  style={{
+                    position: 'absolute',
+                    width: '12px',
+                    height: '12px',
+                    borderRadius: '9999px',
+                    backgroundColor: p.color,
+                    ['--tx' as any]: p.tx,
+                    ['--ty' as any]: p.ty,
+                    animation: `hcmue-fw 1.4s ease-out ${p.delay} infinite`,
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Christmas Tree SVG */}
+            <div className="relative flex justify-center mb-3">
+              <svg width="96" height="110" viewBox="0 0 96 110" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <polygon points="48,6 52,16 63,16 54,23 57,33 48,27 39,33 42,23 33,16 44,16" fill="#f59e0b" />
+                <polygon points="48,20 26,50 70,50" fill="#15803d" />
+                <polygon points="48,38 20,72 76,72" fill="#16a34a" />
+                <polygon points="48,56 14,94 82,94" fill="#15803d" />
+                <rect x="41" y="94" width="14" height="14" rx="2" fill="#92400e" />
+                <circle cx="40" cy="44" r="3.5" fill="#ef4444" />
+                <circle cx="56" cy="46" r="3.5" fill="#facc15" />
+                <circle cx="34" cy="64" r="4" fill="#38bdf8" />
+                <circle cx="50" cy="62" r="4" fill="#ef4444" />
+                <circle cx="62" cy="66" r="4" fill="#facc15" />
+                <circle cx="28" cy="84" r="4" fill="#facc15" />
+                <circle cx="44" cy="82" r="4" fill="#ec4899" />
+                <circle cx="60" cy="84" r="4" fill="#38bdf8" />
+                <circle cx="70" cy="86" r="4" fill="#ef4444" />
+              </svg>
+            </div>
+
+            <div className="relative inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm font-bold mb-3">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              CHÚC MỪNG HOÀN THÀNH KHÁM SỨC KHỎE!
+              <Sparkles className="w-4 h-4 text-amber-500" />
+            </div>
+
+            <div className="relative text-3xl sm:text-4xl font-extrabold text-[#1e3a5f] tracking-tight">
+              {celebration.stt ? <span className="text-emerald-600 mr-2">#{celebration.stt}</span> : null}
+              {celebration.fullName}
+            </div>
+            <div className="relative text-lg font-mono font-semibold text-slate-500 mt-1.5">
+              MSSV: {celebration.studentNo}
+            </div>
+          </div>
+        </div>
+      )}
       <header className="bg-[#1e3a5f] text-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
         <div>
           <div className="text-xs uppercase tracking-widest text-sky-200 font-semibold">
