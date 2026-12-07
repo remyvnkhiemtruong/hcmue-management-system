@@ -55,14 +55,18 @@ const HCMUE_ALL_UNITS = [
   'Phân hiệu Gia Lai',
 ];
 
-export default function StudentsPage() {
+export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defaultPersonType?: 'SINH_VIEN' | 'CAN_BO' }) {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [department, setDepartment] = useState('');
   const [cohort, setCohort] = useState('');
   const [gender, setGender] = useState('');
   const [ethnicity, setEthnicity] = useState('');
-  const [personType, setPersonType] = useState<'SINH_VIEN' | 'CAN_BO'>('SINH_VIEN');
+  const [personType, setPersonType] = useState<'SINH_VIEN' | 'CAN_BO'>(defaultPersonType);
+  useEffect(() => {
+    setPersonType(defaultPersonType);
+    setPage(1);
+  }, [defaultPersonType]);
   const [hasRfid, setHasRfid] = useState('');
   const [page, setPage] = useState(1);
   const [students, setStudents] = useState<any[]>([]);
@@ -428,7 +432,7 @@ export default function StudentsPage() {
             <thead className="sticky top-0 z-10">
               <tr className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px] font-semibold">
                 <th className="py-2.5 px-3 w-12 text-center">STT</th>
-                <th className="py-2.5 px-3 w-32">MSSV</th>
+                <th className="py-2.5 px-3 w-32">{personType === 'CAN_BO' ? 'Mã cán bộ' : 'MSSV'}</th>
                 <th className="py-2.5 px-3">Họ và tên</th>
                 <th className="py-2.5 px-3">Khoa / Đơn vị</th>
                 <th className="py-2.5 px-3 w-20 text-center">Giới tính</th>

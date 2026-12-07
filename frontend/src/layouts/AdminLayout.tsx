@@ -53,6 +53,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'SINH VIÊN',
     items: [
       { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
+      { label: 'Danh sách cán bộ', path: '/admin/staff', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
       { label: 'Khám sức khỏe', path: '/admin/health-checkups', icon: Stethoscope, requiredPerms: ['canInputHealthCheckup'] },
       { label: 'Lịch sử cập nhật RFID', path: '/admin/rfid-history', icon: History, requiredPerms: ['canManageAttendance'] },
     ],

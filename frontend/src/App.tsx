@@ -46,7 +46,8 @@ export default function App() {
 
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<DashboardPage />} />
-          <Route path="students" element={<StudentsPage />} />
+          <Route path="students" element={<StudentsPage defaultPersonType="SINH_VIEN" />} />
+          <Route path="staff" element={<StudentsPage defaultPersonType="CAN_BO" />} />
           <Route path="students/:studentNo" element={<StudentDetailPage />} />
           <Route path="health-checkups" element={<HealthCheckupPage />} />
           <Route path="tools" element={<ToolsPage />} />
