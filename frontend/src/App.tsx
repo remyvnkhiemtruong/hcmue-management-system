@@ -26,6 +26,8 @@ import VolunteerPortalPage from './pages/VolunteerPortalPage';
 import StudentPortalAuthPage from './pages/StudentPortalAuthPage';
 import RoomBookingPage from './pages/RoomBookingPage';
 import HealthCheckupPage from './pages/HealthCheckupPage';
+import HealthEntryPage from './pages/HealthEntryPage';
+import HealthLiveBoardPage from './pages/HealthLiveBoardPage';
 import ToolsPage from './pages/ToolsPage';
 
 export default function App() {
@@ -44,6 +46,7 @@ export default function App() {
         <Route path="/rooms" element={<RoomBookingPage />} />
         <Route path="/register/:id" element={<ActivityRegisterPage />} />
         <Route path="/shift-register/:id" element={<ShiftRegisterPage />} />
+        <Route path="/health-board" element={<HealthLiveBoardPage />} />
 
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<DashboardPage />} />
@@ -52,6 +55,7 @@ export default function App() {
           <Route path="staff/:staffCode" element={<StaffDetailPage />} />
           <Route path="students/:studentNo" element={<StudentDetailPage />} />
           <Route path="health-checkups" element={<HealthCheckupPage />} />
+          <Route path="health-entry" element={<HealthEntryPage />} />
           <Route path="tools" element={<ToolsPage />} />
           <Route path="rfid-history" element={<RfidHistoryPage />} />
           <Route path="attendance/:id" element={<AttendanceDetailPage />} />

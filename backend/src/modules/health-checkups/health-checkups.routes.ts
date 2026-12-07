@@ -233,6 +233,83 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
   return where;
 }
 
+router.get('/live-board', async (_req, res) => {
+  const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
+  const todayIso = `${nowVn.getUTCFullYear()}-${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(nowVn.getUTCDate()).padStart(2, '0')}`;
+
+  // 1. Today's health checkups (checked out = isExamined && examDate == todayVn)
+  const todayCheckups = await prisma.healthCheckup.findMany({
+    where: { isExamined: true, examDate: todayVn },
+    orderBy: { updatedAt: 'desc' },
+    select: {
+      id: true,
+      stt: true,
+      studentNo: true,
+      fullName: true,
+      heightCm: true,
+      weightKg: true,
+      lastEditedAt: true,
+      updatedAt: true,
+    },
+  });
+
+  const checkedOutSet = new Set(todayCheckups.map((c) => c.studentNo));
+  const completed: typeof todayCheckups = [];
+  const waitingEntry: typeof todayCheckups = [];
+  for (const c of todayCheckups) {
+    const hasData = c.heightCm !== null || c.weightKg !== null || c.lastEditedAt !== null;
+    if (hasData) completed.push(c);
+    else waitingEntry.push(c);
+  }
+
+  // 2. Today's Check-in (Đang khám): students scanned in today's health attendance session who haven't checked out yet
+  const todayStart = new Date(`${todayIso}T00:00:00+07:00`);
+  const todayEnd = new Date(`${todayIso}T23:59:59+07:00`);
+  const healthSessions = await prisma.attendanceSession.findMany({
+    where: {
+      name: { contains: 'khám sức khỏe', mode: 'insensitive' },
+      createdAt: { gte: todayStart, lte: todayEnd },
+    },
+    select: { id: true },
+  });
+
+  const inProgress: Array<{ studentNo: string; fullName: string; department: string | null; checkedInAt: Date }> = [];
+  if (healthSessions.length > 0) {
+    const recs = await prisma.attendanceRecord.findMany({
+      where: { sessionId: { in: healthSessions.map((s) => s.id) } },
+      include: { student: { select: { studentNo: true, fullName: true, department: true } } },
+      orderBy: { attendanceTime: 'desc' },
+    });
+    const seen = new Set<string>();
+    for (const r of recs) {
+      const sno = r.student.studentNo;
+      if (seen.has(sno) || checkedOutSet.has(sno)) continue;
+      seen.add(sno);
+      inProgress.push({
+        studentNo: sno,
+        fullName: r.student.fullName,
+        department: r.student.department,
+        checkedInAt: r.attendanceTime,
+      });
+    }
+  }
+
+  res.json({
+    success: true,
+    todayDate: todayVn,
+    serverTime: new Date().toISOString(),
+    counts: {
+      inProgress: inProgress.length,
+      waitingEntry: waitingEntry.length,
+      completed: completed.length,
+    },
+    inProgress,
+    waitingEntry,
+    completed,
+  });
+});
+
 router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
   const isStudent = Boolean(req.admin?.isDelegatedStudent);
   const page = Math.max(1, Number(req.query.page || 1));

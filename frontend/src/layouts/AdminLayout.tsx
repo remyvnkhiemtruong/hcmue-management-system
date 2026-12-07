@@ -55,6 +55,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
       { label: 'Khám sức khỏe', path: '/admin/health-checkups', icon: Stethoscope, requiredPerms: ['canInputHealthCheckup'] },
+      { label: 'Nhập liệu khám sức khỏe', path: '/admin/health-entry', icon: FileText, requiredPerms: ['canInputHealthCheckup'] },
       { label: 'Lịch sử cập nhật RFID', path: '/admin/rfid-history', icon: History, requiredPerms: ['canManageAttendance'] },
     ],
   },
@@ -143,6 +144,7 @@ export default function AdminLayout() {
       { prefix: '/admin/rfid-history', perms: ['canManageAttendance'] },
       { prefix: '/admin/attendance', perms: ['canManageAttendance'] },
       { prefix: '/admin/health-checkups', perms: ['canInputHealthCheckup'] },
+      { prefix: '/admin/health-entry', perms: ['canInputHealthCheckup'] },
       { prefix: '/admin/activities', perms: ['canCreateActivity', 'canManageVolunteer'] },
       { prefix: '/admin/volunteer', perms: ['canManageVolunteer'] },
       { prefix: '/admin/rooms', perms: ['canBookRoom', 'canManageRooms'] },
