@@ -331,21 +331,23 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
               </option>
             ))}
           </select>
-          <select
-            value={cohort}
-            onChange={(e) => {
-              setCohort(e.target.value);
-              setPage(1);
-            }}
-            className="md:col-span-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-          >
-            <option value="">Khóa</option>
-            {filters.cohorts.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          {!isStaff && (
+            <select
+              value={cohort}
+              onChange={(e) => {
+                setCohort(e.target.value);
+                setPage(1);
+              }}
+              className="md:col-span-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            >
+              <option value="">Khóa</option>
+              {filters.cohorts.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={gender}
             onChange={(e) => {
@@ -513,9 +515,9 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
                           <CreditCard className="w-4 h-4" />
                         </button>
                         <Link
-                          to={`/admin/students/${encodeURIComponent(s.studentNo)}`}
+                          to={isStaff ? `/admin/staff/${encodeURIComponent(s.studentNo)}` : `/admin/students/${encodeURIComponent(s.studentNo)}`}
                           className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                          title="Xem hồ sơ sinh viên"
+                          title={isStaff ? 'Xem hồ sơ cán bộ' : 'Xem hồ sơ sinh viên'}
                         >
                           <Eye className="w-4 h-4" />
                         </Link>

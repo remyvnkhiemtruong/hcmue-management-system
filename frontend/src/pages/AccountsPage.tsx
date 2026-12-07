@@ -341,9 +341,9 @@ export default function AccountsPage() {
                 <td className="py-3 px-4">
                   <div className="flex items-center justify-end gap-1">
                     <Link
-                      to={a.staffCode ? `/admin/students/${encodeURIComponent(a.staffCode)}` : `/admin/staff?search=${encodeURIComponent(a.fullName)}`}
+                      to={a.staffCode ? `/admin/staff/${encodeURIComponent(a.staffCode)}` : `/admin/staff?search=${encodeURIComponent(a.fullName)}`}
                       className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100"
-                      title="Xem hồ sơ cá nhân"
+                      title="Xem hồ sơ cán bộ"
                     >
                       <Eye className="w-4 h-4" />
                     </Link>

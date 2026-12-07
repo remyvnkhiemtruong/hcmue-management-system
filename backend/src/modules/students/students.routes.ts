@@ -107,6 +107,7 @@ const createStudentSchema = z.object({
   studentNo: z.string().min(2, 'Vui lòng nhập MSSV / Mã cán bộ').max(40),
   fullName: z.string().min(1, 'Vui lòng nhập họ và tên').max(150),
   department: z.string().nullable().optional(),
+  position: z.string().nullable().optional(),
   cohort: z.string().nullable().optional(),
   dob: z.string().nullable().optional(),
   gender: z.string().nullable().optional(),
@@ -264,6 +265,7 @@ router.get('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => {
 const updateStudentSchema = z.object({
   fullName: z.string().min(1).optional(),
   department: z.string().nullable().optional(),
+  position: z.string().nullable().optional(),
   cohort: z.string().nullable().optional(),
   dob: z.string().nullable().optional(),
   gender: z.string().nullable().optional(),
@@ -295,7 +297,8 @@ router.patch('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => 
       ...(parsed.data.fullName
         ? { fullName: parsed.data.fullName.trim(), fullNameNormalized: normalizeVietnamese(parsed.data.fullName) }
         : {}),
-      ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
+      ...(parsed.data.department !== undefined ? { department: parsed.data.department?.trim() || null } : {}),
+      ...(parsed.data.position !== undefined ? { position: parsed.data.position?.trim() || null } : {}),
       ...(parsed.data.cohort !== undefined ? { cohort: parsed.data.cohort } : {}),
       ...(parsed.data.dob !== undefined ? { dob: parsed.data.dob?.trim() || null } : {}),
       ...(parsed.data.gender !== undefined ? { gender: parsed.data.gender?.trim() || null } : {}),

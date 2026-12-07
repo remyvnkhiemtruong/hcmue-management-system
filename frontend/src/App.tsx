@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import StudentsPage from './pages/StudentsPage';
 import StudentDetailPage from './pages/StudentDetailPage';
+import StaffDetailPage from './pages/StaffDetailPage';
 import RfidHistoryPage from './pages/RfidHistoryPage';
 import AttendanceDetailPage from './pages/AttendanceDetailPage';
 import ActivitiesPage from './pages/ActivitiesPage';
@@ -48,6 +49,7 @@ export default function App() {
           <Route index element={<DashboardPage />} />
           <Route path="students" element={<StudentsPage defaultPersonType="SINH_VIEN" />} />
           <Route path="staff" element={<StudentsPage defaultPersonType="CAN_BO" />} />
+          <Route path="staff/:staffCode" element={<StaffDetailPage />} />
           <Route path="students/:studentNo" element={<StudentDetailPage />} />
           <Route path="health-checkups" element={<HealthCheckupPage />} />
           <Route path="tools" element={<ToolsPage />} />
