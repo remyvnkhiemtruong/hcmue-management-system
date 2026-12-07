@@ -90,8 +90,10 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
   const [savingRfid, setSavingRfid] = useState(false);
 
   useEffect(() => {
-    api.get('/students/filters').then((res) => setFilters(res)).catch(() => {});
-  }, []);
+    setDepartment('');
+    setCohort('');
+    api.get(`/students/filters?personType=${personType}`).then((res) => setFilters(res)).catch(() => {});
+  }, [personType]);
 
   const urlSearch = searchParams.get('search') || '';
   useEffect(() => {

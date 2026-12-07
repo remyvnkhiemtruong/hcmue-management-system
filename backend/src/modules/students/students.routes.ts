@@ -180,22 +180,24 @@ router.post('/', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, message: 'Đã thêm hồ sơ mới thành công', data: created });
 });
 
-router.get('/filters', requireAdmin, async (_req, res) => {
+router.get('/filters', requireAdmin, async (req, res) => {
+  const personType = String(req.query.personType || '').trim();
+  const baseWhere = personType === 'SINH_VIEN' || personType === 'CAN_BO' ? { personType } : {};
   const [departments, cohorts, genders, ethnicities] = await Promise.all([
     prisma.student.findMany({
-      where: { department: { not: null } },
+      where: { ...baseWhere, department: { not: null } },
       distinct: ['department'],
       select: { department: true },
       orderBy: { department: 'asc' },
     }),
     prisma.student.findMany({
-      where: { cohort: { not: null } },
+      where: { ...baseWhere, cohort: { not: null } },
       distinct: ['cohort'],
       select: { cohort: true },
       orderBy: { cohort: 'asc' },
     }),
     prisma.student.findMany({
-      where: { gender: { not: null } },
+      where: { ...baseWhere, gender: { not: null } },
       distinct: ['gender'],
       select: { gender: true },
       orderBy: { gender: 'asc' },
