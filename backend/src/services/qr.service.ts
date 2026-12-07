@@ -3,7 +3,7 @@ import { VinaIdService } from './vinaid.service';
 export interface ParsedQrResult {
   type: 'DIRECT_MSSV' | 'BASE64_MSSV' | 'VINAID_URL' | 'FIXED_QR' | 'INVALID';
   studentNo?: string;
-  source?: 'QR_DIRECT' | 'QR_BASE64' | 'VINAID_API' | 'QR_FIXED';
+  source?: 'QR_DIRECT' | 'QR_BASE64' | 'VINAID_API' | 'QR_FIXED' | 'QR_CCCD';
   rawParam?: string;
   error?: string;
 }
