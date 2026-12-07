@@ -7,7 +7,7 @@ import {
   ScanLine,
   CalendarCheck,
   HeartHandshake,
-  Award,
+  Stethoscope,
   Cpu,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -79,7 +79,13 @@ export default function DashboardPage() {
     { label: 'Tổng lượt quét', value: s.totalScans.toLocaleString('vi-VN'), sub: `NFC: ${s.nfcScans} • Mã QR: ${s.qrScans}`, icon: ScanLine, to: '/admin/logs' },
     { label: 'Buổi điểm danh', value: `${s.activeSessions} đang mở`, sub: `Tổng ${s.totalSessions} buổi`, icon: CalendarCheck, to: '/admin/logs' },
     { label: 'Hoạt động tình nguyện', value: s.totalActivities.toLocaleString('vi-VN'), sub: `Chờ duyệt: ${s.pendingApprovals}`, icon: HeartHandshake, to: '/admin/activities' },
-    { label: 'Tổng ngày tình nguyện', value: Number(s.totalVolunteerDays).toLocaleString('vi-VN'), sub: 'Đã được công nhận', icon: Award, to: '/admin/volunteer' },
+    {
+      label: 'Khám sức khỏe',
+      value: `${(s.examinedHealthCheckups ?? 0).toLocaleString('vi-VN')} đã khám`,
+      sub: `Tổng ${(s.totalHealthCheckups ?? 0).toLocaleString('vi-VN')} hồ sơ`,
+      icon: Stethoscope,
+      to: '/admin/health-checkups',
+    },
     { label: 'Thiết bị đang kết nối', value: s.onlineDevices, sub: 'Hoạt động trong 5 phút qua', icon: Cpu, to: '/admin/devices' },
   ];
 
