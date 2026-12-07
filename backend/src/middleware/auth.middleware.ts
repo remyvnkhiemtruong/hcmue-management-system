@@ -183,7 +183,7 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
     return;
   }
   const role = (admin.role || '').toUpperCase();
-  if (admin.username !== 'admin' && role !== 'ADMIN' && role !== 'SUPER_ADMIN') {
+  if (admin.username !== 'admin' && role !== 'ADMIN' && role !== 'SUPER_ADMIN' && role !== 'QUAN_TRI') {
     res.status(403).json({ success: false, message: 'Chỉ Quản trị viên cấp cao mới có quyền thực hiện thao tác này' });
     return;
   }

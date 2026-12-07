@@ -120,7 +120,7 @@ export default function AdminLayout() {
       .catch(() => navigate('/login'));
   }, [navigate]);
 
-  const isSuperAdmin = Boolean(admin && (admin.username === 'admin' || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN'));
+  const isSuperAdmin = Boolean(admin && (admin.username === 'admin' || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN' || admin.role === 'QUAN_TRI'));
   const adminPerms = admin?.permissions || {};
   const hasAnyPerm = Object.values(adminPerms).some(Boolean);
   const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
