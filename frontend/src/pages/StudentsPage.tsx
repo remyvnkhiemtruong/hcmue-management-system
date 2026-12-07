@@ -62,6 +62,7 @@ export default function StudentsPage() {
   const [cohort, setCohort] = useState('');
   const [gender, setGender] = useState('');
   const [ethnicity, setEthnicity] = useState('');
+  const [personType, setPersonType] = useState<'SINH_VIEN' | 'CAN_BO'>('SINH_VIEN');
   const [hasRfid, setHasRfid] = useState('');
   const [page, setPage] = useState(1);
   const [students, setStudents] = useState<any[]>([]);
@@ -108,6 +109,7 @@ export default function StudentsPage() {
         ...(gender ? { gender } : {}),
         ...(ethnicity ? { ethnicity } : {}),
         ...(hasRfid ? { hasRfid } : {}),
+      personType,
       });
       const res = await api.get(`/students?${qs}`);
       setStudents(res.data || []);
@@ -121,7 +123,7 @@ export default function StudentsPage() {
 
   useEffect(() => {
     loadStudents();
-  }, [page, department, cohort, gender, ethnicity, hasRfid, urlSearch]);
+  }, [page, department, cohort, gender, ethnicity, hasRfid, personType, urlSearch]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -469,9 +471,10 @@ export default function StudentsPage() {
                             {s.cohort}
                           </span>
                         )}
-                        <span className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">{s.className || '—'}</span>
+                        <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate max-w-[190px]" title={s.department || ''}>
+                          {s.department || ''}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate max-w-[190px]" title={s.department || ''}>{s.department || '—'}</div>
                     </td>
                     <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300">{s.gender || '—'}</td>
                     <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>

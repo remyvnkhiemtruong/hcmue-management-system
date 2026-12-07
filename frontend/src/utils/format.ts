@@ -137,17 +137,11 @@ const VN_LABELS: Record<string, string> = {
   LINUX: 'Linux',
   // Audit Actions & Target Types
   ADMIN_LOGIN: 'Đăng nhập',
-  STUDENT_CREATE: 'Thêm sinh viên',
-  STUDENT_UPDATE: 'Cập nhật sinh viên',
   RFID_UPDATE: 'Cập nhật RFID',
   RFID_REMOVE: 'Gỡ thẻ RFID',
-  HEALTH_CHECKUP_CREATED: 'Nhập mới khám sức khỏe',
-  HEALTH_CHECKUP_SUPPLEMENTED: 'Bổ sung khám sức khỏe',
-  HEALTH_CHECKUP_UPDATED: 'Chỉnh sửa khám sức khỏe',
   STUDENT: 'Sinh viên',
   ACTIVITY: 'Hoạt động tình nguyện',
   SESSION: 'Buổi điểm danh',
-  HEALTH_CHECKUP: 'Khám sức khỏe',
   DEVICE: 'Thiết bị',
   ADMIN: 'Tài khoản quản trị',
   // Sources
