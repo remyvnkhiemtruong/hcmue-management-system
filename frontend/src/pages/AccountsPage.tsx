@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, KeyRound, ShieldCheck, Ban, CheckCircle2, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, Trash2, KeyRound, ShieldCheck, Ban, CheckCircle2, Search, Eye } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
@@ -339,6 +340,13 @@ export default function AccountsPage() {
                 </td>
                 <td className="py-3 px-4">
                   <div className="flex items-center justify-end gap-1">
+                    <Link
+                      to={a.staffCode ? `/admin/students/${encodeURIComponent(a.staffCode)}` : `/admin/staff?search=${encodeURIComponent(a.fullName)}`}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100"
+                      title="Xem hồ sơ cá nhân"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </Link>
                     <button onClick={() => handleResetPassword(a)} className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100" title="Đặt lại mật khẩu">
                       <KeyRound className="w-4 h-4" />
                     </button>
@@ -409,6 +417,12 @@ export default function AccountsPage() {
                       )}
                     </td>
                     <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
+                      <Link
+                        to={`/admin/students/${encodeURIComponent(s.username)}`}
+                        className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] hover:underline font-medium"
+                      >
+                        Xem hồ sơ
+                      </Link>
                       <button
                         onClick={() => {
                           setEditingStudent(s);
