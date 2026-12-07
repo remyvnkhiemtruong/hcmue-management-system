@@ -86,6 +86,7 @@ model Student {
   fullNameNormalized  String    @map("full_name_normalized")
   department          String?
   cohort              String?
+  personType          String    @default("SINH_VIEN") @map("person_type")
   position            String?
   dob                 String?
   gender              String?

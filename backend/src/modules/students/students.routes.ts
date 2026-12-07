@@ -22,6 +22,7 @@ router.get('/', requireAdmin, requireRealAdmin, async (req, res) => {
   const gender = String(req.query.gender || '').trim();
   const ethnicity = String(req.query.ethnicity || '').trim();
   const hasRfid = String(req.query.hasRfid || '').trim();
+  const personType = String(req.query.personType || '').trim();
   const sortBy = String(req.query.sortBy || 'stt');
   const sortOrder = String(req.query.sortOrder || 'asc') === 'desc' ? 'desc' : 'asc';
 
@@ -45,6 +46,7 @@ router.get('/', requireAdmin, requireRealAdmin, async (req, res) => {
   if (ethnicity) where.ethnicity = ethnicity;
   if (hasRfid === 'true') where.rfid = { not: null };
   if (hasRfid === 'false') where.rfid = null;
+  if (personType === 'SINH_VIEN' || personType === 'CAN_BO') where.personType = personType;
 
   const allowedSort: Record<string, Prisma.StudentOrderByWithRelationInput> = {
     stt: { stt: sortOrder },
