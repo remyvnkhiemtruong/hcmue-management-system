@@ -17,12 +17,14 @@ export default function StudentDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({
-    className: '',
     dob: '',
     gender: '',
     ethnicity: '',
     cccd: '',
     phone: '',
+    qrBarcode: '',
+    cardNumber: '',
+    cardIssuedDate: '',
   });
 
   useEffect(() => {
@@ -40,12 +42,14 @@ export default function StudentDetailPage() {
         const d = stRes.value.data;
         setStudent(d);
         setEditForm({
-          className: d.className || '',
           dob: d.dob || '',
           gender: d.gender || '',
           ethnicity: d.ethnicity || '',
           cccd: d.cccd || '',
           phone: d.phone || '',
+          qrBarcode: d.qrBarcode || '',
+          cardNumber: d.cardNumber || '',
+          cardIssuedDate: d.cardIssuedDate || '',
         });
       } else {
         setError('Không tìm thấy hồ sơ sinh viên này.');
@@ -152,10 +156,6 @@ export default function StudentDetailPage() {
             </div>
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Lớp</label>
-                <input value={editForm.className} onChange={(e) => setEditForm({ ...editForm, className: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
-              </div>
-              <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Số CCCD</label>
                 <input value={editForm.cccd} onChange={(e) => setEditForm({ ...editForm, cccd: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
               </div>
@@ -186,6 +186,18 @@ export default function StudentDetailPage() {
                     <option value={editForm.ethnicity}>{editForm.ethnicity}</option>
                   )}
                 </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Mã QR</label>
+                <input value={editForm.qrBarcode} onChange={(e) => setEditForm({ ...editForm, qrBarcode: e.target.value })} placeholder="Chưa có" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Số thẻ</label>
+                <input value={editForm.cardNumber} onChange={(e) => setEditForm({ ...editForm, cardNumber: e.target.value })} placeholder="Nhập số thẻ..." className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1 font-semibold">Ngày cấp thẻ</label>
+                <input value={editForm.cardIssuedDate} onChange={(e) => setEditForm({ ...editForm, cardIssuedDate: e.target.value })} placeholder="dd/MM/yyyy" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
               </div>
             </div>
             <div className="flex justify-end">

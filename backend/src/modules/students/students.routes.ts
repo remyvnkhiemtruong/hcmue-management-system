@@ -271,6 +271,8 @@ const updateStudentSchema = z.object({
   cccd: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
   qrBarcode: z.string().nullable().optional(),
+  cardNumber: z.string().nullable().optional(),
+  cardIssuedDate: z.string().nullable().optional(),
 });
 
 router.patch('/:studentNo', requireAdmin, async (req, res) => {
@@ -300,7 +302,9 @@ router.patch('/:studentNo', requireAdmin, async (req, res) => {
       ...(parsed.data.ethnicity !== undefined ? { ethnicity: parsed.data.ethnicity?.trim() || null } : {}),
       ...(parsed.data.cccd !== undefined ? { cccd: parsed.data.cccd?.trim() || null } : {}),
       ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone?.trim() || null } : {}),
-      ...(parsed.data.qrBarcode !== undefined ? { qrBarcode: parsed.data.qrBarcode } : {}),
+      ...(parsed.data.qrBarcode !== undefined ? { qrBarcode: parsed.data.qrBarcode?.trim() || null } : {}),
+      ...(parsed.data.cardNumber !== undefined ? { cardNumber: parsed.data.cardNumber?.trim() || null } : {}),
+      ...(parsed.data.cardIssuedDate !== undefined ? { cardIssuedDate: parsed.data.cardIssuedDate?.trim() || null } : {}),
     },
   });
 
