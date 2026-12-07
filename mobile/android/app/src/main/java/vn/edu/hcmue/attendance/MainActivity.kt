@@ -755,7 +755,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         sessCard.addView(inputRow)
 
         val btnQrScan = Button(this).apply {
-            text = "Quét mã QR liên tục (Thẻ SV & CCCD)"
+            text = "Quét mã QR"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             stylePillButton(this, "#1E3A5F", "#1E3A5F", "#FFFFFF", 10)
