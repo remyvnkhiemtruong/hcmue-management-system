@@ -15,9 +15,23 @@ android {
         versionName = "1.3.6"
     }
 
+    signingConfigs {
+        create("hcmue") {
+            storeFile = file("hcmue-signing.p12")
+            storeType = "PKCS12"
+            storePassword = "hcmue2026"
+            keyAlias = "hcmue_key"
+            keyPassword = "hcmue2026"
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("hcmue")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("hcmue")
         }
     }
 

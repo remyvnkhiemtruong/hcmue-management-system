@@ -141,24 +141,24 @@ export function createApp() {
         'Thống nhất toàn bộ hệ thống v1.3.6: quét QR liên tục màn hình dọc trên Android, kết nối trực tiếp máy quét QR KAW liên tục trên Desktop, tự động lưu mã QR vào database, tách riêng Sinh viên & Cán bộ.',
       downloads: {
         windows: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe`,
-          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe`,
-          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe?v=1.3.6`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe?v=1.3.6`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe?v=1.3.6`,
+          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe?v=1.3.6`,
+          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe?v=1.3.6`,
         },
         macos: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip?v=1.3.6`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip?v=1.3.6`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip?v=1.3.6`,
         },
         linux: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz?v=1.3.6`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz?v=1.3.6`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz?v=1.3.6`,
         },
-        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk`,
-        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa`,
+        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk?v=1.3.6`,
+        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa?v=1.3.6`,
       },
     });
   });
