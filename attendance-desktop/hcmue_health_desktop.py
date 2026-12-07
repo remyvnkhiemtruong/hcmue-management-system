@@ -833,8 +833,17 @@ class HealthDesktopWindow(QMainWindow):
         self.qr_thread.qr_status.connect(self._on_qr_status)
         self.qr_thread.start()
 
-        # Direct KAW USB Serial mode only — no keyboard hook interception
+        # Direct KAW USB Serial + Direct KAW Win32 Raw Input (VID_9901&PID_0301 only — never touches normal keyboard!)
         self.hid_hook = None
+        self.kaw_raw_thread = None
+        try:
+            from kaw_raw_input import KawRawInputThread
+            self.kaw_raw_thread = KawRawInputThread(debounce_sec=2.0)
+            self.kaw_raw_thread.qr_detected.connect(self._on_qr_scanned)
+            self.kaw_raw_thread.qr_status.connect(self._on_qr_status)
+            self.kaw_raw_thread.start()
+        except Exception:
+            pass
 
     def _build_ui(self):
         central = QWidget()
@@ -1149,6 +1158,8 @@ class HealthDesktopWindow(QMainWindow):
         self.active = False
         if getattr(self, "hid_hook", None):
             self.hid_hook.stop()
+        if getattr(self, "kaw_raw_thread", None):
+            self.kaw_raw_thread.stop()
         if hasattr(self, "nfc_thread"):
             self.nfc_thread.stop()
         if hasattr(self, "qr_thread"):
