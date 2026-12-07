@@ -238,16 +238,26 @@ router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
 
-  // Privacy rule: non-admin (delegated student) can ONLY look up a record by EXACT MSSV or EXACT CCCD
+  const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
+
+  // Privacy rule: delegated student sees ONLY today's checked-out students waiting for data entry (or exact MSSV/CCCD lookup)
   if (isStudent) {
     const rawQuery = String(req.query.search || '').trim();
     if (!rawQuery) {
+      const todayRows = await prisma.healthCheckup.findMany({
+        where: { isExamined: true, examDate: todayVn },
+        orderBy: [{ updatedAt: 'desc' }],
+        take: limit,
+      });
       res.json({
         success: true,
-        lookupOnly: true,
-        data: [],
-        stats: { totalAll: 0, examinedCount: 0, notExaminedCount: 0 },
-        pagination: { page: 1, limit, total: 0, totalPages: 1 },
+        lookupOnly: false,
+        todayOnly: true,
+        todayDate: todayVn,
+        data: todayRows.map(serializeHealthRow),
+        stats: { totalAll: todayRows.length, examinedCount: todayRows.length, notExaminedCount: 0 },
+        pagination: { page: 1, limit, total: todayRows.length, totalPages: 1 },
       });
       return;
     }
