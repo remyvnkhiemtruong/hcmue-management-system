@@ -6,9 +6,37 @@ import { formatDateTimeVN, vnLabel } from '../utils/format';
 import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
 
+const STAFF_POSITIONS = [
+  'Chủ tịch Hội đồng Trường',
+  'Hiệu trưởng',
+  'Phó Hiệu trưởng',
+  'Trưởng phòng',
+  'Phó Trưởng phòng',
+  'Trưởng khoa',
+  'Phó Trưởng khoa',
+  'Giám đốc Trung tâm',
+  'Phó Giám đốc Trung tâm',
+  'Viện trưởng',
+  'Phó Viện trưởng',
+  'Trưởng bộ môn',
+  'Phó Trưởng bộ môn',
+  'Chuyên viên chính',
+  'Chuyên viên',
+  'Giảng viên cao cấp',
+  'Giảng viên chính',
+  'Giảng viên',
+  'Giáo viên',
+  'Nghiên cứu viên',
+  'Kỹ thuật viên',
+  'Bác sĩ',
+  'Y sĩ',
+  'Nhân viên',
+];
+
 export default function StaffDetailPage() {
   const { staffCode } = useParams<{ staffCode: string }>();
   const [staff, setStaff] = useState<any>(null);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [tab, setTab] = useState<'INFO' | 'RFID' | 'ATTENDANCE'>('INFO');
   const [rfidHistory, setRfidHistory] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<any[]>([]);
@@ -37,7 +65,11 @@ export default function StaffDetailPage() {
       api.get(`/students/${enc}`),
       api.get(`/students/${enc}/rfid-history`),
       api.get(`/students/${enc}/attendance`),
-    ]).then(([stRes, rfidRes, attRes]) => {
+      api.get('/students/filters?personType=CAN_BO'),
+    ]).then(([stRes, rfidRes, attRes, filterRes]) => {
+      if (filterRes.status === 'fulfilled' && filterRes.value?.departments) {
+        setDepartments(filterRes.value.departments);
+      }
       if (stRes.status === 'fulfilled' && stRes.value?.data) {
         const d = stRes.value.data;
         setStaff(d);
@@ -162,11 +194,27 @@ export default function StaffDetailPage() {
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Đơn vị / Phòng ban</label>
-                <input value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                <select value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                  <option value="">— Chọn đơn vị / phòng ban —</option>
+                  {departments.map((dept) => (
+                    <option key={dept} value={dept}>{dept}</option>
+                  ))}
+                  {editForm.department && !departments.includes(editForm.department) && (
+                    <option value={editForm.department}>{editForm.department}</option>
+                  )}
+                </select>
               </div>
               <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Chức vụ / Chức danh</label>
-                <input value={editForm.position} onChange={(e) => setEditForm({ ...editForm, position: e.target.value })} placeholder="VD: Chuyên viên, Giảng viên..." className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                <select value={editForm.position} onChange={(e) => setEditForm({ ...editForm, position: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                  <option value="">— Chọn chức vụ —</option>
+                  {STAFF_POSITIONS.map((pos) => (
+                    <option key={pos} value={pos}>{pos}</option>
+                  ))}
+                  {editForm.position && !STAFF_POSITIONS.includes(editForm.position) && (
+                    <option value={editForm.position}>{editForm.position}</option>
+                  )}
+                </select>
               </div>
               <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Số CCCD</label>
