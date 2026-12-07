@@ -83,18 +83,30 @@ router.post('/login', async (req, res) => {
     return;
   }
 
-  // 2. Fallback: Check all Students (username = MSSV, default password = MSSV)
+  // 2. Fallback: Check all Students & Staff (username = MSSV / Mã CB / staffUsername, default password = username)
   const normMssv = normalizeStudentNo(trimmedUser);
-  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
+  let student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
+  if (!student) {
+    const lowerUser = trimmedUser.toLowerCase();
+    const byStaffUsername = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM students WHERE person_type = 'CAN_BO' AND LOWER(permissions->>'staffUsername') = ${lowerUser} LIMIT 1
+    `;
+    if (byStaffUsername.length > 0) {
+      student = await prisma.student.findUnique({ where: { id: byStaffUsername[0].id } });
+    }
+  }
   if (student) {
     if ((student.permissions as Record<string, boolean> | null)?.isLocked) {
       res.status(403).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa. Vui lòng liên hệ quản trị viên.' });
       return;
     }
     const rawPw = password.trim();
+    const staffUname = String((student.permissions as Record<string, unknown> | null)?.staffUsername || '').toLowerCase();
     const valid = student.passwordHash
       ? await bcrypt.compare(rawPw, student.passwordHash)
-      : rawPw === student.studentNoNormalized || rawPw === student.studentNo;
+      : rawPw === student.studentNoNormalized ||
+        rawPw === student.studentNo ||
+        (Boolean(staffUname) && rawPw.toLowerCase() === staffUname);
 
     if (!valid) {
       res.status(401).json({ success: false, message: 'Tên đăng nhập hoặc mật khẩu không đúng' });
@@ -513,10 +525,11 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
   res.json({
     success: true,
     data: students.map((s) => {
-      const perms = (s.permissions as Record<string, boolean> | null) || {};
+      const perms = (s.permissions as Record<string, unknown> | null) || {};
       return {
         id: s.id,
-        username: s.studentNo,
+        username: personType === 'CAN_BO' && perms.staffUsername ? String(perms.staffUsername) : s.studentNo,
+        staffCode: s.studentNo,
         fullName: s.fullName,
         department: s.department,
         position: s.position,

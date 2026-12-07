@@ -448,7 +448,7 @@ export default function AccountsPage() {
                     </td>
                     <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
                       <Link
-                        to={accountTab === 'CAN_BO' ? `/admin/staff/${encodeURIComponent(s.username)}` : `/admin/students/${encodeURIComponent(s.username)}`}
+                        to={accountTab === 'CAN_BO' ? `/admin/staff/${encodeURIComponent(s.staffCode || s.username)}` : `/admin/students/${encodeURIComponent(s.username)}`}
                         className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] hover:underline font-medium"
                       >
                         Xem hồ sơ
