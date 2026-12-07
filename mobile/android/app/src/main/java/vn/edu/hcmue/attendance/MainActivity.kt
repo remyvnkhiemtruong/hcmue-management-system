@@ -1566,7 +1566,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             "SUCCESS", "RECORDED" -> "Thành công"
             "DUPLICATE" -> "Đã điểm danh"
             "MISSING_CHECK_IN" -> "Chưa vào ca"
-            else -> if (ok) "Thành công" else "Không thành công"
+            else -> if (success) "Thành công" else "Không thành công"
         }
         val row = TextView(this).apply {
             text = "[$timeStr] [$mode] $studentNo — $fullName ($statusVi)\n   $message"
