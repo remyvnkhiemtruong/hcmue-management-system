@@ -305,7 +305,6 @@ router.patch('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => 
       ...(parsed.data.ethnicity !== undefined ? { ethnicity: parsed.data.ethnicity?.trim() || null } : {}),
       ...(parsed.data.cccd !== undefined ? { cccd: parsed.data.cccd?.trim() || null } : {}),
       ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone?.trim() || null } : {}),
-      ...(parsed.data.qrBarcode !== undefined ? { qrBarcode: parsed.data.qrBarcode?.trim() || null } : {}),
       ...(parsed.data.cardNumber !== undefined ? { cardNumber: parsed.data.cardNumber?.trim() || null } : {}),
       ...(parsed.data.cardIssuedDate !== undefined ? { cardIssuedDate: parsed.data.cardIssuedDate?.trim() || null } : {}),
     },
