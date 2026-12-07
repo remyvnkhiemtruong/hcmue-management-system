@@ -61,8 +61,6 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'ĐIỂM DANH',
     items: [
       { label: 'Buổi điểm danh', path: '#sessions', icon: CalendarCheck, action: 'OPEN_SESSION_MODAL', requiredPerms: ['canManageAttendance'] },
-      { label: 'Điểm danh trực tiếp', path: '/scan', icon: ScanLine, requiredPerms: ['canManageAttendance'] },
-      { label: 'Điểm danh điện thoại', path: '/mobile-scan', icon: QrCode, requiredPerms: ['canManageAttendance'] },
     ],
   },
   {
