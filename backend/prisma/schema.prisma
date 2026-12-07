@@ -85,7 +85,6 @@ model Student {
   fullName            String    @map("full_name")
   fullNameNormalized  String    @map("full_name_normalized")
   department          String?
-  className           String?   @map("class_name")
   cohort              String?
   position            String?
   dob                 String?
@@ -116,7 +115,6 @@ model Student {
 
   @@index([fullNameNormalized])
   @@index([department])
-  @@index([className])
   @@index([cohort])
   @@index([cccd])
   @@index([gender])
@@ -572,7 +570,6 @@ model HealthCheckup {
   isExamined             Boolean  @default(false) @map("is_examined")
   studentNo              String   @unique @map("student_no")
   studentNoNormalized    String   @unique @map("student_no_normalized")
-  className              String?   @map("class_name")
   examDate               DateTime? @map("exam_date") @db.Date
   cccd                   String?
   fullName               String   @map("full_name")
@@ -600,7 +597,6 @@ model HealthCheckup {
   logs HealthCheckupLog[]
 
   @@index([isExamined])
-  @@index([className])
   @@index([examDate])
   @@index([fullNameNormalized])
   @@map("health_checkups")

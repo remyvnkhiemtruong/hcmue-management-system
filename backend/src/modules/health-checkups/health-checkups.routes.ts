@@ -204,15 +204,12 @@ function normalizeText(raw: string): string {
 function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput {
   const search = String(query.search || '').trim();
   const status = String(query.status || 'ALL').toUpperCase();
-  const className = String(query.className || '').trim();
   const examDate = String(query.examDate || '').trim();
 
   const where: Prisma.HealthCheckupWhereInput = {};
   if (status === 'EXAMINED') where.isExamined = true;
   else if (status === 'NOT_EXAMINED') where.isExamined = false;
 
-  if (className) {
-    where.className = { contains: className, mode: 'insensitive' };
   }
   if (examDate) {
     const parsedDate = parseDateOnly(examDate);
@@ -229,7 +226,6 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
       ...(normCode ? [{ studentNoNormalized: { contains: normCode, mode: 'insensitive' as const } }] : []),
       { fullName: { contains: search, mode: 'insensitive' } },
       ...(normName ? [{ fullNameNormalized: { contains: normName, mode: 'insensitive' as const } }] : []),
-      { className: { contains: search, mode: 'insensitive' } },
       { cccd: { contains: search, mode: 'insensitive' } },
       { phone: { contains: search, mode: 'insensitive' } },
     ];
@@ -325,12 +321,7 @@ router.get('/filters', requireAdmin, requireHealthAccess, async (req, res) => {
       _count: { _all: true },
       orderBy: { examDate: 'desc' },
     }),
-    prisma.healthCheckup.groupBy({
-      by: ['className'],
-      where: { className: { not: null } },
-      _count: { _all: true },
-      orderBy: { className: 'asc' },
-    }),
+    Promise.resolve([] as Array<{ className: string | null; _count: { _all: number } }>),
   ]);
 
   res.json({
@@ -456,7 +447,6 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
         studentNoNormalized: true,
         fullName: true,
         fullNameNormalized: true,
-        className: true,
         dob: true,
         gender: true,
         ethnicity: true,
@@ -479,7 +469,6 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
         examDate: markExamined ? todayDate : null,
         fullName: student.fullName,
         fullNameNormalized: student.fullNameNormalized,
-        className: student.className || null,
         dob: student.dob || null,
         gender: student.gender || null,
         ethnicity: student.ethnicity || null,
@@ -966,7 +955,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
       r.stt ?? i + 1,
       r.isExamined ? 'x' : '',
       r.studentNo || '',
-      r.className || '',
+      '' || '',
       dateVn,
       r.cccd || '',
       r.fullName || '',
@@ -1036,9 +1025,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
   const statusTag = String(req.query.status || 'ALL').toUpperCase();
   const statusLabel = statusTag === 'EXAMINED' ? 'Da-kham' : statusTag === 'NOT_EXAMINED' ? 'Chua-kham' : 'Tat-ca';
   const dateTag = req.query.examDate ? `-${String(req.query.examDate).replace(/[^0-9-]/g, '')}` : '';
-  const classTag = req.query.className ? `-${String(req.query.className).trim().replace(/[^a-zA-Z0-9._-]/g, '_')}` : '';
   const asciiName = `Kham-suc-khoe-HCMUE-${statusLabel}${dateTag}${classTag}.xlsx`;
-  const utf8Name = `Khám sức khỏe HCMUE (${statusTag === 'EXAMINED' ? 'Đã khám' : statusTag === 'NOT_EXAMINED' ? 'Chưa khám' : 'Tất cả'}${req.query.examDate ? ` - ${req.query.examDate}` : ''}${req.query.className ? ` - Lớp ${String(req.query.className).trim()}` : ''}).xlsx`;
   const encoded = encodeURIComponent(utf8Name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 
   const buffer = await wb.xlsx.writeBuffer();
@@ -1154,7 +1141,6 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
     where: { id },
     data: {
       ...(body.isExamined !== undefined ? { isExamined: nextIsExamined } : {}),
-      ...(body.className !== undefined ? { className: toStr(body.className) } : {}),
       ...(body.examDate !== undefined ? { examDate: nextExamDate } : {}),
       ...(body.cccd !== undefined ? { cccd: toStr(body.cccd) } : {}),
       ...(body.dob !== undefined ? { dob: toStr(body.dob) } : {}),
@@ -1179,7 +1165,6 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
 
   // Keep main Student table in sync for administrative fields
   const studentSyncData: Prisma.StudentUpdateManyMutationInput = {};
-  if (body.className !== undefined) studentSyncData.className = toStr(body.className);
   if (body.cccd !== undefined) studentSyncData.cccd = toStr(body.cccd);
   if (body.dob !== undefined) studentSyncData.dob = toStr(body.dob);
   if (body.gender !== undefined) studentSyncData.gender = toStr(body.gender);

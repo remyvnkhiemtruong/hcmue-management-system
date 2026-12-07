@@ -18,7 +18,6 @@ router.get('/', requireAdmin, async (req, res) => {
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
   const search = String(req.query.search || '').trim();
   const department = String(req.query.department || '').trim();
-  const className = String(req.query.className || '').trim();
   const cohort = String(req.query.cohort || '').trim();
   const gender = String(req.query.gender || '').trim();
   const ethnicity = String(req.query.ethnicity || '').trim();
@@ -36,13 +35,11 @@ router.get('/', requireAdmin, async (req, res) => {
       ...(normMssv ? [{ studentNoNormalized: { contains: normMssv } }] : []),
       ...(normName ? [{ fullNameNormalized: { contains: normName } }] : []),
       { cccd: { contains: search, mode: 'insensitive' } },
-      { className: { contains: search, mode: 'insensitive' } },
       { phone: { contains: search, mode: 'insensitive' } },
       ...(normRfid ? [{ rfid: { contains: normRfid } }] : []),
     ];
   }
   if (department) where.department = department;
-  if (className) where.className = { contains: className, mode: 'insensitive' };
   if (cohort) where.cohort = cohort;
   if (gender) where.gender = gender;
   if (ethnicity) where.ethnicity = ethnicity;
@@ -82,7 +79,6 @@ router.get('/', requireAdmin, async (req, res) => {
       studentNo: s.studentNo,
       fullName: s.fullName,
       department: s.department,
-      className: s.className,
       cohort: s.cohort,
       dob: s.dob,
       gender: s.gender,
@@ -107,7 +103,6 @@ const createStudentSchema = z.object({
   studentNo: z.string().min(2, 'Vui lòng nhập MSSV / Mã cán bộ').max(40),
   fullName: z.string().min(1, 'Vui lòng nhập họ và tên').max(150),
   department: z.string().nullable().optional(),
-  className: z.string().nullable().optional(),
   cohort: z.string().nullable().optional(),
   dob: z.string().nullable().optional(),
   gender: z.string().nullable().optional(),
@@ -155,7 +150,6 @@ router.post('/', requireAdmin, async (req, res) => {
       fullName: d.fullName.trim(),
       fullNameNormalized: normalizeVietnamese(d.fullName),
       department: d.department?.trim() || null,
-      className: d.className?.trim() || null,
       cohort: d.cohort?.trim() || null,
       dob: d.dob?.trim() || null,
       gender: d.gender?.trim() || null,
@@ -264,7 +258,6 @@ router.get('/:studentNo', requireAdmin, async (req, res) => {
 const updateStudentSchema = z.object({
   fullName: z.string().min(1).optional(),
   department: z.string().nullable().optional(),
-  className: z.string().nullable().optional(),
   cohort: z.string().nullable().optional(),
   dob: z.string().nullable().optional(),
   gender: z.string().nullable().optional(),
@@ -295,7 +288,6 @@ router.patch('/:studentNo', requireAdmin, async (req, res) => {
         ? { fullName: parsed.data.fullName.trim(), fullNameNormalized: normalizeVietnamese(parsed.data.fullName) }
         : {}),
       ...(parsed.data.department !== undefined ? { department: parsed.data.department } : {}),
-      ...(parsed.data.className !== undefined ? { className: parsed.data.className?.trim() || null } : {}),
       ...(parsed.data.cohort !== undefined ? { cohort: parsed.data.cohort } : {}),
       ...(parsed.data.dob !== undefined ? { dob: parsed.data.dob?.trim() || null } : {}),
       ...(parsed.data.gender !== undefined ? { gender: parsed.data.gender?.trim() || null } : {}),

@@ -73,7 +73,6 @@ export default function StudentsPage() {
   const [newStudentNo, setNewStudentNo] = useState('');
   const [newFullName, setNewFullName] = useState('');
   const [newDepartment, setNewDepartment] = useState('Khoa Công nghệ Thông tin');
-  const [newClassName, setNewClassName] = useState('');
   const [newCohort, setNewCohort] = useState('');
   const [newGender, setNewGender] = useState('');
   const [newEthnicity, setNewEthnicity] = useState('Kinh');
@@ -139,7 +138,6 @@ export default function StudentsPage() {
         studentNo: newStudentNo.trim(),
         fullName: newFullName.trim(),
         department: newDepartment,
-        className: newClassName.trim() || null,
         cohort: newCohort.trim() || newPersonType,
         gender: newGender || null,
         ethnicity: newEthnicity || null,
@@ -151,7 +149,6 @@ export default function StudentsPage() {
       setShowAdd(false);
       setNewStudentNo('');
       setNewFullName('');
-      setNewClassName('');
       setNewCohort('');
       setNewGender('');
       setNewEthnicity('Kinh');
@@ -239,10 +236,6 @@ export default function StudentsPage() {
                 <option key={u} value={u}>{u}</option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className="block font-medium mb-1">Lớp</label>
-            <input value={newClassName} onChange={(e) => setNewClassName(e.target.value)} placeholder="VD: 50.01.CNTT.A" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
           </div>
           <div>
             <label className="block font-medium mb-1">Khóa / Chức danh</label>
@@ -415,7 +408,7 @@ export default function StudentsPage() {
                 <th className="py-2.5 px-3 w-12 text-center">STT</th>
                 <th className="py-2.5 px-3 w-32">MSSV</th>
                 <th className="py-2.5 px-3">Họ và tên</th>
-                <th className="py-2.5 px-3">Lớp / Đơn vị</th>
+                <th className="py-2.5 px-3">Khoa / Đơn vị</th>
                 <th className="py-2.5 px-3 w-20 text-center">Giới tính</th>
                 <th className="py-2.5 px-3 w-24">Dân tộc</th>
                 <th className="py-2.5 px-3 w-32">CCCD / SĐT</th>
