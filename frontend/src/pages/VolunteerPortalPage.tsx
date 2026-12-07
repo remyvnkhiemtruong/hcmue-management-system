@@ -120,7 +120,27 @@ export default function VolunteerPortalPage() {
                         • {vnLabel(a.status)}
                       </span>
                     </div>
-                    {a.description && <p className="text-xs text-slate-500 line-clamp-2">{a.description}</p>}
+                    {a.description && (
+                      <div className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed space-y-0.5">
+                        {String(a.description)
+                          .split(/(https?:\/\/[^\s]+)/g)
+                          .map((part, idx) =>
+                            /^https?:\/\//.test(part) ? (
+                              <a
+                                key={idx}
+                                href={part}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#1e3a5f] dark:text-sky-400 underline hover:opacity-80 break-all font-medium"
+                              >
+                                {part}
+                              </a>
+                            ) : (
+                              <React.Fragment key={idx}>{part}</React.Fragment>
+                            )
+                          )}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 pt-0.5">
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5" /> {formatDateVN(a.activityDate)}
