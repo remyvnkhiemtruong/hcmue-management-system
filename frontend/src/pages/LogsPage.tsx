@@ -101,7 +101,7 @@ export default function LogsPage() {
               {auditLogs.map((a) => (
                 <tr key={a.id}>
                   <td className="py-2.5 px-4 text-slate-500">{formatDateTimeVN(a.createdAt)}</td>
-                  <td className="py-2.5 px-4 font-medium">{a.admin?.username || 'Hệ thống'}</td>
+                  <td className="py-2.5 px-4 font-medium">{a.admin?.fullName || 'Hệ thống'}</td>
                   <td className="py-2.5 px-4 font-semibold text-[#1e3a5f] dark:text-sky-400">{vnLabel(a.action)}</td>
                   <td className="py-2.5 px-4">{vnLabel(a.targetType)}</td>
                 </tr>
