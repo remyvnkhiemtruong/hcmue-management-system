@@ -104,13 +104,24 @@ export default function ShiftRegisterPage() {
     }
   };
 
-  // Group shifts by date
+  const shiftOrder = (s: any) => {
+    const lbl = String(s.sessionLabel || '').toLowerCase();
+    if (lbl.includes('sáng') || lbl.includes('sang')) return 0;
+    if (lbl.includes('chiều') || lbl.includes('chieu')) return 1;
+    if (lbl.includes('tối') || lbl.includes('toi')) return 2;
+    return 3;
+  };
+
+  // Group shifts by date and always sort Ca Sáng -> Ca Chiều -> Ca Tối
   const grouped = shifts.reduce<Record<string, any[]>>((acc, s) => {
     const key = formatDateVN(s.shiftDate);
     if (!acc[key]) acc[key] = [];
     acc[key].push(s);
     return acc;
   }, {});
+  Object.values(grouped).forEach((list) => {
+    list.sort((a, b) => shiftOrder(a) - shiftOrder(b) || String(a.timeRange || '').localeCompare(String(b.timeRange || '')));
+  });
 
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Đang tải lịch ca tình nguyện...</div>;

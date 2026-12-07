@@ -63,7 +63,20 @@ export default function ActivityDetailPage() {
       setVolunteerDays(String(Number(a.volunteerDays || 1)));
       setCapacity(a.capacity ? String(a.capacity) : '');
       setStatus(a.status || 'REGISTRATION_OPEN');
-      setShifts(shRes.data || []);
+      const shiftRank = (s: any) => {
+        const lbl = String(s.sessionLabel || '').toLowerCase();
+        if (lbl.includes('sáng') || lbl.includes('sang')) return 0;
+        if (lbl.includes('chiều') || lbl.includes('chieu')) return 1;
+        if (lbl.includes('tối') || lbl.includes('toi')) return 2;
+        return 3;
+      };
+      const sortedShifts = [...(shRes.data || [])].sort(
+        (a, b) =>
+          String(a.shiftDate || '').localeCompare(String(b.shiftDate || '')) ||
+          shiftRank(a) - shiftRank(b) ||
+          String(a.timeRange || '').localeCompare(String(b.timeRange || ''))
+      );
+      setShifts(sortedShifts);
       setRegistrations(regRes.data || []);
       setApprovals(appRes.data || []);
     } catch {
