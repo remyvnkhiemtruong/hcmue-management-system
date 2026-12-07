@@ -298,7 +298,7 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm MSSV, Họ tên, CCCD, Lớp, SĐT..."
+              placeholder={isStaff ? 'Tìm Mã cán bộ, Họ tên, CCCD, SĐT...' : 'Tìm MSSV, Họ tên, CCCD, SĐT...'}
               className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
             />
             {search && (

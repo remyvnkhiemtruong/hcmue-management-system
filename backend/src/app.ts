@@ -135,10 +135,10 @@ export function createApp() {
     const baseUrl = (process.env.APP_URL || 'https://tinhnguyen.tmkhiem.id.vn').replace(/\/+$/, '');
     res.json({
       success: true,
-      latestVersion: '1.3.5',
+      latestVersion: '1.3.6',
       releaseDate: '2026-12-07',
       releaseNotes:
-        'Tách riêng 2 bộ cài đặt Windows (Bản Python & Bản Rust) có biểu tượng logo HCMUE, đồng bộ 100% giao diện và tính năng giữa Python và Rust.',
+        'Thống nhất toàn bộ hệ thống v1.3.6: quét QR liên tục màn hình dọc trên Android, kết nối trực tiếp máy quét QR KAW liên tục trên Desktop, tự động lưu mã QR vào database, tách riêng Sinh viên & Cán bộ.',
       downloads: {
         windows: {
           nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe`,

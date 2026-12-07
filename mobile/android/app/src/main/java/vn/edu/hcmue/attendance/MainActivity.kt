@@ -90,7 +90,7 @@ data class SummaryItem(
 class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private val defaultServer = "https://tinhnguyen.tmkhiem.id.vn"
-    private val appVersion = "1.3.5"
+    private val appVersion = "1.3.6"
     private val prefs by lazy { getSharedPreferences("hcmue_attendance", Context.MODE_PRIVATE) }
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())

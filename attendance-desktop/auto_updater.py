@@ -19,7 +19,7 @@ from typing import Optional, Tuple
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
 
-APP_VERSION = "1.3.5"
+APP_VERSION = "1.3.6"
 
 
 def _parse_version(ver: str) -> Tuple[int, ...]:
