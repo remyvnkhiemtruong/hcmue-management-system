@@ -7,3 +7,6 @@ edition.workspace = true
 eframe = "0.29"
 egui = "0.29"
 hcmue-core = { path = "../../crates/hcmue-core" }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

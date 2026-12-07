@@ -135,16 +135,17 @@ export function createApp() {
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     res.json({
       success: true,
-      latestVersion: '1.3.4',
+      latestVersion: '1.3.5',
       releaseDate: '2026-12-07',
       releaseNotes:
-        'Giữ kết nối nền & cập nhật nóng APK ngay trong ứng dụng Android; bổ sung bộ 3 ứng dụng Windows bản Rust kèm bộ cài đặt HCMUE-Desktop-Suite-Setup.exe.',
+        'Tách riêng 2 bộ cài đặt Windows (Bản Python & Bản Rust) có biểu tượng logo HCMUE, đồng bộ 100% giao diện và tính năng giữa Python và Rust.',
       downloads: {
         windows: {
           nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe`,
           health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe`,
           health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe`,
-          installer: `${baseUrl}/downloads/HCMUE-Desktop-Suite-Setup.exe`,
+          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe`,
+          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe`,
         },
         macos: {
           nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip`,

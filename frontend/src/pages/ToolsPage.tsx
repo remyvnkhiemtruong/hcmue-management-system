@@ -59,18 +59,19 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
   },
   {
     id: 'rust-windows-suite',
-    name: 'Bộ cài đặt Windows hợp nhất (Bản Python & Rust)',
-    platform: 'Windows x64 (1 bộ cài duy nhất)',
+    name: 'Bộ cài đặt Windows (Bản Python & Bản Rust riêng biệt)',
+    platform: 'Windows x64 (Logo HCMUE)',
     icon: Monitor,
     description:
-      'Một bộ cài duy nhất cho phép bạn tùy chọn cài đặt từng tính năng (Điểm danh NFC & QR, Khám sức khỏe Desktop, Nhập liệu KSK) với cả phiên bản Python và Rust.',
+      'Chọn tải bộ cài đặt bản Python hoặc bản Rust (giao diện & chức năng giống nhau 100%). Trình cài đặt cho phép tùy chọn từng tính năng: Điểm danh NFC, Khám sức khỏe Desktop, Nhập liệu KSK.',
     highlights: [
-      'Hỏi chọn tính năng muốn cài (NFC, Khám sức khỏe, Nhập liệu) ngay trong trình cài đặt',
-      'Hỗ trợ chọn bản Python (đầy đủ) hoặc bản Rust (gọn nhẹ, khởi động tức thì)',
-      'Tự động tạo lối tắt Desktop, Start Menu và trình gỡ cài đặt chuẩn Windows',
+      'Bản Python: 1 bộ cài riêng, hỏi chọn tính năng muốn cài đặt',
+      'Bản Rust: 1 bộ cài riêng, gọn nhẹ, khởi động tức thì, đồng bộ 100% giao diện & tính năng',
+      'Tích hợp biểu tượng logo Trường ĐH Sư phạm TP.HCM cho toàn bộ bộ cài & ứng dụng',
     ],
     downloads: [
-      { label: 'Tải bộ cài đặt Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Suite-Setup.exe', url: '/downloads/HCMUE-Desktop-Suite-Setup.exe' },
+      { label: 'Bộ cài Windows — Bản Python (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Python-Setup.exe', url: '/downloads/HCMUE-Desktop-Python-Setup.exe' },
+      { label: 'Bộ cài Windows — Bản Rust (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Rust-Setup.exe', url: '/downloads/HCMUE-Desktop-Rust-Setup.exe' },
     ],
   },
   {

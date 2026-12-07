@@ -8,3 +8,6 @@ eframe = "0.29"
 egui = "0.29"
 serde_json = "1.0"
 hcmue-core = { path = "../../crates/hcmue-core" }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

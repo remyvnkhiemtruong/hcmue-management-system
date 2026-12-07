@@ -1,3 +1,5 @@
+use chrono::Local;
+use egui::{Color32, Frame, Margin, RichText, Rounding, Stroke, Ui};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -5,9 +7,29 @@ use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const APP_VERSION: &str = "1.3.4";
+pub const APP_VERSION: &str = "1.3.5";
 pub const DEFAULT_SERVER: &str = "https://tinhnguyen.tmkhiem.id.vn";
 pub const COPYRIGHT_TEXT: &str = "© Copyright 2026 by Truong Minh Khiem";
+
+pub const HCMUE_NAVY: Color32 = Color32::from_rgb(30, 58, 95);
+pub const HCMUE_TEAL: Color32 = Color32::from_rgb(15, 118, 110);
+pub const HCMUE_EMERALD: Color32 = Color32::from_rgb(5, 150, 105);
+pub const HCMUE_AMBER: Color32 = Color32::from_rgb(217, 119, 6);
+pub const HCMUE_RED: Color32 = Color32::from_rgb(220, 38, 38);
+pub const SLATE_BG: Color32 = Color32::from_rgb(248, 250, 252);
+pub const SLATE_BORDER: Color32 = Color32::from_rgb(226, 232, 240);
+pub const SLATE_TEXT: Color32 = Color32::from_rgb(15, 23, 42);
+pub const SLATE_MUTED: Color32 = Color32::from_rgb(100, 116, 139);
+
+pub const LOGO_PNG_BYTES: &[u8] = include_bytes!("../../../../attendance-desktop/assets/logo_hcmue.png");
+
+pub fn load_app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(LOGO_PNG_BYTES).unwrap_or_default()
+}
+
+pub fn now_hms() -> String {
+    Local::now().format("%H:%M:%S").to_string()
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,9 +56,31 @@ pub struct SessionItem {
     pub rounds: Vec<RoundItem>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SummaryRow {
+    pub student_no: String,
+    pub full_name: String,
+    pub department: String,
+    pub check_in_time: String,
+    pub check_out_time: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SummaryData {
+    pub check_in_count: usize,
+    pub check_out_count: usize,
+    pub completed_count: usize,
+    pub missing_out_count: usize,
+    pub rows: Vec<SummaryRow>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScanOutcome {
+    pub time: String,
+    pub mode: String,
     pub ok: bool,
+    pub status: String,
     pub message: String,
     pub student_no: String,
     pub full_name: String,
@@ -56,13 +100,31 @@ pub struct HealthRecord {
     #[serde(default)]
     pub class_name: Option<String>,
     #[serde(default)]
+    pub department: Option<String>,
+    #[serde(default)]
     pub is_examined: bool,
     #[serde(default)]
     pub height: Option<f64>,
     #[serde(default)]
     pub weight: Option<f64>,
     #[serde(default)]
+    pub pulse: Option<i64>,
+    #[serde(default)]
     pub blood_pressure: Option<String>,
+    #[serde(default)]
+    pub vision_without_glasses: Option<String>,
+    #[serde(default)]
+    pub vision_with_glasses: Option<String>,
+    #[serde(default)]
+    pub internal_medicine: Option<String>,
+    #[serde(default)]
+    pub surgery: Option<String>,
+    #[serde(default)]
+    pub ent: Option<String>,
+    #[serde(default)]
+    pub dental: Option<String>,
+    #[serde(default)]
+    pub dermatology: Option<String>,
     #[serde(default)]
     pub health_grade: Option<String>,
     #[serde(default)]
@@ -102,7 +164,7 @@ impl HcmueClient {
             .post(&url)
             .json(&json!({ "username": username, "password": password }))
             .send()
-            .map_err(|e| format!("Lỗi kết nối: {e}"))?;
+            .map_err(|_| "Không thể kết nối máy chủ. Vui lòng kiểm tra mạng.".to_string())?;
         let status = resp.status();
         let body: Value = resp.json().unwrap_or_else(|_| json!({}));
         if !status.is_success() || !body.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
@@ -130,7 +192,7 @@ impl HcmueClient {
             .post(&url)
             .json(&json!({ "code": code.trim().to_uppercase(), "platform": "WINDOWS_RUST" }))
             .send()
-            .map_err(|e| format!("Lỗi kết nối: {e}"))?;
+            .map_err(|_| "Không thể kết nối máy chủ. Vui lòng kiểm tra mạng.".to_string())?;
         let status = resp.status();
         let body: Value = resp.json().unwrap_or_else(|_| json!({}));
         let token = body
@@ -169,8 +231,8 @@ impl HcmueClient {
         let resp = self
             .apply_auth(self.http.get(&url))
             .send()
-            .map_err(|e| format!("Lỗi tải buổi điểm danh: {e}"))?;
-        let body: Value = resp.json().map_err(|e| format!("Lỗi đọc dữ liệu: {e}"))?;
+            .map_err(|_| "Không thể tải danh sách buổi điểm danh.".to_string())?;
+        let body: Value = resp.json().map_err(|_| "Dữ liệu máy chủ không hợp lệ.".to_string())?;
         let arr = body
             .get("data")
             .cloned()
@@ -178,6 +240,43 @@ impl HcmueClient {
         let mut sessions: Vec<SessionItem> = serde_json::from_value(arr).unwrap_or_default();
         sessions.retain(|s| s.status == "OPEN");
         Ok(sessions)
+    }
+
+    pub fn fetch_session_summary(&self, session_id: &str) -> Result<SummaryData, String> {
+        let url = format!("{}/api/attendance/sessions/{}/summary", self.server_url, session_id);
+        let resp = self
+            .apply_auth(self.http.get(&url))
+            .send()
+            .map_err(|_| "Không thể tải tổng hợp điểm danh.".to_string())?;
+        let body: Value = resp.json().unwrap_or_else(|_| json!({}));
+        let mut out = SummaryData::default();
+        if let Some(items) = body.pointer("/data/items").or_else(|| body.get("items")).and_then(|v| v.as_array()) {
+            for item in items {
+                let ci = item.get("checkInTime").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let co = item.get("checkOutTime").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let st = item.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if !ci.is_empty() {
+                    out.check_in_count += 1;
+                }
+                if !co.is_empty() {
+                    out.check_out_count += 1;
+                }
+                if st == "COMPLETED" {
+                    out.completed_count += 1;
+                } else {
+                    out.missing_out_count += 1;
+                }
+                out.rows.push(SummaryRow {
+                    student_no: item.get("studentNo").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    full_name: item.get("fullName").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    department: item.get("department").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    check_in_time: ci.chars().take(19).collect(),
+                    check_out_time: co.chars().take(19).collect(),
+                    status: st,
+                });
+            }
+        }
+        Ok(out)
     }
 
     pub fn scan(&self, mode: &str, value: &str, session_id: &str, round_id: &str) -> ScanOutcome {
@@ -197,11 +296,17 @@ impl HcmueClient {
         };
         let url = format!("{}{}", self.server_url, path);
         let res = self.apply_auth(self.http.post(&url)).json(&payload).send();
+        let time = now_hms();
         match res {
             Ok(resp) => {
                 let ok_http = resp.status().is_success();
                 let body: Value = resp.json().unwrap_or_else(|_| json!({}));
                 let ok = ok_http && body.get("success").and_then(|v| v.as_bool()).unwrap_or(false);
+                let status = body
+                    .pointer("/attendance/status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(if ok { "SUCCESS" } else { "ERROR" })
+                    .to_string();
                 let msg = body
                     .pointer("/attendance/message")
                     .or_else(|| body.get("message"))
@@ -224,16 +329,22 @@ impl HcmueClient {
                     .unwrap_or("")
                     .to_string();
                 ScanOutcome {
+                    time,
+                    mode: mode.to_string(),
                     ok,
+                    status,
                     message: msg,
                     student_no,
                     full_name,
                     department,
                 }
             }
-            Err(e) => ScanOutcome {
+            Err(_) => ScanOutcome {
+                time,
+                mode: mode.to_string(),
                 ok: false,
-                message: format!("Lỗi kết nối: {e}"),
+                status: "ERROR".to_string(),
+                message: "Không thể kết nối máy chủ.".to_string(),
                 student_no: String::new(),
                 full_name: String::new(),
                 department: String::new(),
@@ -244,10 +355,10 @@ impl HcmueClient {
     pub fn search_health_checkups(&self, query: &str) -> Result<Vec<HealthRecord>, String> {
         let url = format!("{}/api/health-checkups", self.server_url);
         let resp = self
-            .apply_auth(self.http.get(&url).query(&[("search", query), ("limit", "50")]))
+            .apply_auth(self.http.get(&url).query(&[("search", query), ("limit", "100")]))
             .send()
-            .map_err(|e| format!("Lỗi tải hồ sơ khám sức khỏe: {e}"))?;
-        let body: Value = resp.json().map_err(|e| format!("Lỗi đọc JSON: {e}"))?;
+            .map_err(|_| "Không thể tải danh sách hồ sơ khám sức khỏe.".to_string())?;
+        let body: Value = resp.json().map_err(|_| "Lỗi đọc dữ liệu hồ sơ.".to_string())?;
         let arr = body
             .get("data")
             .or_else(|| body.pointer("/items"))
@@ -262,7 +373,7 @@ impl HcmueClient {
         let resp = self
             .apply_auth(self.http.patch(&url).json(&payload))
             .send()
-            .map_err(|e| format!("Lỗi cập nhật: {e}"))?;
+            .map_err(|_| "Không thể kết nối máy chủ khi lưu hồ sơ.".to_string())?;
         if !resp.status().is_success() {
             let body: Value = resp.json().unwrap_or_else(|_| json!({}));
             return Err(body
@@ -281,9 +392,9 @@ impl HcmueClient {
         let latest = body.get("latestVersion")?.as_str()?.to_string();
         if is_newer_version(&latest, APP_VERSION) {
             let dl = body
-                .pointer("/downloads/windows/installer")
+                .pointer("/downloads/windows/rust_installer")
                 .and_then(|v| v.as_str())
-                .unwrap_or("https://tinhnguyen.tmkhiem.id.vn/downloads/HCMUE-Desktop-Suite-Setup.exe")
+                .unwrap_or("https://tinhnguyen.tmkhiem.id.vn/downloads/HCMUE-Desktop-Rust-Setup.exe")
                 .to_string();
             Some((latest, dl))
         } else {
@@ -419,7 +530,7 @@ pub fn type_unicode_and_enter(text: &str) {
 #[cfg(not(windows))]
 pub fn type_unicode_and_enter(_text: &str) {}
 
-/// Configures crisp Vietnamese font support in egui using Windows system fonts.
+/// Configures crisp Vietnamese font support and HCMUE Light Theme matching PyQt6 desktop apps.
 pub fn configure_vietnamese_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let candidates = [
@@ -446,5 +557,42 @@ pub fn configure_vietnamese_fonts(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(fonts);
-    ctx.set_visuals(egui::Visuals::light());
+    let mut visuals = egui::Visuals::light();
+    visuals.panel_fill = SLATE_BG;
+    visuals.window_fill = Color32::WHITE;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, SLATE_BORDER);
+    visuals.widgets.inactive.rounding = Rounding::same(6.0);
+    visuals.widgets.hovered.rounding = Rounding::same(6.0);
+    visuals.widgets.active.rounding = Rounding::same(6.0);
+    ctx.set_visuals(visuals);
+}
+
+pub fn hcmue_card() -> Frame {
+    Frame::none()
+        .fill(Color32::WHITE)
+        .stroke(Stroke::new(1.0, SLATE_BORDER))
+        .rounding(Rounding::same(12.0))
+        .inner_margin(Margin::same(14.0))
+}
+
+pub fn hcmue_kpi_card(ui: &mut Ui, value: &str, label: &str, color: Color32) {
+    Frame::none()
+        .fill(Color32::WHITE)
+        .stroke(Stroke::new(1.0, SLATE_BORDER))
+        .rounding(Rounding::same(10.0))
+        .inner_margin(Margin::symmetric(10.0, 8.0))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(value).size(18.0).strong().color(color));
+                ui.label(RichText::new(label).size(11.0).color(SLATE_MUTED));
+            });
+        });
+}
+
+pub fn hcmue_primary_btn(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).color(Color32::WHITE).strong())
+            .fill(fill)
+            .rounding(Rounding::same(6.0)),
+    )
 }

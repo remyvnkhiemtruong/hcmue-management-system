@@ -1,4 +1,4 @@
-name: Build Unified Windows Installer (Rust + Python)
+name: Build Windows Installers (Separate Python & Rust Setups)
 
 on:
   workflow_dispatch:
@@ -10,8 +10,8 @@ on:
       - '.github/workflows/build-rust-windows.yml'
 
 jobs:
-  build-unified-windows:
-    name: Build Unified Windows Setup (3 Rust + 3 Python Apps)
+  build-windows-installers:
+    name: Build Separate Python & Rust Windows Installers (x64)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
         with:
           workspaces: rust-desktop
 
-      - name: Build 3 Rust Windows Release Binaries
+      - name: Build 3 Rust Windows Release Binaries (with HCMUE Icon)
         working-directory: rust-desktop
         run: cargo build --release --workspace
 
@@ -38,23 +38,23 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller PyQt6 requests pyscard pyserial openpyxl
 
-      - name: Build 3 Python Windows Executables
+      - name: Build 3 Python Windows Executables (with HCMUE Icon)
         working-directory: attendance-desktop
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name HCMUE-NFC-Portable --add-data "assets;assets" hcmue_nfc_portable.py
-          pyinstaller --noconfirm --onefile --windowed --name HCMUE-KhamSucKhoe-Desktop --add-data "assets;assets" hcmue_health_desktop.py
-          pyinstaller --noconfirm --onefile --windowed --name HCMUE-NhapLieu-KSK --add-data "assets;assets" hcmue_health_entry_desktop.py
+          pyinstaller --noconfirm --onefile --windowed --icon=assets/logo_hcmue.ico --name HCMUE-NFC-Portable --add-data "assets;assets" hcmue_nfc_portable.py
+          pyinstaller --noconfirm --onefile --windowed --icon=assets/logo_hcmue.ico --name HCMUE-KhamSucKhoe-Desktop --add-data "assets;assets" hcmue_health_desktop.py
+          pyinstaller --noconfirm --onefile --windowed --icon=assets/logo_hcmue.ico --name HCMUE-NhapLieu-KSK --add-data "assets;assets" hcmue_health_entry_desktop.py
 
-      - name: Build Unified Windows Installer (Inno Setup)
+      - name: Build Separate Rust & Python Windows Installers (Inno Setup)
         working-directory: rust-desktop/installer
-        run: iscc HCMUE-Desktop-Suite.iss
+        run: |
+          iscc HCMUE-Desktop-Rust.iss
+          iscc HCMUE-Desktop-Python.iss
 
-      - name: Upload Unified Windows Installer
+      - name: Upload Both Windows Installers
         uses: actions/upload-artifact@v4
         with:
-          name: hcmue-unified-windows-installer
+          name: hcmue-windows-installers
           path: |
-            rust-desktop/installer/dist/HCMUE-Desktop-Suite-Setup.exe
-            rust-desktop/target/release/hcmue-nfc-rust.exe
-            rust-desktop/target/release/hcmue-health-rust.exe
-            rust-desktop/target/release/hcmue-health-entry-rust.exe
+            rust-desktop/installer/dist/HCMUE-Desktop-Rust-Setup.exe
+            rust-desktop/installer/dist/HCMUE-Desktop-Python-Setup.exe
