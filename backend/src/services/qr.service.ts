@@ -19,7 +19,10 @@ export async function parseQrContent(
   rawInput: string,
   options?: { skipVinaId?: boolean }
 ): Promise<ParsedQrResult> {
-  const input = String(rawInput ?? '').trim();
+  // Strip control characters (STX/ETX/CR/LF/NUL) sometimes emitted by KAW 2D USB/COM scanners
+  const input = String(rawInput ?? '')
+    .replace(/[\x00-\x1F\x7F]+/g, '')
+    .trim();
   if (!input) {
     return { type: 'INVALID', error: 'Nội dung QR trống' };
   }
@@ -29,11 +32,14 @@ export async function parseQrContent(
     return { type: 'INVALID', error: 'Mã QR không hợp lệ' };
   }
 
+  const lower = input.toLowerCase();
+
   // 1. Check dash-separated Base64 format (from usb_qr.py lines 119-126)
   const dashParts = input.split('-');
-  if (dashParts.length >= 5 && !input.includes('?q=')) {
+  if (dashParts.length >= 5 && !lower.includes('?q=') && !lower.includes('&q=')) {
     try {
-      const part4 = decodeURIComponent(dashParts[4]);
+      let part4 = decodeURIComponent(dashParts[4]).replace(/-/g, '+').replace(/_/g, '/');
+      while (part4.length % 4 !== 0) part4 += '=';
       const decoded = Buffer.from(part4, 'base64').toString('utf-8').trim();
       if (decoded && /^[0-9A-Za-z.]{6,20}$/.test(decoded)) {
         return {
@@ -47,11 +53,15 @@ export async function parseQrContent(
     }
   }
 
-  // 2. Check URL with ?q= parameter (from usb_qr.py lines 134-143)
-  if (input.includes('?q=') || input.includes('&q=')) {
+  // 2. Check URL with ?q= or ?Q= parameter (case-insensitive for Caps Lock on KAW HID scanners)
+  if (lower.includes('?q=') || lower.includes('&q=')) {
     try {
-      const url = new URL(input.startsWith('http') ? input : `https://placeholder.local/${input.replace(/^\//, '')}`);
-      const qParam = url.searchParams.get('q');
+      const url = new URL(
+        lower.startsWith('http://') || lower.startsWith('https://')
+          ? input
+          : `https://placeholder.local/${input.replace(/^\//, '')}`
+      );
+      const qParam = url.searchParams.get('q') || url.searchParams.get('Q');
       if (!qParam || qParam.trim() === '') {
         return { type: 'INVALID', error: 'Tham số q trong QR không hợp lệ' };
       }
@@ -77,7 +87,7 @@ export async function parseQrContent(
     }
   }
 
-  // 3. Direct MSSV (e.g. 48.01.104.001 or 4801104001)
+  // 3. Direct or embedded HCMUE MSSV (e.g. 50.01.104.093 or 5001104093)
   if (/^[0-9]{2}(\.[0-9]{2}\.[0-9]{3}\.[0-9]{3}|[0-9]{8,10})$/.test(input)) {
     return {
       type: 'DIRECT_MSSV',
@@ -85,8 +95,26 @@ export async function parseQrContent(
       source: 'QR_DIRECT',
     };
   }
+  const embeddedMssv = input.match(/\b([0-9]{2}\.[0-9]{2}\.[0-9]{3}\.[0-9]{3})\b/);
+  if (embeddedMssv) {
+    return {
+      type: 'DIRECT_MSSV',
+      studentNo: embeddedMssv[1],
+      source: 'QR_DIRECT',
+    };
+  }
 
-  // 4. Candidate for fixed QR/Barcode in database
+  // 4. Vietnamese CCCD QR code (e.g. 079204012345|...|Name|DOB|Gender|Address|IssueDate)
+  const cccdMatch = input.match(/^(\d{12})\|/);
+  if (cccdMatch) {
+    return {
+      type: 'FIXED_QR',
+      rawParam: cccdMatch[1],
+      source: 'QR_CCCD',
+    };
+  }
+
+  // 5. Candidate for fixed QR/Barcode in database
   return {
     type: 'FIXED_QR',
     rawParam: input,

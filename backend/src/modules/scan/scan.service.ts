@@ -749,11 +749,16 @@ export class ScanService {
         student = qrCard.student;
         source = 'QR_FIXED';
       } else {
-        // Also check students.qrBarcode fallback
+        // Also check students.qrBarcode and CCCD fallback
         student = await prisma.student.findFirst({
-          where: { qrBarcode: parsed.rawParam },
+          where: {
+            OR: [
+              { qrBarcode: parsed.rawParam },
+              ...(parsed.source === 'QR_CCCD' ? [{ cccd: parsed.rawParam }] : []),
+            ],
+          },
         });
-        if (student) source = 'DATABASE';
+        if (student) source = parsed.source === 'QR_CCCD' ? 'QR_CCCD' : 'DATABASE';
       }
     } else if (parsed.studentNo) {
       const normalized = normalizeStudentNo(parsed.studentNo);
