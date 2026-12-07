@@ -311,51 +311,102 @@ class GlobalHidQrHookThread(QThread):
         return pid.value == self._own_pid
 
     def run(self):
-        if not IS_WINDOWS:
-            return
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
+        if IS_WINDOWS:
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            user32.SetWindowsHookExW.argtypes = [ctypes.c_int, LowLevelKeyboardProc, wintypes.HINSTANCE, wintypes.DWORD]
+            user32.SetWindowsHookExW.restype = wintypes.HHOOK
+            user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+            user32.CallNextHookEx.restype = ctypes.c_ssize_t
+            user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+            user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            user32.GetMessageW.restype = wintypes.BOOL
+            user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.PostThreadMessageW.restype = wintypes.BOOL
+            user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+            user32.GetAsyncKeyState.restype = ctypes.c_short
+            kernel32.GetCurrentThreadId.argtypes = []
+            kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+        import kaw_raw_input as kri
         self._thread_id = kernel32.GetCurrentThreadId()
+        self._in_burst = False
+        self._shift_down = False
+        WM_KEYUP = 0x0101
+        WM_SYSKEYUP = 0x0105
 
         def callback(nCode, wParam, lParam):
-            if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+            try:
+                if nCode >= 0:
+                    kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
 
-                # Always pass through our own SendInput Unicode keystrokes!
-                if kb.dwExtraInfo == INJECTED_TAG:
-                    return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
+                    # Always pass through our own SendInput Unicode keystrokes!
+                    if kb.dwExtraInfo == INJECTED_TAG or (kb.flags & 0x10):
+                        return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
 
-                # F9 global hotkey toggles active state
-                if kb.vkCode == VK_F9:
-                    self.hotkey_toggle.emit()
-                    return 1
+                    is_down = wParam in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                    is_up = wParam in (WM_KEYUP, WM_SYSKEYUP)
+                    vk = kb.vkCode
 
-                if self._active and self._swallow_hid and not self._is_own_window_foreground():
-                    ctrl = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
-                    alt = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
-                    win = bool((user32.GetAsyncKeyState(VK_LWIN) | user32.GetAsyncKeyState(VK_RWIN)) & 0x8000)
-                    if not (ctrl or alt or win):
+                    if vk in (kri.VK_SHIFT, kri.VK_LSHIFT, kri.VK_RSHIFT):
+                        self._shift_down = is_down
+                        if self._in_burst:
+                            return 1
+                        return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
+
+                    # F9 global hotkey toggles active state
+                    if is_down and vk == VK_F9:
+                        self.hotkey_toggle.emit()
+                        return 1
+
+                    if self._active and self._swallow_hid:
                         now = time.monotonic()
-                        if self._buf and (now - self._last_ts) > 0.35:
+                        if self._buf and (now - self._last_ts) > 0.12:
                             self._buf = ""
+                            self._in_burst = False
 
-                        if kb.vkCode in (VK_RETURN, 0x09):  # Enter or Tab ends QR burst
-                            payload = self._buf.strip()
-                            self._buf = ""
-                            if len(payload) >= 4:
-                                ts_now = time.time()
-                                if payload != self._last_qr or (ts_now - self._last_emit) >= 2.2:
-                                    self._last_qr = payload
-                                    self._last_emit = ts_now
-                                    self.qr_detected.emit(payload, "KAW QR (USB HID)")
+                        if is_up:
+                            if self._in_burst:
                                 return 1
                             return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
 
-                        ch = self._vk_to_char(kb.vkCode, kb.scanCode)
-                        if ch and len(ch) == 1 and ord(ch) >= 32:
-                            self._buf += ch
-                            self._last_ts = now
-                            return 1  # Swallow raw QR keystroke completely!
+                        if is_down:
+                            ctrl = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
+                            alt = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
+                            win = bool((user32.GetAsyncKeyState(VK_LWIN) | user32.GetAsyncKeyState(VK_RWIN)) & 0x8000)
+                            if not (ctrl or alt or win):
+                                if vk in (VK_RETURN, 0x09):
+                                    if self._in_burst and len(self._buf.strip()) >= 4:
+                                        payload = self._buf.strip()
+                                        self._buf = ""
+                                        self._in_burst = False
+                                        ts_now = time.time()
+                                        if payload != self._last_qr or (ts_now - self._last_emit) >= 2.0:
+                                            self._last_qr = payload
+                                            self._last_emit = ts_now
+                                            self.qr_detected.emit(payload, "KAW_HOOK")
+                                        return 1  # Swallow Enter completely!
+                                    self._buf = ""
+                                    self._in_burst = False
+                                    return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
+
+                                ch = kri.vk_to_char(vk, self._shift_down)
+                                if ch:
+                                    gap = now - self._last_ts if self._buf else 999.0
+                                    self._last_ts = now
+                                    if self._in_burst or (len(self._buf) >= 1 and gap < 0.045):
+                                        self._in_burst = True
+                                        self._buf += ch
+                                        return 1  # Swallow KAW scanner burst completely!
+                                    else:
+                                        # First char: buffer it, let it pass so human typing is never blocked
+                                        self._buf = ch
+                                        self._in_burst = False
+            except Exception:
+                pass
 
             return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
 
@@ -833,8 +884,13 @@ class HealthDesktopWindow(QMainWindow):
         self.qr_thread.qr_status.connect(self._on_qr_status)
         self.qr_thread.start()
 
-        # Direct KAW USB Serial + Qt Main-Thread nativeEvent Raw Input (VID_9901&PID_0301 only — 100% crash-free!)
-        self.hid_hook = None
+        # 64-bit-safe Global HID Hook (runs in background, blocks KAW raw URL 100%, preserves normal keyboard)
+        self.hid_hook = GlobalHidQrHookThread() if IS_WINDOWS else None
+        if self.hid_hook:
+            self.hid_hook.qr_detected.connect(self._on_qr_scanned)
+            self.hid_hook.hotkey_toggle.connect(self._toggle_activate)
+            self.hid_hook.start()
+
         self.kaw_raw_thread = None
         self._kaw_raw_registered = False
         self._kaw_device_cache = {}
@@ -842,6 +898,7 @@ class HealthDesktopWindow(QMainWindow):
         self._kaw_shift = False
         self._kaw_last_qr = ""
         self._kaw_last_ts = 0.0
+        self._last_scan_source = ""
 
     def _build_ui(self):
         central = QWidget()
@@ -1174,13 +1231,16 @@ class HealthDesktopWindow(QMainWindow):
     def _on_nfc_uid(self, uid: str, _reader: str):
         if not self.active:
             return
-        self._last_scan_was_kaw_hid = False
+        self._last_scan_source = "NFC"
         self._dispatch_scan("NFC", uid)
 
     def _on_qr_scanned(self, qr_text: str, source: str):
         if not self.active:
             return
-        self._last_scan_was_kaw_hid = (source == "KAW_RAW")
+        # If GlobalHidQrHookThread is actively swallowing KAW, ignore duplicate KAW_RAW
+        if source == "KAW_RAW" and self.hid_hook and self.chk_swallow_hid.isChecked():
+            return
+        self._last_scan_source = source
         self._dispatch_scan("QR", qr_text)
 
     def _dispatch_scan(self, mode: str, value: str):
@@ -1204,15 +1264,17 @@ class HealthDesktopWindow(QMainWindow):
             kb_text = res["keyboardText"]
             is_checkout = self.zone_combo.currentData() == "CHECK_OUT"
             if not is_checkout:
-                # If KAW HID leaked raw URL + Enter into Excel/Word, undo/clear it before typing STT-FullName
-                if getattr(self, "_last_scan_was_kaw_hid", False) and self.chk_swallow_hid.isChecked() and sys.platform == "win32":
+                # Erase the 1st trigger character ('h') that passed before burst detection kicked in
+                if getattr(self, "_last_scan_source", "") == "KAW_HOOK" and IS_WINDOWS:
                     try:
-                        # Send Up + Delete (clears previous Excel cell) or Ctrl+Z
                         user32 = ctypes.windll.user32
-                        for vk in (0x26, 0x2E):  # VK_UP, VK_DELETE
-                            user32.keybd_event(vk, 0, 0, 0)
-                            user32.keybd_event(vk, 0, 2, 0)
-                            time.sleep(0.02)
+                        bs_down = INPUT(type=INPUT_KEYBOARD)
+                        bs_down.union.ki = KEYBDINPUT(0x08, 0, 0, 0, INJECTED_TAG)  # VK_BACK
+                        bs_up = INPUT(type=INPUT_KEYBOARD)
+                        bs_up.union.ki = KEYBDINPUT(0x08, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG)
+                        arr = (INPUT * 2)(bs_down, bs_up)
+                        user32.SendInput(2, ctypes.byref(arr), ctypes.sizeof(INPUT))
+                        time.sleep(0.015)
                     except Exception:
                         pass
                 # Type STT-FullName + Enter via Windows Unicode SendInput
