@@ -8,6 +8,7 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 pcsc = "2.9"
+serialport = "4.7"
 egui = "0.29"
 eframe = "0.29"
 chrono = "0.4"

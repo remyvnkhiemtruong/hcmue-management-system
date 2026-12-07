@@ -3,9 +3,9 @@
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Rounding, Stroke};
 use hcmue_core::{
     configure_vietnamese_fonts, hcmue_card, hcmue_kpi_card, hcmue_primary_btn, load_app_icon,
-    spawn_nfc_reader, HcmueClient, ScanOutcome, SessionItem, SummaryData, APP_VERSION,
-    COPYRIGHT_TEXT, DEFAULT_SERVER, HCMUE_AMBER, HCMUE_EMERALD, HCMUE_NAVY, HCMUE_RED, HCMUE_TEAL,
-    SLATE_MUTED, SLATE_TEXT,
+    spawn_nfc_reader, spawn_qr_serial_reader, HcmueClient, ScanOutcome, SessionItem, SummaryData,
+    APP_VERSION, COPYRIGHT_TEXT, DEFAULT_SERVER, HCMUE_AMBER, HCMUE_EMERALD, HCMUE_NAVY, HCMUE_RED,
+    HCMUE_TEAL, SLATE_MUTED, SLATE_TEXT,
 };
 use std::sync::mpsc::{self, Receiver};
 
@@ -29,6 +29,8 @@ struct NfcApp {
     search_query: String,
     filter_mode: usize, // 0 = Tất cả, 1 = Đủ Vào/Ra, 2 = Thiếu Ra
     nfc_rx: Receiver<String>,
+    qr_rx: Receiver<String>,
+    hid_buf: String,
     update_banner: Option<(String, String)>,
 }
 
@@ -37,6 +39,8 @@ impl NfcApp {
         configure_vietnamese_fonts(&cc.egui_ctx);
         let (tx, rx) = mpsc::channel();
         spawn_nfc_reader(tx);
+        let (qr_tx, qr_rx) = mpsc::channel();
+        spawn_qr_serial_reader(qr_tx);
         let client = HcmueClient::new(DEFAULT_SERVER);
         let update_banner = client.check_latest_version();
         Self {
@@ -59,6 +63,8 @@ impl NfcApp {
             search_query: String::new(),
             filter_mode: 0,
             nfc_rx: rx,
+            qr_rx,
+            hid_buf: String::new(),
             update_banner,
         }
     }
@@ -117,7 +123,32 @@ impl eframe::App for NfcApp {
             if let Ok(uid) = self.nfc_rx.try_recv() {
                 self.perform_scan("NFC", &uid);
             }
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            if let Ok(qr_code) = self.qr_rx.try_recv() {
+                self.perform_scan("QR", &qr_code);
+            }
+            // Continuous HID USB QR scanner capture even when input box is not focused
+            if !ctx.wants_keyboard_input() {
+                let mut submitted_hid: Option<String> = None;
+                ctx.input(|i| {
+                    for ev in &i.events {
+                        match ev {
+                            egui::Event::Text(t) => self.hid_buf.push_str(t),
+                            egui::Event::Key { key: egui::Key::Enter, pressed: true, .. } => {
+                                let s = self.hid_buf.trim().to_string();
+                                self.hid_buf.clear();
+                                if s.len() >= 6 {
+                                    submitted_hid = Some(s);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+                if let Some(code) = submitted_hid {
+                    self.perform_scan("QR", &code);
+                }
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
 
         // Top Navy Header Bar (identical to Python PyQt6)

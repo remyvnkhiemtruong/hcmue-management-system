@@ -429,6 +429,64 @@ pub fn is_newer_version(remote: &str, local: &str) -> bool {
     false
 }
 
+/// Spawns a background USB Serial (Virtual COM) reader for KAW 2D QR scanners.
+/// Automatically discovers USB serial ports, reads continuous lines, and emits QR strings.
+pub fn spawn_qr_serial_reader(tx: Sender<String>) {
+    thread::spawn(move || {
+        let mut last_qr = String::new();
+        let mut last_time = Instant::now() - Duration::from_secs(5);
+        loop {
+            if let Ok(ports) = serialport::available_ports() {
+                for p in ports {
+                    if let serialport::SerialPortType::UsbPort(_) = p.port_type {
+                        if let Ok(mut port) = serialport::new(&p.port_name, 9600)
+                            .timeout(Duration::from_millis(250))
+                            .open()
+                        {
+                            let mut buf = Vec::new();
+                            let mut byte = [0u8; 256];
+                            loop {
+                                match port.read(&mut byte) {
+                                    Ok(n) if n > 0 => {
+                                        buf.extend_from_slice(&byte[..n]);
+                                        while let Some(pos) = buf.iter().position(|&b| b == b'\n' || b == b'\r') {
+                                            let line = String::from_utf8_lossy(&buf[..pos]).trim().to_string();
+                                            buf.drain(..=pos);
+                                            if line.len() >= 4
+                                                && (line != last_qr || last_time.elapsed() > Duration::from_secs(2))
+                                            {
+                                                last_qr = line.clone();
+                                                last_time = Instant::now();
+                                                let _ = tx.send(line);
+                                            }
+                                        }
+                                    }
+                                    Ok(_) => {}
+                                    Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                                        if !buf.is_empty() {
+                                            let line = String::from_utf8_lossy(&buf).trim().to_string();
+                                            buf.clear();
+                                            if line.len() >= 4
+                                                && (line != last_qr || last_time.elapsed() > Duration::from_secs(2))
+                                            {
+                                                last_qr = line.clone();
+                                                last_time = Instant::now();
+                                                let _ = tx.send(line);
+                                            }
+                                        }
+                                    }
+                                    Err(_) => break,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
 /// Spawns a background PC/SC NFC reader polling thread that emits uppercase hex UIDs.
 pub fn spawn_nfc_reader(tx: Sender<String>) {
     thread::spawn(move || {
