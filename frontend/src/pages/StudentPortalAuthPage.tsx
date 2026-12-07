@@ -17,6 +17,7 @@ import {
 import { api } from '../services/api';
 import { formatDateVN, vnLabel } from '../utils/format';
 import { toast } from 'sonner';
+import FirstLoginPasswordModal from '../components/FirstLoginPasswordModal';
 
 export default function StudentPortalAuthPage() {
   const navigate = useNavigate();
@@ -104,6 +105,13 @@ export default function StudentPortalAuthPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <FirstLoginPasswordModal
+        open={Boolean(me?.student && !me.student.hasCustomPassword)}
+        endpoint="/auth/student/change-password"
+        accountLabel={me?.student ? `${me.student.fullName} (${me.student.studentNo})` : undefined}
+        onSuccess={() => loadMe()}
+        onLogout={handleLogout}
+      />
       {/* Top Navigation */}
       <header className="sticky top-0 z-20 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-3">

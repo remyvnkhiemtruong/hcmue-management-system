@@ -31,6 +31,7 @@ import { api } from '../services/api';
 import { toast } from 'sonner';
 import AttendanceSessionModal from '../components/AttendanceSessionModal';
 import AdminProfileModal, { AdminProfile } from '../components/AdminProfileModal';
+import FirstLoginPasswordModal from '../components/FirstLoginPasswordModal';
 
 interface NavGroup {
   label: string;
@@ -437,6 +438,13 @@ export default function AdminLayout() {
         admin={admin}
         onClose={() => setProfileModalOpen(false)}
         onUpdated={(updated) => setAdmin(updated)}
+      />
+      <FirstLoginPasswordModal
+        open={Boolean(admin?.mustChangePassword)}
+        endpoint="/auth/change-password"
+        accountLabel={admin ? `${admin.fullName} (${admin.username})` : undefined}
+        onSuccess={() => setAdmin((prev) => (prev ? { ...prev, mustChangePassword: false } : prev))}
+        onLogout={handleLogout}
       />
     </div>
   );

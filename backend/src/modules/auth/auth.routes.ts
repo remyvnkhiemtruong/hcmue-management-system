@@ -138,6 +138,7 @@ router.post('/login', async (req, res) => {
         department: student.department,
         cohort: student.cohort,
         permissions: safeStPerms,
+        mustChangePassword: !student.passwordHash,
       },
     });
     return;
@@ -200,6 +201,7 @@ router.patch('/profile', requireAdmin, async (req, res) => {
         department: true,
         phone: true,
         permissions: true,
+        passwordHash: true,
       },
     });
     const { canManageRooms: _omitProfileRm, ...safeProfilePerms } =
@@ -218,7 +220,7 @@ router.patch('/profile', requireAdmin, async (req, res) => {
         department: updatedStudent.department,
         email: `${updatedStudent.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
         phone: updatedStudent.phone,
-        mustChangePassword: false,
+        mustChangePassword: !updatedStudent.passwordHash,
         isDelegatedStudent: true,
       },
     });
@@ -263,6 +265,34 @@ router.post('/change-password', requireAdmin, async (req, res) => {
   const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Mật khẩu không hợp lệ' });
+    return;
+  }
+
+  if (req.admin!.isDelegatedStudent) {
+    const student = await prisma.student.findUnique({ where: { id: req.admin!.id } });
+    if (!student) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+      return;
+    }
+    const curPw = parsed.data.currentPassword.trim();
+    const newPw = parsed.data.newPassword.trim();
+    const valid = student.passwordHash
+      ? await bcrypt.compare(curPw, student.passwordHash)
+      : curPw === student.studentNoNormalized || curPw === student.studentNo;
+    if (!valid) {
+      res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
+      return;
+    }
+    if (newPw === curPw || newPw === student.studentNo || newPw === student.studentNoNormalized) {
+      res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại và MSSV' });
+      return;
+    }
+    const newHash = await bcrypt.hash(newPw, 12);
+    await prisma.student.update({
+      where: { id: student.id },
+      data: { passwordHash: newHash },
+    });
+    res.json({ success: true, message: 'Kích hoạt tài khoản và đổi mật khẩu thành công' });
     return;
   }
 
@@ -685,6 +715,10 @@ router.post('/student/change-password', async (req, res) => {
 
     if (!validCurrent) {
       res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
+      return;
+    }
+    if (newPassword === student.studentNo || newPassword === student.studentNoNormalized) {
+      res.status(400).json({ success: false, message: 'Mật khẩu mới không được trùng với MSSV' });
       return;
     }
 

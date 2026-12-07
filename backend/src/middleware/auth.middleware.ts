@@ -98,6 +98,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
         position: true,
         phone: true,
         permissions: true,
+        passwordHash: true,
       },
     });
     if (!student) {
@@ -117,7 +118,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       department: student.department,
       email: `${student.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
       phone: student.phone || null,
-      mustChangePassword: false,
+      mustChangePassword: !student.passwordHash,
       isDelegatedStudent: true,
     };
     next();
