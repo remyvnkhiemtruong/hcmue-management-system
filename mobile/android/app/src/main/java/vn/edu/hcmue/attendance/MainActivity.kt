@@ -20,6 +20,8 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -224,6 +226,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         serverUrl = prefs.getString("server_url", defaultServer) ?: defaultServer
         deviceToken = prefs.getString("device_token", null)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
@@ -250,6 +253,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     override fun onResume() {
         super.onResume()
+        updateNfcStatusLabel()
         nfcAdapter?.enableReaderMode(
             this,
             this,
@@ -271,12 +275,23 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun cardBg(fillHex: String, strokeHex: String, radiusDp: Int = 12): GradientDrawable {
+    private fun cardBg(fillHex: String, strokeHex: String, radiusDp: Int = 14, strokeDp: Int = 1): GradientDrawable {
         return GradientDrawable().apply {
             setColor(Color.parseColor(fillHex))
-            setStroke(dp(1), Color.parseColor(strokeHex))
+            setStroke(dp(strokeDp), Color.parseColor(strokeHex))
             cornerRadius = dp(radiusDp).toFloat()
         }
+    }
+
+    private fun stylePillButton(btn: Button, fillHex: String, strokeHex: String, textHex: String, radiusDp: Int = 10) {
+        btn.isAllCaps = false
+        btn.stateListAnimator = null
+        btn.minHeight = 0
+        btn.minimumHeight = 0
+        btn.minWidth = 0
+        btn.minimumWidth = 0
+        btn.background = cardBg(fillHex, strokeHex, radiusDp)
+        btn.setTextColor(Color.parseColor(textHex))
     }
 
     private fun normalizeVn(raw: String): String {
@@ -416,8 +431,8 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             try {
                 val req = Request.Builder().url(apkUrl).get().build()
                 httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
-                    val body = resp.body ?: throw Exception("Không có dữ liệu APK")
+                    if (!resp.isSuccessful) throw Exception("Máy chủ không phản hồi")
+                    val body = resp.body ?: throw Exception("Không có tệp cài đặt")
                     val total = body.contentLength()
                     val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: cacheDir
                     val outFile = File(dir, "hcmue-update-$version.apk")
@@ -449,16 +464,16 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             startActivity(installIntent)
-                        } catch (e: Exception) {
-                            Toast.makeText(this, "Không thể mở trình cài đặt: ${e.message}", Toast.LENGTH_LONG).show()
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "Không thể mở trình cài đặt. Đang chuyển sang trình duyệt...", Toast.LENGTH_LONG).show()
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
                         }
                     }
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 uiHandler.post {
                     dlg.dismiss()
-                    Toast.makeText(this, "Lỗi tải bản cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Không thể tải bản cập nhật. Vui lòng thử lại sau.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -476,8 +491,9 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         // Header Card
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = cardBg("#FFFFFF", "#E2E8F0")
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = cardBg("#FFFFFF", "#E2E8F0", 14)
+            elevation = dp(1).toFloat()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -490,33 +506,66 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             setTextColor(Color.parseColor("#0F172A"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val btnUpdate = Button(this).apply {
-            text = "Cập nhật"
-            isAllCaps = false
-            textSize = 12f
-            setOnClickListener { checkForUpdate(manual = true) }
-        }
-        val btnAuth = Button(this).apply {
-            text = "Tài khoản"
-            isAllCaps = false
-            textSize = 12f
-            setOnClickListener { showAuthDialog() }
+        val verBadge = TextView(this).apply {
+            text = "v$appVersion"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#1E3A5F"))
+            background = cardBg("#EFF6FF", "#BFDBFE", 8)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
         }
         titleRow.addView(title)
-        titleRow.addView(btnUpdate)
-        titleRow.addView(btnAuth)
+        titleRow.addView(verBadge)
         header.addView(titleRow)
 
         lblAccount = TextView(this).apply {
             text = "Chưa đăng nhập"
             textSize = 12f
             setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, dp(4), 0, dp(8))
         }
         header.addView(lblAccount)
 
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnUpdate = Button(this).apply {
+            text = "Cập nhật"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            stylePillButton(this, "#FFFFFF", "#CBD5E1", "#1E3A5F", 10)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            ).apply { marginEnd = dp(8) }
+            setOnClickListener { checkForUpdate(manual = true) }
+        }
+        val btnAuth = Button(this).apply {
+            text = "Tài khoản"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            stylePillButton(this, "#1E3A5F", "#1E3A5F", "#FFFFFF", 10)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            )
+            setOnClickListener { showAuthDialog() }
+        }
+        actionRow.addView(btnUpdate)
+        actionRow.addView(btnAuth)
+        header.addView(actionRow)
+
         lblNfcStatus = TextView(this).apply {
             textSize = 12f
-            setPadding(0, dp(4), 0, 0)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
         }
         header.addView(lblNfcStatus)
         root.addView(header)
@@ -636,6 +685,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         // Manual MSSV entry
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -645,19 +695,29 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
             hint = "Hoặc nhập MSSV..."
             textSize = 14f
             setSingleLine(true)
-            background = cardBg("#FFFFFF", "#CBD5E1", 8)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            background = cardBg("#FFFFFF", "#CBD5E1", 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitManualMssv()
+                    true
+                } else {
+                    false
+                }
+            }
         }
         val btnScan = Button(this).apply {
             text = "Điểm danh"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = cardBg("#0F766E", "#0F766E", 8)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            stylePillButton(this, "#0F766E", "#0F766E", "#FFFFFF", 10)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(46)
             ).apply { marginStart = dp(8) }
             setOnClickListener { submitManualMssv() }
         }
@@ -699,13 +759,21 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         resultCard.addView(lblResultDetail)
         root.addView(resultCard)
 
-        // Live Stats Bar (NO volunteer approval button!)
+        // Live Stats Bar
         lblStats = TextView(this).apply {
             text = "Chưa có dữ liệu điểm danh"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1E293B"))
-            setPadding(dp(4), dp(12), dp(4), dp(8))
+            setTextColor(Color.parseColor("#1E3A5F"))
+            background = cardBg("#EFF6FF", "#BFDBFE", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(12)
+                bottomMargin = dp(8)
+            }
         }
         root.addView(lblStats)
 
@@ -807,8 +875,11 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
         btnPrevPage = Button(this).apply {
             text = "‹ Trước"
-            isAllCaps = false
             textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            stylePillButton(this, "#FFFFFF", "#CBD5E1", "#1E3A5F", 10)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40))
             setOnClickListener {
                 if (summaryPage > 1) {
                     summaryPage--
@@ -826,8 +897,11 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
         btnNextPage = Button(this).apply {
             text = "Sau ›"
-            isAllCaps = false
             textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            stylePillButton(this, "#FFFFFF", "#CBD5E1", "#1E3A5F", 10)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40))
             setOnClickListener {
                 summaryPage++
                 renderSummaryPage()
@@ -848,11 +922,11 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         root.addView(historyContainer)
 
         val footer = TextView(this).apply {
-            text = "© Copyright 2026 by Truong Minh Khiem"
+            text = "© Copyright 2026 by Truong Minh Khiem • v$appVersion"
             textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, dp(16), 0, dp(4))
+            setPadding(0, dp(18), 0, dp(8))
         }
         root.addView(footer)
 
@@ -1024,11 +1098,15 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         val active = sess.rounds.firstOrNull { it.id == selectedRoundId }
         val isOut = active != null && isRoundCheckOut(active)
         if (isOut) {
+            btnRoundIn.text = "Đầu ca (Vào)"
+            btnRoundOut.text = "✓ Cuối ca (Ra)"
             btnRoundIn.background = cardBg("#FFFFFF", "#CBD5E1", 10)
             btnRoundIn.setTextColor(Color.parseColor("#475569"))
-            btnRoundOut.background = cardBg("#4F46E5", "#4F46E5", 10)
+            btnRoundOut.background = cardBg("#0F766E", "#0F766E", 10)
             btnRoundOut.setTextColor(Color.WHITE)
         } else {
+            btnRoundIn.text = "✓ Đầu ca (Vào)"
+            btnRoundOut.text = "Cuối ca (Ra)"
             btnRoundIn.background = cardBg("#1E3A5F", "#1E3A5F", 10)
             btnRoundIn.setTextColor(Color.WHITE)
             btnRoundOut.background = cardBg("#FFFFFF", "#CBD5E1", 10)
@@ -1042,12 +1120,15 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         if (adapter == null) {
             lblNfcStatus.text = "● NFC: Thiết bị không hỗ trợ NFC"
             lblNfcStatus.setTextColor(Color.parseColor("#64748B"))
+            lblNfcStatus.background = cardBg("#F1F5F9", "#CBD5E1", 99)
         } else if (!adapter.isEnabled) {
-            lblNfcStatus.text = "● NFC: Đang tắt (hãy bật NFC trong Cài đặt)"
-            lblNfcStatus.setTextColor(Color.parseColor("#D97706"))
+            lblNfcStatus.text = "● NFC: Đang tắt — hãy bật trong Cài đặt"
+            lblNfcStatus.setTextColor(Color.parseColor("#B45309"))
+            lblNfcStatus.background = cardBg("#FEF3C7", "#FCD34D", 99)
         } else {
             lblNfcStatus.text = "● NFC: Sẵn sàng quét thẻ sinh viên"
-            lblNfcStatus.setTextColor(Color.parseColor("#059669"))
+            lblNfcStatus.setTextColor(Color.parseColor("#047857"))
+            lblNfcStatus.background = cardBg("#ECFDF5", "#A7F3D0", 99)
         }
     }
 
@@ -1223,7 +1304,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                     uiHandler.post {
                         sessionsList.clear()
                         sessionsList.addAll(parsed)
-                        lblOpenCount.text = "Đang mở: $openCount / Tổng: ${parsed.size} buổi ($now)"
+                        lblOpenCount.text = "Đang mở: $openCount buổi (cập nhật $now)"
                         btnPickSession.text = "Chọn buổi điểm danh (${parsed.size})..."
 
                         if (parsed.isNotEmpty()) {
@@ -1481,8 +1562,14 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         lblResultDetail.text = message
 
         val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val statusVi = when (status) {
+            "SUCCESS", "RECORDED" -> "Thành công"
+            "DUPLICATE" -> "Đã điểm danh"
+            "MISSING_CHECK_IN" -> "Chưa vào ca"
+            else -> if (ok) "Thành công" else "Không thành công"
+        }
         val row = TextView(this).apply {
-            text = "[$timeStr] [$mode] $studentNo — $fullName ($status)\n   $message"
+            text = "[$timeStr] [$mode] $studentNo — $fullName ($statusVi)\n   $message"
             textSize = 12f
             setTextColor(Color.parseColor("#1E293B"))
             setPadding(0, dp(6), 0, dp(6))

@@ -98,7 +98,7 @@ class KeepAliveService : Service() {
                 "Giữ kết nối HCMUE",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Duy trì kết nối phiên điểm danh với máy chủ ngay cả khi đóng ứng dụng"
+                description = "Duy trì kết nối điểm danh khi chạy nền"
                 setShowBadge(false)
             }
             val nm = getSystemService(NotificationManager::class.java)
