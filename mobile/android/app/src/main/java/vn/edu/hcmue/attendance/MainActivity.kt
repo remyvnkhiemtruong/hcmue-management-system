@@ -1,11 +1,15 @@
 ﻿package vn.edu.hcmue.attendance
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
@@ -479,6 +483,31 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         }
     }
 
+    private fun openQrScanner() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 2001)
+            return
+        }
+        val sess = currentSession()
+        val round = sess?.rounds?.firstOrNull { it.id == selectedRoundId }
+        val intent = Intent(this, QrScannerActivity::class.java).apply {
+            putExtra("sessionId", selectedSessionId)
+            putExtra("roundId", selectedRoundId)
+            putExtra("sessionName", sess?.name ?: "Chưa chọn buổi")
+            putExtra("roundName", round?.roundName ?: "")
+        }
+        startActivity(intent)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2001 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            openQrScanner()
+        } else if (requestCode == 2001) {
+            Toast.makeText(this, "Cần cấp quyền Camera để quét mã QR.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun buildMainUi(): View {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F8FAFC"))
@@ -724,6 +753,20 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         inputRow.addView(inputCode)
         inputRow.addView(btnScan)
         sessCard.addView(inputRow)
+
+        val btnQrScan = Button(this).apply {
+            text = "Quét mã QR liên tục (Thẻ SV & CCCD)"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            stylePillButton(this, "#1E3A5F", "#1E3A5F", "#FFFFFF", 10)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(46)
+            ).apply { topMargin = dp(8) }
+            setOnClickListener { openQrScanner() }
+        }
+        sessCard.addView(btnQrScan)
         root.addView(sessCard)
 
         // Result Card
