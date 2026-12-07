@@ -198,19 +198,11 @@ export default function StudentPortalAuthPage() {
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    {a.shiftCount > 0 && (
-                      <Link
-                        to={`/shift-register/${a.id}`}
-                        className="px-3 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold"
-                      >
-                        Đăng ký Ca
-                      </Link>
-                    )}
                     <Link
-                      to={`/register/${a.id}`}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold text-slate-700 dark:text-slate-200"
+                      to={a.shiftCount > 0 ? `/shift-register/${a.id}` : `/register/${a.id}`}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold"
                     >
-                      Đăng ký
+                      {a.shiftCount > 0 ? 'Đăng ký & chọn lịch' : 'Đăng ký'}
                     </Link>
                   </div>
                 </div>

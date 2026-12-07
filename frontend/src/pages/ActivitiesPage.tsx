@@ -368,12 +368,13 @@ export default function ActivitiesPage() {
                   <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                     <button
                       onClick={() => {
-                        const url = `${window.location.origin}/register/${a.id}`;
+                        const hasShifts = (a._count?.shifts || a.shiftCount || 0) > 0;
+                        const url = `${window.location.origin}${hasShifts ? '/shift-register/' : '/register/'}${a.id}`;
                         navigator.clipboard?.writeText(url);
                         toast.success('Đã sao chép liên kết đăng ký');
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
-                      title="Sao chép liên kết đăng ký tình nguyện"
+                      title="Sao chép liên kết đăng ký"
                     >
                       Liên kết ĐK
                     </button>
@@ -383,17 +384,6 @@ export default function ActivitiesPage() {
                       title="Cấu hình lịch ca Sáng/Chiều"
                     >
                       Lịch ca
-                    </button>
-                    <button
-                      onClick={() => {
-                        const url = `${window.location.origin}/shift-register/${a.id}`;
-                        navigator.clipboard?.writeText(url);
-                        toast.success('Đã sao chép liên kết đăng ký ca');
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium transition"
-                      title="Sao chép liên kết đăng ký theo ca"
-                    >
-                      Liên kết ca
                     </button>
                     <Link
                       to={`/admin/activities/${a.id}`}

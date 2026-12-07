@@ -159,16 +159,15 @@ export default function ActivityDetailPage() {
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => copyLink(`/register/${activity.id}`, 'liên kết đăng ký')}
+            onClick={() =>
+              copyLink(
+                shifts.length > 0 ? `/shift-register/${activity.id}` : `/register/${activity.id}`,
+                'liên kết đăng ký'
+              )
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
           >
             <Copy className="w-3.5 h-3.5" /> Sao chép liên kết đăng ký
-          </button>
-          <button
-            onClick={() => copyLink(`/shift-register/${activity.id}`, 'liên kết đăng ký ca')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium"
-          >
-            <Copy className="w-3.5 h-3.5" /> Sao chép liên kết đăng ký ca
           </button>
           <button
             onClick={handleDeleteActivity}
