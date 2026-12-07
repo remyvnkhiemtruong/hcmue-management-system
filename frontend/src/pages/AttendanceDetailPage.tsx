@@ -253,6 +253,31 @@ export default function AttendanceDetailPage() {
     loadRecords();
   };
 
+  const handleDeleteStudentInSession = async (row: any) => {
+    const label = `${row.fullName || ''} (${row.studentNo || ''})`.trim();
+    if (!window.confirm(`Xác nhận xóa toàn bộ lượt điểm danh của sinh viên ${label} khỏi buổi này?`)) return;
+    const studentRecs = records.filter(
+      (r: any) => r.studentId === row.studentId || r.student?.studentNo === row.studentNo
+    );
+    const idsToDelete: string[] = [];
+    if (row.checkInRecordId) idsToDelete.push(row.checkInRecordId);
+    if (row.checkOutRecordId) idsToDelete.push(row.checkOutRecordId);
+    for (const r of studentRecs) {
+      if (r.id && !idsToDelete.includes(r.id)) idsToDelete.push(r.id);
+    }
+    if (idsToDelete.length === 0) {
+      toast.error('Không tìm thấy bản ghi điểm danh để xóa');
+      return;
+    }
+    try {
+      await Promise.all(idsToDelete.map((rid) => api.delete(`/attendance/records/${rid}`)));
+      toast.success(`Đã xóa sinh viên ${label} khỏi buổi điểm danh`);
+      loadRecords();
+    } catch {
+      toast.error('Không thể xóa bản ghi điểm danh');
+    }
+  };
+
   const checkInRound = session?.rounds?.find((r: any) => !isRoundCheckOut(r));
   const checkOutRound = session?.rounds?.find((r: any) => isRoundCheckOut(r));
 
@@ -802,22 +827,31 @@ export default function AttendanceDetailPage() {
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right">
-                            {row.status === 'MISSING_CHECK_OUT' && checkOutRound && session?.status === 'OPEN' && (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {row.status === 'MISSING_CHECK_OUT' && checkOutRound && session?.status === 'OPEN' && (
+                                <button
+                                  onClick={() => submitScan('MANUAL', row.studentNo, checkOutRound.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#1e3a5f] hover:text-white font-medium transition"
+                                >
+                                  <LogOut className="w-3 h-3" /> Điểm danh ra
+                                </button>
+                              )}
+                              {row.status === 'MISSING_CHECK_IN' && checkInRound && session?.status === 'OPEN' && (
+                                <button
+                                  onClick={() => submitScan('MANUAL', row.studentNo, checkInRound.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#1e3a5f] dark:text-sky-400 hover:bg-[#1e3a5f] hover:text-white font-medium transition"
+                                >
+                                  <LogIn className="w-3 h-3" /> Điểm danh vào
+                                </button>
+                              )}
                               <button
-                                onClick={() => submitScan('MANUAL', row.studentNo, checkOutRound.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#1e3a5f] hover:text-white font-medium transition"
+                                onClick={() => handleDeleteStudentInSession(row)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium transition"
+                                title="Xóa sinh viên khỏi buổi điểm danh"
                               >
-                                <LogOut className="w-3 h-3" /> Điểm danh ra
+                                <Trash2 className="w-3.5 h-3.5" /> Xóa
                               </button>
-                            )}
-                            {row.status === 'MISSING_CHECK_IN' && checkInRound && session?.status === 'OPEN' && (
-                              <button
-                                onClick={() => submitScan('MANUAL', row.studentNo, checkInRound.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#1e3a5f] dark:text-sky-400 hover:bg-[#1e3a5f] hover:text-white font-medium transition"
-                              >
-                                <LogIn className="w-3 h-3" /> Điểm danh vào
-                              </button>
-                            )}
+                            </div>
                           </td>
                         </tr>
                       ))
