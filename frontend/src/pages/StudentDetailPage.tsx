@@ -93,19 +93,25 @@ export default function StudentDetailPage() {
     );
   }
 
+  const isStaff = student?.personType === 'CAN_BO';
+  const backPath = isStaff ? '/admin/staff' : '/admin/students';
+  const backLabel = isStaff ? 'Quay lại danh sách cán bộ' : 'Quay lại danh sách sinh viên';
+  const codeLabel = isStaff ? 'Mã cán bộ' : 'MSSV';
+
   return (
     <div className="space-y-5">
-      <Link to="/admin/students" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-[#1e3a5f] dark:hover:text-sky-400">
-        <ArrowLeft className="w-4 h-4" /> Quay lại danh sách sinh viên
+      <Link to={backPath} className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-[#1e3a5f] dark:hover:text-sky-400">
+        <ArrowLeft className="w-4 h-4" /> {backLabel}
       </Link>
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">{student.fullName}</h1>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 space-x-3">
-            <span>MSSV: <strong className="font-mono text-slate-800 dark:text-slate-200">{student.studentNo}</strong></span>
+            <span>{codeLabel}: <strong className="font-mono text-slate-800 dark:text-slate-200">{student.studentNo}</strong></span>
             <span>Đơn vị: <strong>{student.department || '—'}</strong></span>
-            <span>Khóa: <strong>{student.cohort || '—'}</strong></span>
+            {!isStaff && <span>Khóa: <strong>{student.cohort || '—'}</strong></span>}
+            {isStaff && student.position && <span>Chức vụ: <strong>{student.position}</strong></span>}
           </div>
         </div>
         <div className="flex items-center gap-2.5">
@@ -148,9 +154,13 @@ export default function StudentDetailPage() {
           <form onSubmit={handleSaveInfo} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div><span className="text-slate-500">Họ và tên:</span> <strong className="ml-2">{student.fullName}</strong></div>
-              <div><span className="text-slate-500">MSSV:</span> <strong className="ml-2 font-mono">{student.studentNo}</strong></div>
+              <div><span className="text-slate-500">{codeLabel}:</span> <strong className="ml-2 font-mono">{student.studentNo}</strong></div>
               <div><span className="text-slate-500">Đơn vị:</span> <strong className="ml-2">{student.department || '—'}</strong></div>
-              <div><span className="text-slate-500">Khóa:</span> <strong className="ml-2">{student.cohort || '—'}</strong></div>
+              {isStaff ? (
+                <div><span className="text-slate-500">Chức vụ:</span> <strong className="ml-2">{student.position || '—'}</strong></div>
+              ) : (
+                <div><span className="text-slate-500">Khóa:</span> <strong className="ml-2">{student.cohort || '—'}</strong></div>
+              )}
               <div><span className="text-slate-500">RFID hiện tại:</span> <strong className="ml-2 font-mono">{student.rfid || 'Chưa có'}</strong></div>
               <div><span className="text-slate-500">Cập nhật RFID gần nhất:</span> <strong className="ml-2">{formatDateTimeVN(student.rfidUpdatedAt)}</strong></div>
             </div>
