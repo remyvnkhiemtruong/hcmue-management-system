@@ -59,17 +59,18 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
   },
   {
     id: 'rust-windows-suite',
-    name: 'Bộ cài đặt Windows — Bản Rust (Cả 3 ứng dụng)',
-    platform: 'Windows x64 (Setup .exe)',
+    name: 'Bộ cài đặt Windows hợp nhất (Bản Python & Rust)',
+    platform: 'Windows x64 (1 bộ cài duy nhất)',
     icon: Monitor,
     description:
-      'Bộ cài đặt hoàn chỉnh tích hợp cả 3 ứng dụng viết bằng Rust (Điểm danh NFC, Khám sức khỏe Desktop, Nhập liệu KSK) — gọn nhẹ, khởi động tức thì.',
+      'Một bộ cài duy nhất cho phép bạn tùy chọn cài đặt từng tính năng (Điểm danh NFC & QR, Khám sức khỏe Desktop, Nhập liệu KSK) với cả phiên bản Python và Rust.',
     highlights: [
-      'Trình cài đặt chuẩn Windows có lối tắt Desktop & Start Menu',
-      'Tùy chọn cài đủ cả 3 ứng dụng hoặc từng ứng dụng riêng lẻ',
+      'Hỏi chọn tính năng muốn cài (NFC, Khám sức khỏe, Nhập liệu) ngay trong trình cài đặt',
+      'Hỗ trợ chọn bản Python (đầy đủ) hoặc bản Rust (gọn nhẹ, khởi động tức thì)',
+      'Tự động tạo lối tắt Desktop, Start Menu và trình gỡ cài đặt chuẩn Windows',
     ],
     downloads: [
-      { label: 'Tải bộ cài Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Suite-Setup.exe', url: '/downloads/HCMUE-Desktop-Suite-Setup.exe' },
+      { label: 'Tải bộ cài đặt Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Suite-Setup.exe', url: '/downloads/HCMUE-Desktop-Suite-Setup.exe' },
     ],
   },
   {

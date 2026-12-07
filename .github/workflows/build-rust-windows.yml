@@ -1,4 +1,4 @@
-name: Build Rust Windows Suite & Installer
+name: Build Unified Windows Installer (Rust + Python)
 
 on:
   workflow_dispatch:
@@ -6,11 +6,12 @@ on:
     branches: [main]
     paths:
       - 'rust-desktop/**'
+      - 'attendance-desktop/**'
       - '.github/workflows/build-rust-windows.yml'
 
 jobs:
-  build-rust-windows:
-    name: Build 3 Rust Apps + Inno Setup Installer (Windows x64)
+  build-unified-windows:
+    name: Build Unified Windows Setup (3 Rust + 3 Python Apps)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,14 +28,31 @@ jobs:
         working-directory: rust-desktop
         run: cargo build --release --workspace
 
-      - name: Build Windows Installer (Inno Setup)
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller PyQt6 requests pyscard pyserial openpyxl
+
+      - name: Build 3 Python Windows Executables
+        working-directory: attendance-desktop
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name HCMUE-NFC-Portable --add-data "assets;assets" hcmue_nfc_portable.py
+          pyinstaller --noconfirm --onefile --windowed --name HCMUE-KhamSucKhoe-Desktop --add-data "assets;assets" hcmue_health_desktop.py
+          pyinstaller --noconfirm --onefile --windowed --name HCMUE-NhapLieu-KSK --add-data "assets;assets" hcmue_health_entry_desktop.py
+
+      - name: Build Unified Windows Installer (Inno Setup)
         working-directory: rust-desktop/installer
         run: iscc HCMUE-Desktop-Suite.iss
 
-      - name: Upload Rust Windows Installer & Binaries
+      - name: Upload Unified Windows Installer
         uses: actions/upload-artifact@v4
         with:
-          name: hcmue-rust-windows-suite
+          name: hcmue-unified-windows-installer
           path: |
             rust-desktop/installer/dist/HCMUE-Desktop-Suite-Setup.exe
             rust-desktop/target/release/hcmue-nfc-rust.exe
