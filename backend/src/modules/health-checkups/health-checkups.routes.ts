@@ -255,12 +255,21 @@ router.get('/live-board', async (_req, res) => {
   });
 
   const checkedOutSet = new Set(todayCheckups.map((c) => c.studentNo));
-  const completed: typeof todayCheckups = [];
-  const waitingEntry: typeof todayCheckups = [];
+  const deptRows = checkedOutSet.size
+    ? await prisma.student.findMany({
+        where: { studentNo: { in: Array.from(checkedOutSet) } },
+        select: { studentNo: true, department: true },
+      })
+    : [];
+  const deptByNo = new Map(deptRows.map((d) => [d.studentNo, d.department]));
+
+  const completed: Array<(typeof todayCheckups)[number] & { department: string | null }> = [];
+  const waitingEntry: Array<(typeof todayCheckups)[number] & { department: string | null }> = [];
   for (const c of todayCheckups) {
+    const enriched = { ...c, department: deptByNo.get(c.studentNo) || null };
     const hasData = c.heightCm !== null || c.weightKg !== null || c.lastEditedAt !== null;
-    if (hasData) completed.push(c);
-    else waitingEntry.push(c);
+    if (hasData) completed.push(enriched);
+    else waitingEntry.push(enriched);
   }
 
   // 2. Today's Check-in (Đang khám): students scanned in today's health attendance session who haven't checked out yet

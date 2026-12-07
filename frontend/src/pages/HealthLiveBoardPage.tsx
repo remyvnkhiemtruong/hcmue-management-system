@@ -18,7 +18,7 @@ const FIREWORK_PARTICLES = Array.from({ length: 28 }, (_, i) => {
 export default function HealthLiveBoardPage() {
   const [data, setData] = useState<any>(null);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('vi-VN'));
-  const [celebration, setCelebration] = useState<{ fullName: string; studentNo: string; stt?: number | null } | null>(null);
+  const [celebration, setCelebration] = useState<{ fullName: string; studentNo: string; department?: string | null } | null>(null);
   const seenCheckedOutRef = useRef<Set<string> | null>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -33,7 +33,7 @@ export default function HealthLiveBoardPage() {
         const newlyDone = list.find((x) => !seenCheckedOutRef.current!.has(x.studentNo));
         list.forEach((x) => seenCheckedOutRef.current!.add(x.studentNo));
         if (newlyDone) {
-          setCelebration({ fullName: newlyDone.fullName, studentNo: newlyDone.studentNo, stt: newlyDone.stt });
+          setCelebration({ fullName: newlyDone.fullName, studentNo: newlyDone.studentNo, department: newlyDone.department });
           if (timerRef.current) window.clearTimeout(timerRef.current);
           timerRef.current = window.setTimeout(() => setCelebration(null), 4000);
         }
@@ -119,12 +119,16 @@ export default function HealthLiveBoardPage() {
             </div>
 
             <div className="relative text-3xl sm:text-4xl font-extrabold text-[#1e3a5f] tracking-tight">
-              {celebration.stt ? <span className="text-emerald-600 mr-2">#{celebration.stt}</span> : null}
               {celebration.fullName}
             </div>
-            <div className="relative text-lg font-mono font-semibold text-slate-500 mt-1.5">
+            <div className="relative text-lg font-mono font-semibold text-slate-600 mt-1.5">
               MSSV: {celebration.studentNo}
             </div>
+            {celebration.department && (
+              <div className="relative text-base font-semibold text-emerald-700 mt-1">
+                {celebration.department}
+              </div>
+            )}
           </div>
         </div>
       )}
