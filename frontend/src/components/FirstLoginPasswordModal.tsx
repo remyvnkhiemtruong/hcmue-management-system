@@ -26,10 +26,12 @@ export default function FirstLoginPasswordModal({
 
   if (!open) return null;
 
+  const isStudentEndpoint = endpoint === '/auth/student/change-password';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentPassword.trim()) {
-      toast.error('Vui lòng nhập mật khẩu hiện tại (mặc định là MSSV)');
+      toast.error(isStudentEndpoint ? 'Vui lòng nhập mật khẩu hiện tại (mặc định là MSSV)' : 'Vui lòng nhập mật khẩu hiện tại');
       return;
     }
     if (newPassword.trim().length < 8) {
@@ -75,12 +77,12 @@ export default function FirstLoginPasswordModal({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-            Đây là lần đăng nhập đầu tiên của bạn. Vui lòng đổi mật khẩu mặc định (MSSV) sang mật khẩu mới tối thiểu <strong>8 ký tự</strong> để kích hoạt và sử dụng hệ thống.
+            Đây là lần đăng nhập đầu tiên của bạn. Vui lòng đổi mật khẩu mặc định{isStudentEndpoint ? ' (MSSV)' : ''} sang mật khẩu mới tối thiểu <strong>8 ký tự</strong> để kích hoạt và sử dụng hệ thống.
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Mật khẩu hiện tại (mặc định là MSSV)
+              {isStudentEndpoint ? 'Mật khẩu hiện tại (mặc định là MSSV)' : 'Mật khẩu hiện tại'}
             </label>
             <input
               type={showPw ? 'text' : 'password'}
@@ -95,7 +97,7 @@ export default function FirstLoginPasswordModal({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Mật khẩu mới (tối thiểu 8 ký tự, khác MSSV)
+              {isStudentEndpoint ? 'Mật khẩu mới (tối thiểu 8 ký tự, khác MSSV)' : 'Mật khẩu mới (tối thiểu 8 ký tự)'}
             </label>
             <div className="relative">
               <input

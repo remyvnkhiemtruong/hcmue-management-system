@@ -478,16 +478,16 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
   const search = String(req.query.search || '').trim();
+  const personType = String(req.query.personType || 'SINH_VIEN').toUpperCase() === 'CAN_BO' ? 'CAN_BO' : 'SINH_VIEN';
 
-  const where = search
-    ? {
-        OR: [
-          { studentNo: { contains: search, mode: 'insensitive' as const } },
-          { fullName: { contains: search, mode: 'insensitive' as const } },
-          { department: { contains: search, mode: 'insensitive' as const } },
-        ],
-      }
-    : {};
+  const where: any = { personType };
+  if (search) {
+    where.OR = [
+      { studentNo: { contains: search, mode: 'insensitive' as const } },
+      { fullName: { contains: search, mode: 'insensitive' as const } },
+      { department: { contains: search, mode: 'insensitive' as const } },
+    ];
+  }
 
   const [total, students] = await Promise.all([
     prisma.student.count({ where }),
@@ -501,6 +501,7 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
         studentNo: true,
         fullName: true,
         department: true,
+        position: true,
         cohort: true,
         passwordHash: true,
         permissions: true,
@@ -518,6 +519,7 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
         username: s.studentNo,
         fullName: s.fullName,
         department: s.department,
+        position: s.position,
         cohort: s.cohort,
         isActivated: Boolean(s.passwordHash),
         isLocked: Boolean(perms.isLocked),

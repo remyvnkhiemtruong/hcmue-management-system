@@ -18,7 +18,7 @@ import systemRoutes from './modules/system/system.routes';
 import roomsRoutes from './modules/rooms/rooms.routes';
 import healthCheckupsRoutes from './modules/health-checkups/health-checkups.routes';
 import { ExportService } from './modules/export/export.service';
-import { requireAdmin } from './middleware/auth.middleware';
+import { requireAdmin, requireRealAdmin } from './middleware/auth.middleware';
 
 export function createApp() {
   const app = express();
@@ -115,7 +115,7 @@ export function createApp() {
   app.use('/api/students/public', publicLookupLimiter);
   app.use('/api/activities/public/my-registrations', publicLookupLimiter);
   app.use('/api/auth', authRoutes);
-  app.get('/api/students/export', requireAdmin, async (_req, res) => {
+  app.get('/api/students/export', requireAdmin, requireRealAdmin, async (_req, res) => {
     const buffer = await ExportService.exportStudents();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="danh-sach-sinh-vien-hcmue.xlsx"');
@@ -135,30 +135,30 @@ export function createApp() {
     const baseUrl = (process.env.APP_URL || 'https://tinhnguyen.tmkhiem.id.vn').replace(/\/+$/, '');
     res.json({
       success: true,
-      latestVersion: '1.3.6',
+      latestVersion: '1.3.7',
       releaseDate: '2026-12-07',
       releaseNotes:
-        'Thống nhất toàn bộ hệ thống v1.3.6: quét QR liên tục màn hình dọc trên Android, kết nối trực tiếp máy quét QR KAW liên tục trên Desktop, tự động lưu mã QR vào database, tách riêng Sinh viên & Cán bộ.',
+        'Phiên bản v1.3.7: Cố định chữ ký số APK (cập nhật đè mượt mà), tách riêng hoàn toàn Cán bộ & Sinh viên, khóa chỉ đọc RFID/QR, nâng cấp bảo mật phân quyền và sửa lỗi toàn diện trên 5 nền tảng.',
       downloads: {
         windows: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe?v=1.3.6`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe?v=1.3.6`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe?v=1.3.6`,
-          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe?v=1.3.6`,
-          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe?v=1.3.6`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe?v=1.3.7`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe?v=1.3.7`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe?v=1.3.7`,
+          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe?v=1.3.7`,
+          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe?v=1.3.7`,
         },
         macos: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip?v=1.3.6`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip?v=1.3.6`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip?v=1.3.6`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip?v=1.3.7`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip?v=1.3.7`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip?v=1.3.7`,
         },
         linux: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz?v=1.3.6`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz?v=1.3.6`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz?v=1.3.6`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz?v=1.3.7`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz?v=1.3.7`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz?v=1.3.7`,
         },
-        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk?v=1.3.6`,
-        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa?v=1.3.6`,
+        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk?v=1.3.7`,
+        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa?v=1.3.7`,
       },
     });
   });

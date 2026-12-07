@@ -231,7 +231,7 @@ export default function StaffDetailPage() {
               <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Giới tính</label>
                 <select value={editForm.gender} onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                  <option value="">—</option>
+                  <option value="">— Chọn giới tính —</option>
                   <option value="Nam">Nam</option>
                   <option value="Nữ">Nữ</option>
                 </select>

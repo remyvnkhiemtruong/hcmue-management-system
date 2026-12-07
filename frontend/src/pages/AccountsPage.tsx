@@ -6,7 +6,7 @@ import { formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
 
 const HCMUE_ROLES: Array<{ value: string; label: string; units: string[] }> = [
-  { value: 'ADMIN', label: 'Admin (Quản trị cao nhất)', units: ['Quản trị hệ thống HCMUE'] },
+  { value: 'ADMIN', label: 'Quản trị viên cao nhất', units: ['Quản trị hệ thống HCMUE'] },
   {
     value: 'BAN_GIAM_HIEU',
     label: 'Hội đồng Trường / Ban Giám hiệu',
@@ -98,11 +98,12 @@ const HCMUE_ROLES: Array<{ value: string; label: string; units: string[] }> = [
 const ROLE_LABEL_MAP = Object.fromEntries(HCMUE_ROLES.map((r) => [r.value, r.label]));
 
 export default function AccountsPage() {
-  const [accountTab, setAccountTab] = useState<'STAFF' | 'STUDENTS'>('STAFF');
+  const [accountTab, setAccountTab] = useState<'STAFF' | 'CAN_BO' | 'STUDENTS'>('STAFF');
   const [admins, setAdmins] = useState<any[]>([]);
   const [studentAccounts, setStudentAccounts] = useState<any[]>([]);
   const [studentPage, setStudentPage] = useState(1);
   const [studentTotal, setStudentTotal] = useState(0);
+  const [canBoTotal, setCanBoTotal] = useState(0);
   const [studentTotalPages, setStudentTotalPages] = useState(1);
   const [studentSearch, setStudentSearch] = useState('');
   const [editingStudent, setEditingStudent] = useState<any>(null);
@@ -128,25 +129,36 @@ export default function AccountsPage() {
     setAdmins(res.data || []);
   };
 
-  const loadStudentAccounts = async () => {
+  const loadStudentAccounts = async (targetTab?: 'STAFF' | 'CAN_BO' | 'STUDENTS') => {
+    const active = targetTab || accountTab;
+    const pType = active === 'CAN_BO' ? 'CAN_BO' : 'SINH_VIEN';
     const qs = new URLSearchParams({
       page: String(studentPage),
       limit: '25',
+      personType: pType,
       ...(studentSearch ? { search: studentSearch } : {}),
     });
     const res = await api.get(`/auth/student-accounts?${qs}`);
     setStudentAccounts(res.data || []);
-    setStudentTotal(res.pagination?.total || 0);
+    if (pType === 'CAN_BO') {
+      setCanBoTotal(res.pagination?.total || 0);
+    } else {
+      setStudentTotal(res.pagination?.total || 0);
+    }
     setStudentTotalPages(res.pagination?.totalPages || 1);
   };
 
   useEffect(() => {
     load();
+    api.get('/auth/student-accounts?page=1&limit=1&personType=CAN_BO').then((r) => setCanBoTotal(r.pagination?.total || 0)).catch(() => {});
+    api.get('/auth/student-accounts?page=1&limit=1&personType=SINH_VIEN').then((r) => setStudentTotal(r.pagination?.total || 0)).catch(() => {});
   }, []);
 
   useEffect(() => {
-    loadStudentAccounts();
-  }, [studentPage]);
+    if (accountTab === 'CAN_BO' || accountTab === 'STUDENTS') {
+      loadStudentAccounts(accountTab);
+    }
+  }, [studentPage, accountTab]);
 
   const currentRoleObj = HCMUE_ROLES.find((r) => r.value === role) || HCMUE_ROLES[3];
 
@@ -287,7 +299,25 @@ export default function AccountsPage() {
           Tài khoản Quản trị &amp; Đơn vị ({admins.length})
         </button>
         <button
-          onClick={() => setAccountTab('STUDENTS')}
+          onClick={() => {
+            setAccountTab('CAN_BO');
+            setStudentPage(1);
+            setStudentSearch('');
+          }}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            accountTab === 'CAN_BO'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Tài khoản Cán bộ ({canBoTotal.toLocaleString('vi-VN')})
+        </button>
+        <button
+          onClick={() => {
+            setAccountTab('STUDENTS');
+            setStudentPage(1);
+            setStudentSearch('');
+          }}
           className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
             accountTab === 'STUDENTS'
               ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
@@ -335,7 +365,7 @@ export default function AccountsPage() {
                 <td className="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">{formatDateTimeVN(a.lastLoginAt)}</td>
                 <td className="py-3 px-4">
                   <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${a.isActive ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'}`}>
-                    {a.isActive ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
+                    {a.isActive ? 'Đang hoạt động' : 'Đã khóa'}
                   </span>
                 </td>
                 <td className="py-3 px-4">
@@ -376,7 +406,7 @@ export default function AccountsPage() {
               value={studentSearch}
               onChange={(e) => setStudentSearch(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && (setStudentPage(1), loadStudentAccounts())}
-              placeholder="Tìm tài khoản sinh viên theo MSSV, Họ tên, Đơn vị..."
+              placeholder={accountTab === 'CAN_BO' ? 'Tìm tài khoản cán bộ theo Mã cán bộ, Họ tên, Đơn vị...' : 'Tìm tài khoản sinh viên theo MSSV, Họ tên, Đơn vị...'}
               className="w-full pl-9 pr-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs outline-none"
             />
           </div>
@@ -390,10 +420,10 @@ export default function AccountsPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-slate-50 dark:bg-slate-800 border-b text-slate-500 uppercase text-[11px]">
-                  <th className="py-2.5 px-4">Tài khoản (MSSV)</th>
+                  <th className="py-2.5 px-4">{accountTab === 'CAN_BO' ? 'Mã cán bộ' : 'Tài khoản (MSSV)'}</th>
                   <th className="py-2.5 px-4">Họ và tên</th>
                   <th className="py-2.5 px-4">Đơn vị</th>
-                  <th className="py-2.5 px-4">Khóa</th>
+                  <th className="py-2.5 px-4">{accountTab === 'CAN_BO' ? 'Chức vụ' : 'Khóa'}</th>
                   <th className="py-2.5 px-4">Trạng thái</th>
                   <th className="py-2.5 px-4 text-right">Thao tác</th>
                 </tr>
@@ -404,7 +434,7 @@ export default function AccountsPage() {
                     <td className="py-2.5 px-4 font-mono font-semibold">{s.username}</td>
                     <td className="py-2.5 px-4 font-medium">{s.fullName}</td>
                     <td className="py-2.5 px-4 text-slate-500">{s.department || '—'}</td>
-                    <td className="py-2.5 px-4">{s.cohort || '—'}</td>
+                    <td className="py-2.5 px-4">{accountTab === 'CAN_BO' ? (s.position || '—') : (s.cohort || '—')}</td>
                     <td className="py-2.5 px-4">
                       {s.isLocked ? (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">
@@ -418,7 +448,7 @@ export default function AccountsPage() {
                     </td>
                     <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
                       <Link
-                        to={`/admin/students/${encodeURIComponent(s.username)}`}
+                        to={accountTab === 'CAN_BO' ? `/admin/staff/${encodeURIComponent(s.username)}` : `/admin/students/${encodeURIComponent(s.username)}`}
                         className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] hover:underline font-medium"
                       >
                         Xem hồ sơ
