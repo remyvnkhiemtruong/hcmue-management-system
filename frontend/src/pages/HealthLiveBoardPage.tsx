@@ -40,7 +40,9 @@ export default function HealthLiveBoardPage() {
         </div>
         <div className="flex items-center gap-4">
           <div className="text-right">
-            <div className="text-xs text-sky-200">Ngày {data?.todayDate || 'hôm nay'}</div>
+            <div className="text-xs text-sky-200">
+              Ngày {data?.todayDate || new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+            </div>
             <div className="text-2xl font-mono font-bold tabular-nums">{clock}</div>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-400/20 text-emerald-100 text-xs font-semibold border border-emerald-300/30">
