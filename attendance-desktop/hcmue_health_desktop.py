@@ -1174,11 +1174,13 @@ class HealthDesktopWindow(QMainWindow):
     def _on_nfc_uid(self, uid: str, _reader: str):
         if not self.active:
             return
+        self._last_scan_was_kaw_hid = False
         self._dispatch_scan("NFC", uid)
 
-    def _on_qr_scanned(self, qr_text: str, _source: str):
+    def _on_qr_scanned(self, qr_text: str, source: str):
         if not self.active:
             return
+        self._last_scan_was_kaw_hid = (source == "KAW_RAW")
         self._dispatch_scan("QR", qr_text)
 
     def _dispatch_scan(self, mode: str, value: str):
@@ -1200,8 +1202,21 @@ class HealthDesktopWindow(QMainWindow):
         now_str = datetime.now().strftime("%H:%M:%S")
         if res.get("ok"):
             kb_text = res["keyboardText"]
-            # Type STT-FullName + Enter via Windows Unicode SendInput (zero raw code shown!)
-            type_unicode_and_enter(kb_text, press_enter=True)
+            is_checkout = self.zone_combo.currentData() == "CHECK_OUT"
+            if not is_checkout:
+                # If KAW HID leaked raw URL + Enter into Excel/Word, undo/clear it before typing STT-FullName
+                if getattr(self, "_last_scan_was_kaw_hid", False) and self.chk_swallow_hid.isChecked() and sys.platform == "win32":
+                    try:
+                        # Send Up + Delete (clears previous Excel cell) or Ctrl+Z
+                        user32 = ctypes.windll.user32
+                        for vk in (0x26, 0x2E):  # VK_UP, VK_DELETE
+                            user32.keybd_event(vk, 0, 0, 0)
+                            user32.keybd_event(vk, 0, 2, 0)
+                            time.sleep(0.02)
+                    except Exception:
+                        pass
+                # Type STT-FullName + Enter via Windows Unicode SendInput
+                type_unicode_and_enter(kb_text, press_enter=True)
             play_beep("ok")
             self.scan_count += 1
 
