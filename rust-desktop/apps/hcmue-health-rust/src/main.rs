@@ -49,7 +49,7 @@ impl HealthDesktopApp {
             password: String::new(),
             logged_in: false,
             active: false,
-            mark_examined: true,
+            mark_examined: false,
             scan_count: 0,
             client: None,
             manual_query: String::new(),
@@ -211,7 +211,14 @@ impl eframe::App for HealthDesktopApp {
                             self.status_title = "Đã tạm dừng chế độ tự gõ.".to_string();
                         }
                     }
-                    ui.checkbox(&mut self.mark_examined, "Tự động đánh dấu đã khám");
+                    ui.separator();
+                    ui.label(RichText::new("Chế độ:").strong());
+                    if ui.selectable_label(!self.mark_examined, "Check-in (Tiếp nhận)").clicked() {
+                        self.mark_examined = false;
+                    }
+                    if ui.selectable_label(self.mark_examined, "Check-out (Đã khám xong)").clicked() {
+                        self.mark_examined = true;
+                    }
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
