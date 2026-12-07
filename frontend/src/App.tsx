@@ -28,6 +28,7 @@ import RoomBookingPage from './pages/RoomBookingPage';
 import HealthCheckupPage from './pages/HealthCheckupPage';
 import HealthEntryPage from './pages/HealthEntryPage';
 import HealthLiveBoardPage from './pages/HealthLiveBoardPage';
+import HealthRankingBoardPage from './pages/HealthRankingBoardPage';
 import ToolsPage from './pages/ToolsPage';
 
 export default function App() {
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/register/:id" element={<ActivityRegisterPage />} />
         <Route path="/shift-register/:id" element={<ShiftRegisterPage />} />
         <Route path="/health-board" element={<HealthLiveBoardPage />} />
+        <Route path="/health-ranking" element={<HealthRankingBoardPage />} />
 
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<DashboardPage />} />

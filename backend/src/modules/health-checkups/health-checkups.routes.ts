@@ -233,6 +233,67 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
   return where;
 }
 
+router.get('/entry-ranking', async (req, res) => {
+  const shift = String(req.query.shift || 'ALL').toUpperCase();
+  const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
+  const todayIso = `${nowVn.getUTCFullYear()}-${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(nowVn.getUTCDate()).padStart(2, '0')}`;
+  const dayStart = new Date(`${todayIso}T00:00:00+07:00`);
+  const noonSplit = new Date(`${todayIso}T12:30:00+07:00`);
+  const dayEnd = new Date(`${todayIso}T23:59:59+07:00`);
+
+  const rows = await prisma.healthCheckup.findMany({
+    where: {
+      lastEditedAt: { gte: dayStart, lte: dayEnd },
+      lastEditedBy: { not: null },
+    },
+    select: {
+      id: true,
+      lastEditedBy: true,
+      lastEditedAt: true,
+    },
+  });
+
+  let totalMorning = 0;
+  let totalAfternoon = 0;
+  const counts = new Map<string, { name: string; count: number; morning: number; afternoon: number; lastAt: Date }>();
+
+  for (const r of rows) {
+    const editor = String(r.lastEditedBy || '').trim();
+    if (!editor || !r.lastEditedAt) continue;
+    const isMorning = r.lastEditedAt < noonSplit;
+    if (isMorning) totalMorning++;
+    else totalAfternoon++;
+
+    const cur = counts.get(editor) || { name: editor, count: 0, morning: 0, afternoon: 0, lastAt: r.lastEditedAt };
+    if (isMorning) cur.morning++;
+    else cur.afternoon++;
+    if (r.lastEditedAt > cur.lastAt) cur.lastAt = r.lastEditedAt;
+    counts.set(editor, cur);
+  }
+
+  const ranking = Array.from(counts.values())
+    .map((x) => ({
+      name: x.name,
+      count: shift === 'MORNING' ? x.morning : shift === 'AFTERNOON' ? x.afternoon : x.morning + x.afternoon,
+      morning: x.morning,
+      afternoon: x.afternoon,
+      lastAt: x.lastAt,
+    }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count || a.lastAt.getTime() - b.lastAt.getTime());
+
+  res.json({
+    success: true,
+    todayDate: todayVn,
+    shift,
+    totalEnteredToday: rows.length,
+    totalMorning,
+    totalAfternoon,
+    ranking,
+  });
+});
+
 router.get('/live-board', async (_req, res) => {
   const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
