@@ -429,56 +429,83 @@ pub fn is_newer_version(remote: &str, local: &str) -> bool {
     false
 }
 
-/// Spawns a background USB Serial (Virtual COM) reader for KAW 2D QR scanners.
-/// Automatically discovers USB serial ports, reads continuous lines, and emits QR strings.
+/// Spawns a background USB Serial (Virtual COM) manager for KAW 2D QR scanners.
+/// Automatically discovers ALL USB serial ports concurrently (no keyboard hook!),
+/// reads continuous lines directly from the scanner, and auto-reconnects on plug/unplug.
 pub fn spawn_qr_serial_reader(tx: Sender<String>) {
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex};
+
     thread::spawn(move || {
-        let mut last_qr = String::new();
-        let mut last_time = Instant::now() - Duration::from_secs(5);
+        let active_ports: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+        let last_emit: Arc<Mutex<(String, Instant)>> =
+            Arc::new(Mutex::new((String::new(), Instant::now() - Duration::from_secs(5))));
+
         loop {
             if let Ok(ports) = serialport::available_ports() {
                 for p in ports {
                     if let serialport::SerialPortType::UsbPort(_) = p.port_type {
-                        if let Ok(mut port) = serialport::new(&p.port_name, 9600)
-                            .timeout(Duration::from_millis(250))
-                            .open()
-                        {
-                            let mut buf = Vec::new();
-                            let mut byte = [0u8; 256];
-                            loop {
-                                match port.read(&mut byte) {
-                                    Ok(n) if n > 0 => {
-                                        buf.extend_from_slice(&byte[..n]);
-                                        while let Some(pos) = buf.iter().position(|&b| b == b'\n' || b == b'\r') {
-                                            let line = String::from_utf8_lossy(&buf[..pos]).trim().to_string();
-                                            buf.drain(..=pos);
-                                            if line.len() >= 4
-                                                && (line != last_qr || last_time.elapsed() > Duration::from_secs(2))
+                        let port_name = p.port_name.clone();
+                        let should_spawn = {
+                            let mut guard = active_ports.lock().unwrap();
+                            if guard.contains(&port_name) {
+                                false
+                            } else {
+                                guard.insert(port_name.clone());
+                                true
+                            }
+                        };
+                        if !should_spawn {
+                            continue;
+                        }
+                        let tx_c = tx.clone();
+                        let active_c = Arc::clone(&active_ports);
+                        let last_c = Arc::clone(&last_emit);
+                        thread::spawn(move || {
+                            if let Ok(mut port) = serialport::new(&port_name, 9600)
+                                .timeout(Duration::from_millis(200))
+                                .open()
+                            {
+                                let mut buf = Vec::new();
+                                let mut byte = [0u8; 256];
+                                let emit = |raw: &str| {
+                                    let line = raw.trim().to_string();
+                                    if line.len() < 4 {
+                                        return;
+                                    }
+                                    let mut guard = last_c.lock().unwrap();
+                                    if line != guard.0 || guard.1.elapsed() > Duration::from_secs(2) {
+                                        guard.0 = line.clone();
+                                        guard.1 = Instant::now();
+                                        let _ = tx_c.send(line);
+                                    }
+                                };
+                                loop {
+                                    match port.read(&mut byte) {
+                                        Ok(n) if n > 0 => {
+                                            buf.extend_from_slice(&byte[..n]);
+                                            while let Some(pos) =
+                                                buf.iter().position(|&b| b == b'\n' || b == b'\r')
                                             {
-                                                last_qr = line.clone();
-                                                last_time = Instant::now();
-                                                let _ = tx.send(line);
+                                                let line = String::from_utf8_lossy(&buf[..pos]).to_string();
+                                                buf.drain(..=pos);
+                                                emit(&line);
                                             }
                                         }
-                                    }
-                                    Ok(_) => {}
-                                    Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                                        if !buf.is_empty() {
-                                            let line = String::from_utf8_lossy(&buf).trim().to_string();
-                                            buf.clear();
-                                            if line.len() >= 4
-                                                && (line != last_qr || last_time.elapsed() > Duration::from_secs(2))
-                                            {
-                                                last_qr = line.clone();
-                                                last_time = Instant::now();
-                                                let _ = tx.send(line);
+                                        Ok(_) => {}
+                                        Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                                            if !buf.is_empty() {
+                                                let line = String::from_utf8_lossy(&buf).to_string();
+                                                buf.clear();
+                                                emit(&line);
                                             }
                                         }
+                                        Err(_) => break,
                                     }
-                                    Err(_) => break,
                                 }
                             }
-                        }
+                            active_c.lock().unwrap().remove(&port_name);
+                        });
                     }
                 }
             }

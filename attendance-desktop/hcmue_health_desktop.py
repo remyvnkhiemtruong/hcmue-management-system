@@ -833,10 +833,8 @@ class HealthDesktopWindow(QMainWindow):
         self.qr_thread.qr_status.connect(self._on_qr_status)
         self.qr_thread.start()
 
-        self.hid_hook = GlobalHidQrHookThread()
-        self.hid_hook.qr_detected.connect(self._on_qr_scanned)
-        self.hid_hook.hotkey_toggle.connect(self._toggle_activate)
-        self.hid_hook.start()
+        # Direct KAW USB Serial mode only — no keyboard hook interception
+        self.hid_hook = None
 
     def _build_ui(self):
         central = QWidget()

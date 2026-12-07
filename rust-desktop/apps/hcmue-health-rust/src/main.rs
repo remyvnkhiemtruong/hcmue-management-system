@@ -33,6 +33,7 @@ struct HealthDesktopApp {
     last_ok: Option<bool>,
     logs: Vec<HealthLogRow>,
     nfc_rx: Receiver<String>,
+    qr_rx: Receiver<String>,
 }
 
 impl HealthDesktopApp {
@@ -40,6 +41,8 @@ impl HealthDesktopApp {
         configure_vietnamese_fonts(&cc.egui_ctx);
         let (tx, rx) = mpsc::channel();
         spawn_nfc_reader(tx);
+        let (qr_tx, qr_rx) = mpsc::channel();
+        spawn_qr_serial_reader(qr_tx);
         Self {
             server_url: DEFAULT_SERVER.to_string(),
             username: String::new(),
@@ -55,6 +58,7 @@ impl HealthDesktopApp {
             last_ok: None,
             logs: Vec::new(),
             nfc_rx: rx,
+            qr_rx,
         }
     }
 
@@ -116,6 +120,9 @@ impl eframe::App for HealthDesktopApp {
         if self.logged_in && self.active {
             if let Ok(uid) = self.nfc_rx.try_recv() {
                 self.handle_lookup("NFC", &uid);
+            }
+            if let Ok(qr_code) = self.qr_rx.try_recv() {
+                self.handle_lookup("QR", &qr_code);
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
