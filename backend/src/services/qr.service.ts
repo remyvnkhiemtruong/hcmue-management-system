@@ -53,6 +53,31 @@ export async function parseQrContent(
     }
   }
 
+  // 1.5. Embedded Base64-encoded HCMUE MSSV (e.g. NTIuMDEuMTA0LjA0MA -> 52.01.104.040)
+  // Handles both clean mycitypay QR URLs AND Unikey/IME-mangled KAW scanner output (e.g. ino.htmlq...A63DA63D)
+  const b64Matches = input.match(/(?:ND|NT)[A-Za-z0-9+/]{14,20}/g);
+  if (b64Matches) {
+    for (const candidate of b64Matches) {
+      for (const len of [18, 16, 20, candidate.length]) {
+        if (candidate.length < len) continue;
+        try {
+          let slice = candidate.slice(0, len);
+          while (slice.length % 4 !== 0) slice += '=';
+          const decoded = Buffer.from(slice, 'base64').toString('utf-8').trim();
+          if (/^\d{2}\.\d{2}\.\d{3}\.\d{3}$/.test(decoded)) {
+            return {
+              type: 'BASE64_MSSV',
+              studentNo: decoded,
+              source: 'QR_BASE64',
+            };
+          }
+        } catch {
+          // try next slice
+        }
+      }
+    }
+  }
+
   // 2. Check URL with ?q= or ?Q= parameter (case-insensitive for Caps Lock on KAW HID scanners)
   if (lower.includes('?q=') || lower.includes('&q=')) {
     try {
