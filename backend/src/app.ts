@@ -135,30 +135,30 @@ export function createApp() {
     const baseUrl = (process.env.APP_URL || 'https://tinhnguyen.tmkhiem.id.vn').replace(/\/+$/, '');
     res.json({
       success: true,
-      latestVersion: '1.3.8',
-      releaseDate: '2026-12-07',
+      latestVersion: '1.3.9',
+      releaseDate: '2026-12-08',
       releaseNotes:
-        'Phiên bản v1.3.8: Đồng bộ toàn bộ 5 nền tảng (Windows, macOS, Ubuntu, Android, iOS) — 2 chế độ Check-in (Tiếp nhận) & Check-out (Tự tích Đã khám), đọc trực tiếp KAW USB Serial không chiếm bàn phím, Web Nhập liệu KSK 13 chuyên khoa & Màn hình chiếu Live.',
+        'Phiên bản v1.3.9: Thống nhất toàn bộ 5 nền tảng (Windows, macOS, Ubuntu, Android, iOS) — Đọc trực tiếp KAW-K136F qua WinUSB & USB-COM chặn link 100%, dán STT-Tên qua Clipboard Ctrl+V, đồng bộ Check-in/Check-out 2 lượt, Màn hình Live Cây thông Noel + Pháo bông & Bảng xếp hạng nhập liệu theo ca.',
       downloads: {
         windows: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe?v=1.3.8`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe?v=1.3.8`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe?v=1.3.8`,
-          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe?v=1.3.8`,
-          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe?v=1.3.8`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe?v=1.3.9`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe?v=1.3.9`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe?v=1.3.9`,
+          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe?v=1.3.9`,
+          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe?v=1.3.9`,
         },
         macos: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip?v=1.3.8`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip?v=1.3.8`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip?v=1.3.8`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip?v=1.3.9`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip?v=1.3.9`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip?v=1.3.9`,
         },
         linux: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz?v=1.3.8`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz?v=1.3.8`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz?v=1.3.8`,
+          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz?v=1.3.9`,
+          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz?v=1.3.9`,
+          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz?v=1.3.9`,
         },
-        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk?v=1.3.8`,
-        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa?v=1.3.8`,
+        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk?v=1.3.9`,
+        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa?v=1.3.9`,
       },
     });
   });

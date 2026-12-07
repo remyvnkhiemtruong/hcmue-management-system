@@ -298,70 +298,113 @@ router.get('/live-board', async (_req, res) => {
   const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
   const todayIso = `${nowVn.getUTCFullYear()}-${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(nowVn.getUTCDate()).padStart(2, '0')}`;
-
-  // 1. Today's health checkups (checked out = isExamined && examDate == todayVn)
-  const todayCheckups = await prisma.healthCheckup.findMany({
-    where: { isExamined: true, examDate: todayVn },
-    orderBy: { updatedAt: 'desc' },
-    select: {
-      id: true,
-      stt: true,
-      studentNo: true,
-      fullName: true,
-      heightCm: true,
-      weightKg: true,
-      lastEditedAt: true,
-      updatedAt: true,
-    },
-  });
-
-  const checkedOutSet = new Set(todayCheckups.map((c) => c.studentNo));
-  const deptRows = checkedOutSet.size
-    ? await prisma.student.findMany({
-        where: { studentNo: { in: Array.from(checkedOutSet) } },
-        select: { studentNo: true, department: true },
-      })
-    : [];
-  const deptByNo = new Map(deptRows.map((d) => [d.studentNo, d.department]));
-
-  const completed: Array<(typeof todayCheckups)[number] & { department: string | null }> = [];
-  const waitingEntry: Array<(typeof todayCheckups)[number] & { department: string | null }> = [];
-  for (const c of todayCheckups) {
-    const enriched = { ...c, department: deptByNo.get(c.studentNo) || null };
-    const hasData = c.heightCm !== null || c.weightKg !== null || c.lastEditedAt !== null;
-    if (hasData) completed.push(enriched);
-    else waitingEntry.push(enriched);
-  }
-
-  // 2. Today's Check-in (Đang khám): students scanned in today's health attendance session who haven't checked out yet
   const todayStart = new Date(`${todayIso}T00:00:00+07:00`);
   const todayEnd = new Date(`${todayIso}T23:59:59+07:00`);
+
+  // Driven 100% by today's Health Attendance Session (if session is deleted, live board clears automatically)
   const healthSessions = await prisma.attendanceSession.findMany({
     where: {
       name: { contains: 'khám sức khỏe', mode: 'insensitive' },
-      createdAt: { gte: todayStart, lte: todayEnd },
+      OR: [
+        { createdAt: { gte: todayStart, lte: todayEnd } },
+        { name: { contains: todayVn } },
+      ],
     },
     select: { id: true },
   });
 
-  const inProgress: Array<{ studentNo: string; fullName: string; department: string | null; checkedInAt: Date }> = [];
-  if (healthSessions.length > 0) {
-    const recs = await prisma.attendanceRecord.findMany({
-      where: { sessionId: { in: healthSessions.map((s) => s.id) } },
-      include: { student: { select: { studentNo: true, fullName: true, department: true } } },
-      orderBy: { attendanceTime: 'desc' },
+  if (healthSessions.length === 0) {
+    res.json({
+      success: true,
+      todayDate: todayVn,
+      serverTime: new Date().toISOString(),
+      counts: { inProgress: 0, waitingEntry: 0, completed: 0 },
+      inProgress: [],
+      waitingEntry: [],
+      completed: [],
     });
-    const seen = new Set<string>();
-    for (const r of recs) {
-      const sno = r.student.studentNo;
-      if (seen.has(sno) || checkedOutSet.has(sno)) continue;
-      seen.add(sno);
-      inProgress.push({
+    return;
+  }
+
+  const recs = await prisma.attendanceRecord.findMany({
+    where: { sessionId: { in: healthSessions.map((s) => s.id) } },
+    include: {
+      student: { select: { studentNo: true, fullName: true, department: true } },
+      round: { select: { roundNumber: true, roundType: true } },
+    },
+    orderBy: { attendanceTime: 'desc' },
+  });
+
+  const checkedOutByNo = new Map<string, { studentNo: string; fullName: string; department: string | null; checkedOutAt: Date }>();
+  const checkedInByNo = new Map<string, { studentNo: string; fullName: string; department: string | null; checkedInAt: Date }>();
+
+  for (const r of recs) {
+    const sno = r.student.studentNo;
+    const isCheckout = r.round?.roundType === 'CHECK_OUT' || r.round?.roundNumber === 2;
+    if (isCheckout) {
+      if (!checkedOutByNo.has(sno)) {
+        checkedOutByNo.set(sno, {
+          studentNo: sno,
+          fullName: r.student.fullName,
+          department: r.student.department,
+          checkedOutAt: r.attendanceTime,
+        });
+      }
+    } else if (!checkedInByNo.has(sno)) {
+      checkedInByNo.set(sno, {
         studentNo: sno,
         fullName: r.student.fullName,
         department: r.student.department,
         checkedInAt: r.attendanceTime,
       });
+    }
+  }
+
+  const checkedOutNos = Array.from(checkedOutByNo.keys());
+  const checkupRows = checkedOutNos.length
+    ? await prisma.healthCheckup.findMany({
+        where: { studentNo: { in: checkedOutNos } },
+        select: {
+          id: true,
+          stt: true,
+          studentNo: true,
+          fullName: true,
+          heightCm: true,
+          weightKg: true,
+          lastEditedAt: true,
+          updatedAt: true,
+        },
+      })
+    : [];
+  const checkupByNo = new Map(checkupRows.map((c) => [c.studentNo, c]));
+
+  const completed: Array<{ id: string; stt: number | null; studentNo: string; fullName: string; department: string | null; heightCm: number | null; weightKg: number | null; lastEditedAt: Date | null; updatedAt: Date }> = [];
+  const waitingEntry: Array<{ id: string; stt: number | null; studentNo: string; fullName: string; department: string | null; heightCm: number | null; weightKg: number | null; lastEditedAt: Date | null; updatedAt: Date }> = [];
+
+  for (const [sno, info] of checkedOutByNo.entries()) {
+    const hc = checkupByNo.get(sno);
+    const entry = {
+      id: hc?.id || sno,
+      stt: hc?.stt ?? null,
+      studentNo: sno,
+      fullName: hc?.fullName || info.fullName,
+      department: info.department,
+      heightCm: hc?.heightCm ?? null,
+      weightKg: hc?.weightKg ?? null,
+      lastEditedAt: hc?.lastEditedAt ?? null,
+      updatedAt: hc?.updatedAt || info.checkedOutAt,
+    };
+    const hasData = Boolean(
+      hc && (hc.heightCm !== null || hc.weightKg !== null || (hc.lastEditedAt !== null && hc.lastEditedAt >= todayStart))
+    );
+    if (hasData) completed.push(entry);
+    else waitingEntry.push(entry);
+  }
+
+  const inProgress: Array<{ studentNo: string; fullName: string; department: string | null; checkedInAt: Date }> = [];
+  for (const [sno, info] of checkedInByNo.entries()) {
+    if (!checkedOutByNo.has(sno)) {
+      inProgress.push(info);
     }
   }
 
@@ -392,8 +435,18 @@ router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
   if (isStudent) {
     const rawQuery = String(req.query.search || '').trim();
     if (!rawQuery) {
+      const todayIso = `${nowVn.getUTCFullYear()}-${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(nowVn.getUTCDate()).padStart(2, '0')}`;
+      const todayDateObj = parseDateOnly(todayIso);
+      const todayStart = new Date(`${todayIso}T00:00:00+07:00`);
+      const todayEnd = new Date(`${todayIso}T23:59:59+07:00`);
       const todayRows = await prisma.healthCheckup.findMany({
-        where: { isExamined: true, examDate: todayVn },
+        where: {
+          isExamined: true,
+          OR: [
+            ...(todayDateObj ? [{ examDate: todayDateObj }] : []),
+            { updatedAt: { gte: todayStart, lte: todayEnd } },
+          ],
+        },
         orderBy: [{ updatedAt: 'desc' }],
         take: limit,
       });
@@ -518,27 +571,49 @@ router.post('/session/activate', requireAdminOrDevice, async (req, res) => {
   });
 
   if (session) {
-    if (session.status !== 'OPEN') {
+    const needUpgrade = session.sessionType !== 'CHECK_IN_OUT';
+    if (session.status !== 'OPEN' || needUpgrade) {
       session = await prisma.attendanceSession.update({
         where: { id: session.id },
-        data: { status: 'OPEN', openedAt: new Date() },
+        data: { status: 'OPEN', sessionType: 'CHECK_IN_OUT', openedAt: session.openedAt || new Date() },
         include: { rounds: { orderBy: { roundNumber: 'asc' } } },
       });
     }
-    const firstRound = session.rounds[0];
-    if (firstRound && firstRound.status !== 'OPEN') {
+    const r1 = session.rounds.find((r) => r.roundNumber === 1);
+    if (r1 && (r1.status !== 'OPEN' || r1.roundType !== 'CHECK_IN')) {
       await prisma.attendanceRound.update({
-        where: { id: firstRound.id },
-        data: { status: 'OPEN', startTime: new Date() },
+        where: { id: r1.id },
+        data: { status: 'OPEN', roundName: 'Điểm danh Vào (Check-in)', roundType: 'CHECK_IN', startTime: r1.startTime || new Date() },
       });
-      firstRound.status = 'OPEN';
     }
+    const r2 = session.rounds.find((r) => r.roundNumber === 2);
+    if (!r2) {
+      await prisma.attendanceRound.create({
+        data: {
+          sessionId: session.id,
+          roundNumber: 2,
+          roundName: 'Điểm danh Ra (Check-out)',
+          roundType: 'CHECK_OUT',
+          status: 'OPEN',
+          startTime: new Date(),
+        },
+      });
+    } else if (r2.status !== 'OPEN' || r2.roundType !== 'CHECK_OUT') {
+      await prisma.attendanceRound.update({
+        where: { id: r2.id },
+        data: { status: 'OPEN', roundName: 'Điểm danh Ra (Check-out)', roundType: 'CHECK_OUT', startTime: r2.startTime || new Date() },
+      });
+    }
+    session = (await prisma.attendanceSession.findUnique({
+      where: { id: session.id },
+      include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+    }))!;
   } else {
     session = await prisma.attendanceSession.create({
       data: {
         name: sessionName,
-        description: `Buổi điểm danh khám sức khỏe tự động ngày ${todayVN}`,
-        sessionType: 'SINGLE_ROUND',
+        description: `Buổi điểm danh khám sức khỏe 2 lượt (Check-in & Check-out) ngày ${todayVN}`,
+        sessionType: 'CHECK_IN_OUT',
         requireRegistration: false,
         status: 'OPEN',
         openedAt: new Date(),
@@ -547,8 +622,15 @@ router.post('/session/activate', requireAdminOrDevice, async (req, res) => {
           create: [
             {
               roundNumber: 1,
-              roundName: 'Điểm danh (1 lượt)',
-              roundType: 'SINGLE',
+              roundName: 'Điểm danh Vào (Check-in)',
+              roundType: 'CHECK_IN',
+              status: 'OPEN',
+              startTime: new Date(),
+            },
+            {
+              roundNumber: 2,
+              roundName: 'Điểm danh Ra (Check-out)',
+              roundType: 'CHECK_OUT',
               status: 'OPEN',
               startTime: new Date(),
             },
@@ -632,14 +714,50 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
         phone: student.phone || null,
       },
     });
-  } else if (markExamined && (!record.isExamined || !record.examDate)) {
+  } else if (markExamined) {
     record = await prisma.healthCheckup.update({
       where: { id: record.id },
       data: {
         isExamined: true,
-        examDate: record.examDate || todayDate,
+        examDate: todayDate,
       },
     });
+  }
+
+  // When Check-out (markExamined = true), also record Round 2 (CHECK_OUT) in today's health attendance session!
+  if (markExamined) {
+    try {
+      const todayVN = formatDateVN(todayDate);
+      const sessionName = `Khám sức khỏe sinh viên — Ngày ${todayVN}`;
+      const [sess, st] = await Promise.all([
+        prisma.attendanceSession.findFirst({
+          where: { name: sessionName },
+          include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+        }),
+        prisma.student.findUnique({ where: { studentNoNormalized: norm }, select: { id: true } }),
+      ]);
+      const r2 = sess?.rounds.find((r) => r.roundType === 'CHECK_OUT' || r.roundNumber === 2);
+      if (sess && r2 && st) {
+        const existsR2 = await prisma.attendanceRecord.findFirst({
+          where: { sessionId: sess.id, roundId: r2.id, studentId: st.id },
+          select: { id: true },
+        });
+        if (!existsR2) {
+          await prisma.attendanceRecord.create({
+            data: {
+              sessionId: sess.id,
+              roundId: r2.id,
+              studentId: st.id,
+              scanType: 'QR',
+              scanSource: 'PC_BRIDGE',
+              attendanceTime: new Date(),
+            },
+          });
+        }
+      }
+    } catch {
+      // non-blocking
+    }
   }
 
   const sttStr = record.stt !== null && record.stt !== undefined ? String(record.stt) : '';
