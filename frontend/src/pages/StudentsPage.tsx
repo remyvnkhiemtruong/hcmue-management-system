@@ -67,6 +67,7 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
     setPersonType(defaultPersonType);
     setPage(1);
   }, [defaultPersonType]);
+  const isStaff = personType === 'CAN_BO';
   const [hasRfid, setHasRfid] = useState('');
   const [page, setPage] = useState(1);
   const [students, setStudents] = useState<any[]>([]);
@@ -195,29 +196,11 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-              {personType === 'CAN_BO' ? 'Danh sách cán bộ' : 'Danh sách sinh viên'}
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Tổng số: {pagination.total.toLocaleString('vi-VN')} hồ sơ</p>
-          </div>
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => { setPersonType('SINH_VIEN'); setPage(1); }}
-              className={`px-3 py-1.5 rounded-md transition ${personType !== 'CAN_BO' ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-            >
-              Sinh viên
-            </button>
-            <button
-              type="button"
-              onClick={() => { setPersonType('CAN_BO'); setPage(1); }}
-              className={`px-3 py-1.5 rounded-md transition ${personType === 'CAN_BO' ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-            >
-              Cán bộ
-            </button>
-          </div>
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+            {isStaff ? 'Danh sách cán bộ' : 'Danh sách sinh viên'}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Tổng số: {pagination.total.toLocaleString('vi-VN')} hồ sơ</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -432,17 +415,17 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
             <thead className="sticky top-0 z-10">
               <tr className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px] font-semibold">
                 <th className="py-2.5 px-3 w-12 text-center">STT</th>
-                <th className="py-2.5 px-3 w-32">{personType === 'CAN_BO' ? 'Mã cán bộ' : 'MSSV'}</th>
+                <th className="py-2.5 px-3 w-32">{isStaff ? 'Mã cán bộ / Chức danh' : 'MSSV'}</th>
                 <th className="py-2.5 px-3">Họ và tên</th>
-                <th className="py-2.5 px-3">Khoa / Đơn vị</th>
+                <th className="py-2.5 px-3">{isStaff ? 'Đơn vị / Phòng ban' : 'Khoa / Đơn vị'}</th>
                 <th className="py-2.5 px-3 w-20 text-center">Giới tính</th>
-                <th className="py-2.5 px-3 w-24">Dân tộc</th>
+                {!isStaff && <th className="py-2.5 px-3 w-24">Dân tộc</th>}
                 <th className="py-2.5 px-3 w-32">CCCD / SĐT</th>
                 <th className="py-2.5 px-3 w-36">RFID</th>
                 <th className="py-2.5 px-3 w-40">Mã QR</th>
                 <th className="py-2.5 px-3 w-40">Số thẻ</th>
                 <th className="py-2.5 px-3 w-28">Ngày cấp thẻ</th>
-                <th className="py-2.5 px-3 w-20 text-center">Ngày TN</th>
+                {!isStaff && <th className="py-2.5 px-3 w-20 text-center">Ngày TN</th>}
                 <th className="py-2.5 px-3 w-20 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -481,7 +464,7 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300">{s.gender || '—'}</td>
-                    <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>
+                    {!isStaff && <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>}
                     <td className="py-2.5 px-3 font-mono text-[11px]">
                       <div className="text-slate-800 dark:text-slate-200">{s.cccd || '—'}</div>
                       <div className="text-slate-500">{s.phone || '—'}</div>
@@ -512,9 +495,11 @@ export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defa
                     <td className="py-2.5 px-3 text-[11px] whitespace-nowrap text-slate-600 dark:text-slate-400">
                       {s.cardIssuedDate || '—'}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-bold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
-                      {s.totalVolunteerDays}
-                    </td>
+                    {!isStaff && (
+                      <td className="py-2.5 px-3 text-center font-bold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
+                        {s.totalVolunteerDays}
+                      </td>
+                    )}
                     <td className="py-2.5 px-3">
                       <div className="flex items-center justify-end gap-1">
                         <button
