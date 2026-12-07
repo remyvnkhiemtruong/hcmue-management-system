@@ -213,15 +213,16 @@ def type_unicode_and_enter(text: str, press_enter: bool = True):
                     ev.union.ki = KEYBDINPUT(vk, 0, flags, 0, INJECTED_TAG)
                     events.append(ev)
                 arr = (INPUT * len(events))(*events)
-                user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
-                if press_enter:
-                    time.sleep(0.03)
-                    ent = (INPUT * 2)(
-                        INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(VK_RETURN, 0, 0, 0, INJECTED_TAG))),
-                        INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG))),
-                    )
-                    user32.SendInput(2, ctypes.byref(ent), ctypes.sizeof(INPUT))
-                return
+                sent = user32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
+                if sent > 0:
+                    if press_enter:
+                        time.sleep(0.03)
+                        ent = (INPUT * 2)(
+                            INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(VK_RETURN, 0, 0, 0, INJECTED_TAG))),
+                            INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG))),
+                        )
+                        user32.SendInput(2, ent, ctypes.sizeof(INPUT))
+                    return
         except Exception:
             pass
         # Fallback: SendInput Unicode
@@ -245,7 +246,7 @@ def type_unicode_and_enter(text: str, press_enter: bool = True):
             events.append(ent_up)
 
         arr = (INPUT * len(events))(*events)
-        user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
+        user32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
         return
 
     if IS_MACOS:
