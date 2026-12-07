@@ -1161,7 +1161,7 @@ class HealthDesktopWindow(QMainWindow):
                                                 self._kaw_buf.append(ch)
             except Exception:
                 pass
-        return super().nativeEvent(eventType, message)
+        return False, 0
 
     def _on_nfc_status(self, msg: str, ready: bool):
         self.lbl_nfc.setText(f"● {msg}")
