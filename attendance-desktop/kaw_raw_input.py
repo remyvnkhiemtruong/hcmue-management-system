@@ -39,6 +39,8 @@ NORMAL_MAP = {
 def vk_to_char(vk: int, shift: bool) -> str:
     if 0x30 <= vk <= 0x39:
         return SHIFT_MAP[vk] if shift else chr(vk)
+    if 0x60 <= vk <= 0x69:
+        return chr(vk - 0x60 + 0x30)
     if 0x41 <= vk <= 0x5A:
         return chr(vk) if shift else chr(vk + 32)
     if shift and vk in SHIFT_MAP:
