@@ -60,12 +60,6 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'CÁN BỘ',
-    items: [
-      { label: 'Danh sách cán bộ', path: '/admin/staff', icon: Users, superAdminOnly: true },
-    ],
-  },
-  {
     label: 'ĐIỂM DANH',
     items: [
       { label: 'Buổi điểm danh', path: '#sessions', icon: CalendarCheck, action: 'OPEN_SESSION_MODAL', requiredPerms: ['canManageAttendance'] },

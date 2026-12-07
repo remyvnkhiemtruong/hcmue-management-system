@@ -1,8 +1,11 @@
 import { Router } from 'express';
+import fs from 'fs';
+import path from 'path';
+import jwt from 'jsonwebtoken';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
+import { getSessionSecret, requireAdmin, requireRealAdmin, SESSION_COOKIE_NAME } from '../../middleware/auth.middleware';
 import {
   isValidRfidUid,
   normalizeRfidUid,
@@ -12,6 +15,56 @@ import {
 import { recordAuditLog } from '../../services/audit.service';
 
 const router = Router();
+
+const PHOTO_DIR = process.env.STUDENT_PHOTO_DIR || '/opt/hcmue-management/student-photos';
+
+router.get('/photo/:studentNo', async (req, res) => {
+  const adminToken = req.cookies?.[SESSION_COOKIE_NAME];
+  const studentToken = req.cookies?.['hcmue_student_session'];
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  let authorized = false;
+
+  if (adminToken) {
+    try {
+      const p = jwt.verify(adminToken, getSessionSecret()) as { role?: string; username?: string };
+      if (p.role === 'ADMIN') authorized = true;
+      else if (p.role === 'DELEGATED_STUDENT' && normalizeStudentNo(p.username || '') === normalized) authorized = true;
+    } catch {
+      // ignore
+    }
+  }
+  if (!authorized && studentToken) {
+    try {
+      const p = jwt.verify(studentToken, getSessionSecret()) as { role?: string; studentNo?: string };
+      if (p.role === 'STUDENT' && normalizeStudentNo(p.studentNo || '') === normalized) authorized = true;
+    } catch {
+      // ignore
+    }
+  }
+  if (!authorized) {
+    res.status(401).json({ success: false, message: 'Không có quyền xem ảnh thẻ' });
+    return;
+  }
+
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalized },
+    select: { cardNumber: true },
+  });
+  if (!student?.cardNumber) {
+    res.status(404).end();
+    return;
+  }
+  const cleanCard = student.cardNumber.replace(/[^0-9]/g, '');
+  for (const ext of ['.png', '.jpg', '.jpeg']) {
+    const fp = path.join(PHOTO_DIR, `${cleanCard}${ext}`);
+    if (fs.existsSync(fp)) {
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      res.sendFile(fp);
+      return;
+    }
+  }
+  res.status(404).end();
+});
 
 router.get('/', requireAdmin, requireRealAdmin, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));

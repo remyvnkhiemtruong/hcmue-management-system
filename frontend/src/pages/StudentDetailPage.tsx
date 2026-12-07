@@ -16,6 +16,8 @@ export default function StudentDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [photoOk, setPhotoOk] = useState(true);
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [editForm, setEditForm] = useState({
     dob: '',
     gender: '',
@@ -105,13 +107,39 @@ export default function StudentDetailPage() {
       </Link>
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">{student.fullName}</h1>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 space-x-3">
-            <span>{codeLabel}: <strong className="font-mono text-slate-800 dark:text-slate-200">{student.studentNo}</strong></span>
-            <span>Đơn vị: <strong>{student.department || '—'}</strong></span>
-            {!isStaff && <span>Khóa: <strong>{student.cohort || '—'}</strong></span>}
-            {isStaff && student.position && <span>Chức vụ: <strong>{student.position}</strong></span>}
+        <div className="flex items-center gap-4">
+          {photoOk && (
+            <button
+              type="button"
+              onClick={() => setShowPhotoModal(true)}
+              className="w-16 h-20 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 shrink-0 hover:ring-2 hover:ring-[#1e3a5f] transition"
+              title="Bấm để xem ảnh thẻ"
+            >
+              <img
+                src={`/api/students/photo/${encodeURIComponent(student.studentNo)}`}
+                alt={student.fullName}
+                onError={() => setPhotoOk(false)}
+                className="w-full h-full object-cover"
+              />
+            </button>
+          )}
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">{student.fullName}</h1>
+            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 space-x-3">
+              <span>{codeLabel}: <strong className="font-mono text-slate-800 dark:text-slate-200">{student.studentNo}</strong></span>
+              <span>Đơn vị: <strong>{student.department || '—'}</strong></span>
+              {!isStaff && <span>Khóa: <strong>{student.cohort || '—'}</strong></span>}
+              {isStaff && student.position && <span>Chức vụ: <strong>{student.position}</strong></span>}
+            </div>
+            {photoOk && (
+              <button
+                type="button"
+                onClick={() => setShowPhotoModal(true)}
+                className="mt-1.5 text-[11px] font-semibold text-[#1e3a5f] dark:text-sky-400 hover:underline"
+              >
+                Xem ảnh thẻ sinh viên
+              </button>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2.5">
@@ -309,6 +337,34 @@ export default function StudentDetailPage() {
           </div>
         )}
       </div>
+      {showPhotoModal && photoOk && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowPhotoModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 max-w-sm w-full text-center space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-bold text-slate-900 dark:text-white">Ảnh thẻ sinh viên</div>
+            <img
+              src={`/api/students/photo/${encodeURIComponent(student.studentNo)}`}
+              alt={student.fullName}
+              className="w-56 h-72 object-cover rounded-xl mx-auto border border-slate-200 dark:border-slate-700 shadow-sm"
+            />
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              <strong>{student.fullName}</strong> • <span className="font-mono">{student.studentNo}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPhotoModal(false)}
+              className="px-4 py-1.5 rounded-lg bg-[#1e3a5f] text-white text-xs font-semibold"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

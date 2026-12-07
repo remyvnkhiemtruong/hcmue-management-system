@@ -300,20 +300,6 @@ export default function AccountsPage() {
         </button>
         <button
           onClick={() => {
-            setAccountTab('CAN_BO');
-            setStudentPage(1);
-            setStudentSearch('');
-          }}
-          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
-            accountTab === 'CAN_BO'
-              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
-              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
-        >
-          Tài khoản Cán bộ ({canBoTotal.toLocaleString('vi-VN')})
-        </button>
-        <button
-          onClick={() => {
             setAccountTab('STUDENTS');
             setStudentPage(1);
             setStudentSearch('');

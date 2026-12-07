@@ -24,6 +24,8 @@ export default function StudentPortalAuthPage() {
   const [me, setMe] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showPwModal, setShowPwModal] = useState(false);
+  const [photoOk, setPhotoOk] = useState(true);
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -147,25 +149,54 @@ export default function StudentPortalAuthPage() {
       <div className="max-w-4xl mx-auto py-6 px-4 space-y-5">
         {/* Student Profile Hero */}
         <div className="bg-[#1e3a5f] text-white rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4 shadow-md">
-          <div>
-            <div className="text-xs text-sky-200">Xin chào sinh viên</div>
-            <h1 className="text-2xl font-bold mt-0.5">{me.student.fullName}</h1>
-            <div className="text-xs text-sky-100 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>
-                MSSV: <span className="font-mono font-bold">{me.student.studentNo}</span>
-              </span>
-              <span>•</span>
-              <span>{me.student.department || 'Chưa cập nhật đơn vị'}</span>
-              {me.student.cohort && (
-                <>
-                  <span>•</span>
-                  <span>Khóa {me.student.cohort}</span>
-                </>
-              )}
-            </div>
-            <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-medium">
-              <CreditCard className="w-3.5 h-3.5" />
-              {me.student.hasRfid ? 'Đã liên kết thẻ sinh viên NFC/RFID' : 'Chưa liên kết thẻ NFC/RFID'}
+          <div className="flex items-center gap-4">
+            {photoOk && (
+              <button
+                type="button"
+                onClick={() => setShowPhotoModal(true)}
+                className="w-16 h-20 rounded-xl overflow-hidden border-2 border-white/30 bg-white/10 shrink-0 hover:ring-2 hover:ring-sky-300 transition"
+                title="Bấm để xem ảnh thẻ"
+              >
+                <img
+                  src={`/api/students/photo/${encodeURIComponent(me.student.studentNo)}`}
+                  alt={me.student.fullName}
+                  onError={() => setPhotoOk(false)}
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            )}
+            <div>
+              <div className="text-xs text-sky-200">Xin chào sinh viên</div>
+              <h1 className="text-2xl font-bold mt-0.5">{me.student.fullName}</h1>
+              <div className="text-xs text-sky-100 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  MSSV: <span className="font-mono font-bold">{me.student.studentNo}</span>
+                </span>
+                <span>•</span>
+                <span>{me.student.department || 'Chưa cập nhật đơn vị'}</span>
+                {me.student.cohort && (
+                  <>
+                    <span>•</span>
+                    <span>Khóa {me.student.cohort}</span>
+                  </>
+                )}
+                {photoOk && (
+                  <>
+                    <span>•</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPhotoModal(true)}
+                      className="underline font-semibold text-sky-200 hover:text-white"
+                    >
+                      Xem ảnh thẻ
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-medium">
+                <CreditCard className="w-3.5 h-3.5" />
+                {me.student.hasRfid ? 'Đã liên kết thẻ sinh viên NFC/RFID' : 'Chưa liên kết thẻ NFC/RFID'}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -371,6 +402,34 @@ export default function StudentPortalAuthPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {showPhotoModal && photoOk && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowPhotoModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 max-w-sm w-full text-center space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-bold text-slate-900 dark:text-white">Ảnh thẻ sinh viên</div>
+            <img
+              src={`/api/students/photo/${encodeURIComponent(me.student.studentNo)}`}
+              alt={me.student.fullName}
+              className="w-56 h-72 object-cover rounded-xl mx-auto border border-slate-200 dark:border-slate-700 shadow-sm"
+            />
+            <div className="text-xs text-slate-600 dark:text-slate-300">
+              <strong>{me.student.fullName}</strong> • <span className="font-mono">{me.student.studentNo}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPhotoModal(false)}
+              className="px-4 py-1.5 rounded-lg bg-[#1e3a5f] text-white text-xs font-semibold"
+            >
+              Đóng
+            </button>
           </div>
         </div>
       )}
