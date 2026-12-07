@@ -316,7 +316,7 @@ export default function AccountsPage() {
               <tr key={a.id}>
                 <td className="py-3 px-4 font-mono font-bold text-[#1e3a5f] dark:text-sky-400 whitespace-nowrap">
                   <ShieldCheck className="w-3.5 h-3.5 inline mr-1" />@{a.username}
-                  {a.username === 'admin' && (
+                  {(a.username === 'admin' || a.role === 'QUAN_TRI' || a.role === 'ADMIN' || a.role === 'SUPER_ADMIN') && (
                     <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-sans font-semibold">
                       Cao nhất
                     </span>
@@ -324,7 +324,9 @@ export default function AccountsPage() {
                 </td>
                 <td className="py-3 px-4">
                   <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
-                    {a.username === 'admin' ? 'Quản trị cao nhất' : ROLE_LABEL_MAP[a.role] || a.role || 'Quản trị viên'}
+                    {(a.username === 'admin' || a.role === 'QUAN_TRI' || a.role === 'ADMIN' || a.role === 'SUPER_ADMIN')
+                      ? 'Quản trị viên'
+                      : ROLE_LABEL_MAP[a.role] || a.role || 'Quản trị viên'}
                   </span>
                 </td>
                 <td className="py-3 px-4 font-medium">{a.fullName}</td>
