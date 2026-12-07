@@ -129,11 +129,6 @@ class KeepAliveService : Service() {
             .build()
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
     override fun onDestroy() {
         scheduler?.shutdownNow()
         scheduler = null
