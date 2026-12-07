@@ -58,6 +58,21 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
     ],
   },
   {
+    id: 'rust-windows-suite',
+    name: 'Bộ cài đặt Windows — Bản Rust (Cả 3 ứng dụng)',
+    platform: 'Windows x64 (Setup .exe)',
+    icon: Monitor,
+    description:
+      'Bộ cài đặt hoàn chỉnh tích hợp cả 3 ứng dụng viết bằng Rust (Điểm danh NFC, Khám sức khỏe Desktop, Nhập liệu KSK) — gọn nhẹ, khởi động tức thì.',
+    highlights: [
+      'Trình cài đặt chuẩn Windows có lối tắt Desktop & Start Menu',
+      'Tùy chọn cài đủ cả 3 ứng dụng hoặc từng ứng dụng riêng lẻ',
+    ],
+    downloads: [
+      { label: 'Tải bộ cài Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Suite-Setup.exe', url: '/downloads/HCMUE-Desktop-Suite-Setup.exe' },
+    ],
+  },
+  {
     id: 'android-apk',
     name: 'Ứng dụng điểm danh — Android',
     platform: 'Android (.apk)',

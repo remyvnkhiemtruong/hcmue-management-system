@@ -1,0 +1,42 @@
+name: Build Rust Windows Suite & Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'rust-desktop/**'
+      - '.github/workflows/build-rust-windows.yml'
+
+jobs:
+  build-rust-windows:
+    name: Build 3 Rust Apps + Inno Setup Installer (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-desktop
+
+      - name: Build 3 Rust Windows Release Binaries
+        working-directory: rust-desktop
+        run: cargo build --release --workspace
+
+      - name: Build Windows Installer (Inno Setup)
+        working-directory: rust-desktop/installer
+        run: iscc HCMUE-Desktop-Suite.iss
+
+      - name: Upload Rust Windows Installer & Binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: hcmue-rust-windows-suite
+          path: |
+            rust-desktop/installer/dist/HCMUE-Desktop-Suite-Setup.exe
+            rust-desktop/target/release/hcmue-nfc-rust.exe
+            rust-desktop/target/release/hcmue-health-rust.exe
+            rust-desktop/target/release/hcmue-health-entry-rust.exe

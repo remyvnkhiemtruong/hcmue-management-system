@@ -46,6 +46,10 @@ __pycache__/
 .venv/
 venv/
 
+# Rust
+rust-desktop/target/
+rust-desktop/installer/dist/
+
 # OS & IDE
 .DS_Store
 Thumbs.db

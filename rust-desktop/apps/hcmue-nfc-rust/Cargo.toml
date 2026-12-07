@@ -1,0 +1,9 @@
+[package]
+name = "hcmue-nfc-rust"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
+hcmue-core = { path = "../../crates/hcmue-core" }

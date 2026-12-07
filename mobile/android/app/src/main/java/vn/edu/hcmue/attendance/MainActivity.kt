@@ -10,6 +10,7 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -24,11 +25,15 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ArrayAdapter
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -79,7 +84,7 @@ data class SummaryItem(
 class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private val defaultServer = "https://tinhnguyen.tmkhiem.id.vn"
-    private val appVersion = "1.3.3"
+    private val appVersion = "1.3.4"
     private val prefs by lazy { getSharedPreferences("hcmue_attendance", Context.MODE_PRIVATE) }
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -88,18 +93,75 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
 
     private val cookieStore = mutableMapOf<String, MutableList<Cookie>>()
     private val httpClient: OkHttpClient by lazy {
+        loadCookiesFromPrefs()
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
             .cookieJar(object : CookieJar {
                 override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                    cookieStore[url.host] = cookies.toMutableList()
+                    val existing = cookieStore[url.host]?.toMutableList() ?: mutableListOf()
+                    for (c in cookies) {
+                        existing.removeAll { it.name == c.name }
+                        existing.add(c)
+                    }
+                    cookieStore[url.host] = existing
+                    saveCookiesToPrefs()
                 }
                 override fun loadForRequest(url: HttpUrl): List<Cookie> {
                     return cookieStore[url.host] ?: emptyList()
                 }
             })
             .build()
+    }
+
+    private fun saveCookiesToPrefs() {
+        try {
+            val root = JSONObject()
+            for ((host, list) in cookieStore) {
+                val arr = JSONArray()
+                for (c in list) {
+                    val o = JSONObject()
+                    o.put("name", c.name)
+                    o.put("value", c.value)
+                    o.put("domain", c.domain)
+                    o.put("path", c.path)
+                    o.put("expiresAt", c.expiresAt)
+                    o.put("secure", c.secure)
+                    o.put("httpOnly", c.httpOnly)
+                    arr.put(o)
+                }
+                root.put(host, arr)
+            }
+            prefs.edit().putString("saved_cookies", root.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadCookiesFromPrefs() {
+        try {
+            val raw = prefs.getString("saved_cookies", null) ?: return
+            val root = JSONObject(raw)
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val host = keys.next()
+                val arr = root.optJSONArray(host) ?: continue
+                val list = mutableListOf<Cookie>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val b = Cookie.Builder()
+                        .name(o.getString("name"))
+                        .value(o.getString("value"))
+                        .domain(o.optString("domain", host))
+                        .path(o.optString("path", "/"))
+                        .expiresAt(o.optLong("expiresAt", System.currentTimeMillis() + 30L * 86400_000L))
+                    if (o.optBoolean("secure", false)) b.secure()
+                    if (o.optBoolean("httpOnly", false)) b.httpOnly()
+                    list.add(b.build())
+                }
+                if (list.isNotEmpty()) cookieStore[host] = list
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private var nfcAdapter: NfcAdapter? = null
@@ -173,6 +235,13 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
         if (!deviceToken.isNullOrBlank()) {
             isLoggedIn = true
             lblAccount.text = "Thiết bị đã ghép nối • $serverUrl"
+            KeepAliveService.start(this)
+            fetchSessions()
+        } else if (!prefs.getString("saved_cookies", null).isNullOrBlank()) {
+            isLoggedIn = true
+            val savedLabel = prefs.getString("account_label", "Phiên đã lưu") ?: "Phiên đã lưu"
+            lblAccount.text = "$savedLabel • $serverUrl"
+            KeepAliveService.start(this)
             fetchSessions()
         } else {
             showAuthDialog()
@@ -298,8 +367,8 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             AlertDialog.Builder(this)
                                 .setTitle("Có phiên bản mới v$latest")
                                 .setMessage("Phiên bản hiện tại: v$appVersion\n\n$notes")
-                                .setPositiveButton("Tải bản mới") { _, _ ->
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                .setPositiveButton("Cập nhật ngay") { _, _ ->
+                                    downloadAndInstallApk(apkUrl, latest)
                                 }
                                 .setNegativeButton("Để sau", null)
                                 .show()
@@ -316,6 +385,80 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                     uiHandler.post {
                         Toast.makeText(this, "Lỗi kết nối khi kiểm tra cập nhật.", Toast.LENGTH_SHORT).show()
                     }
+                }
+            }
+        }
+    }
+
+    private fun downloadAndInstallApk(apkUrl: String, version: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(12))
+        }
+        val lbl = TextView(this).apply {
+            text = "Đang tải bản cập nhật v$version..."
+            textSize = 14f
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = false
+            max = 100
+            progress = 0
+        }
+        box.addView(lbl)
+        box.addView(bar)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Cập nhật ứng dụng")
+            .setView(box)
+            .setCancelable(false)
+            .show()
+
+        ioExecutor.execute {
+            try {
+                val req = Request.Builder().url(apkUrl).get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+                    val body = resp.body ?: throw Exception("Không có dữ liệu APK")
+                    val total = body.contentLength()
+                    val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: cacheDir
+                    val outFile = File(dir, "hcmue-update-$version.apk")
+                    body.byteStream().use { input ->
+                        FileOutputStream(outFile).use { output ->
+                            val buf = ByteArray(16384)
+                            var read: Int
+                            var downloaded = 0L
+                            while (input.read(buf).also { read = it } != -1) {
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                if (total > 0) {
+                                    val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+                                    uiHandler.post {
+                                        bar.progress = pct
+                                        lbl.text = "Đang tải bản cập nhật v$version... $pct%"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    uiHandler.post {
+                        dlg.dismiss()
+                        try {
+                            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(installIntent)
+                        } catch (e: Exception) {
+                            Toast.makeText(this, "Không thể mở trình cài đặt: ${e.message}", Toast.LENGTH_LONG).show()
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                uiHandler.post {
+                    dlg.dismiss()
+                    Toast.makeText(this, "Lỗi tải bản cập nhật: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -980,6 +1123,8 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             val name = data.optJSONObject("admin")?.optString("fullName")
                                 ?: studentObj?.optString("fullName")
                                 ?: username
+                            prefs.edit().putString("account_label", name).apply()
+                            KeepAliveService.start(this)
                             lblAccount.text = "$name ($username) • $serverUrl"
                             Toast.makeText(this, "Đăng nhập thành công", Toast.LENGTH_SHORT).show()
                             fetchSessions()
@@ -1017,6 +1162,7 @@ class MainActivity : AppCompatActivity(), NfcAdapter.ReaderCallback {
                             deviceToken = token
                             isLoggedIn = true
                             prefs.edit().putString("device_token", token).apply()
+                            KeepAliveService.start(this)
                             lblAccount.text = "Thiết bị: ${data.optString("name", Build.MODEL)} • $serverUrl"
                             Toast.makeText(this, "Ghép nối thành công", Toast.LENGTH_SHORT).show()
                             fetchSessions()

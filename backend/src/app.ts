@@ -135,15 +135,16 @@ export function createApp() {
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     res.json({
       success: true,
-      latestVersion: '1.3.3',
+      latestVersion: '1.3.4',
       releaseDate: '2026-12-07',
       releaseNotes:
-        'Bổ sung tự động cập nhật trên Windows/macOS/Ubuntu, kiểm tra cập nhật trên Android/iOS, đồng bộ giao diện và kế thừa 148 hoạt động tình nguyện.',
+        'Giữ kết nối nền & cập nhật nóng APK ngay trong ứng dụng Android; bổ sung bộ 3 ứng dụng Windows bản Rust kèm bộ cài đặt HCMUE-Desktop-Suite-Setup.exe.',
       downloads: {
         windows: {
           nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe`,
           health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe`,
           health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe`,
+          installer: `${baseUrl}/downloads/HCMUE-Desktop-Suite-Setup.exe`,
         },
         macos: {
           nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip`,
