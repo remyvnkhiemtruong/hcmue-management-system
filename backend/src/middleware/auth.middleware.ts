@@ -106,7 +106,11 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       return;
     }
     const rawStudentPerms = (student.permissions as Record<string, boolean>) || {};
-    const { canManageRooms: _blockedRoomMgr, ...safeStudentPerms } = rawStudentPerms;
+    if (rawStudentPerms.isLocked) {
+      res.status(401).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa' });
+      return;
+    }
+    const { canManageRooms: _blockedRoomMgr, isLocked: _omitLocked, ...safeStudentPerms } = rawStudentPerms;
     req.admin = {
       id: student.id,
       username: student.studentNo,

@@ -87,6 +87,10 @@ router.post('/login', async (req, res) => {
   const normMssv = normalizeStudentNo(trimmedUser);
   const student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
   if (student) {
+    if ((student.permissions as Record<string, boolean> | null)?.isLocked) {
+      res.status(403).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa. Vui lòng liên hệ quản trị viên.' });
+      return;
+    }
     const rawPw = password.trim();
     const valid = student.passwordHash
       ? await bcrypt.compare(rawPw, student.passwordHash)
@@ -507,27 +511,34 @@ router.get('/student-accounts', requireAdmin, async (req, res) => {
 
   res.json({
     success: true,
-    data: students.map((s) => ({
-      id: s.id,
-      username: s.studentNo,
-      fullName: s.fullName,
-      department: s.department,
-      cohort: s.cohort,
-      isActivated: Boolean(s.passwordHash),
-      permissions: s.permissions || {},
-      updatedAt: s.updatedAt,
-    })),
+    data: students.map((s) => {
+      const perms = (s.permissions as Record<string, boolean> | null) || {};
+      return {
+        id: s.id,
+        username: s.studentNo,
+        fullName: s.fullName,
+        department: s.department,
+        cohort: s.cohort,
+        isActivated: Boolean(s.passwordHash),
+        isLocked: Boolean(perms.isLocked),
+        permissions: perms,
+        updatedAt: s.updatedAt,
+      };
+    }),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
   });
 });
 
 router.patch('/student-accounts/:id/permissions', requireAdmin, async (req, res) => {
   const id = String(req.params.id);
+  const existing = await prisma.student.findUnique({ where: { id }, select: { permissions: true } });
+  const existingLocked = Boolean((existing?.permissions as Record<string, boolean> | null)?.isLocked);
   const rawPermissions = (req.body?.permissions || {}) as Record<string, boolean>;
   const { canManageRooms: _blocked, ...permissions } = rawPermissions;
+  const mergedPermissions = existingLocked ? { ...permissions, isLocked: true } : permissions;
   const updated = await prisma.student.update({
     where: { id },
-    data: { permissions },
+    data: { permissions: mergedPermissions },
     select: { id: true, studentNo: true, fullName: true, permissions: true },
   });
   await recordAuditLog({
@@ -535,9 +546,39 @@ router.patch('/student-accounts/:id/permissions', requireAdmin, async (req, res)
     action: 'STUDENT_PERMISSIONS_UPDATE',
     targetType: 'STUDENT',
     targetId: id,
-    newValue: permissions,
+    newValue: mergedPermissions,
   });
   res.json({ success: true, message: 'Đã cập nhật quyền cho tài khoản sinh viên', data: updated });
+});
+
+router.patch('/student-accounts/:id/lock', requireAdmin, requireSuperAdmin, async (req, res) => {
+  const id = String(req.params.id);
+  const isLocked = Boolean(req.body?.isLocked);
+  const existing = await prisma.student.findUnique({
+    where: { id },
+    select: { id: true, studentNo: true, permissions: true },
+  });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+    return;
+  }
+  const currentPerms = (existing.permissions as Record<string, boolean> | null) || {};
+  const nextPerms = { ...currentPerms, isLocked };
+  await prisma.student.update({
+    where: { id },
+    data: { permissions: nextPerms },
+  });
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: isLocked ? 'STUDENT_ACCOUNT_LOCK' : 'STUDENT_ACCOUNT_UNLOCK',
+    targetType: 'STUDENT',
+    targetId: id,
+    newValue: { isLocked },
+  });
+  res.json({
+    success: true,
+    message: isLocked ? `Đã khóa tài khoản ${existing.studentNo}` : `Đã mở khóa tài khoản ${existing.studentNo}`,
+  });
 });
 
 router.post('/student-accounts/:id/reset-password', requireAdmin, async (req, res) => {

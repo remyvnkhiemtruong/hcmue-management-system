@@ -396,9 +396,15 @@ export default function AccountsPage() {
                     <td className="py-2.5 px-4 text-slate-500">{s.department || '—'}</td>
                     <td className="py-2.5 px-4">{s.cohort || '—'}</td>
                     <td className="py-2.5 px-4">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${s.isActivated ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                        {s.isActivated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
-                      </span>
+                      {s.isLocked ? (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">
+                          Đã khóa
+                        </span>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${s.isActivated ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                          {s.isActivated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
                       <button
@@ -409,6 +415,22 @@ export default function AccountsPage() {
                         className="text-xs text-emerald-700 hover:underline font-semibold"
                       >
                         Cấp quyền
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const nextLocked = !s.isLocked;
+                          if (!window.confirm(nextLocked ? `Khóa tài khoản sinh viên ${s.username}?` : `Mở khóa tài khoản sinh viên ${s.username}?`)) return;
+                          try {
+                            await api.patch(`/auth/student-accounts/${s.id}/lock`, { isLocked: nextLocked });
+                            toast.success(nextLocked ? `Đã khóa tài khoản ${s.username}` : `Đã mở khóa tài khoản ${s.username}`);
+                            loadStudentAccounts();
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Không thể cập nhật trạng thái tài khoản');
+                          }
+                        }}
+                        className={`text-xs hover:underline font-semibold ${s.isLocked ? 'text-emerald-600' : 'text-rose-600'}`}
+                      >
+                        {s.isLocked ? 'Mở khóa' : 'Khóa tài khoản'}
                       </button>
                       <button
                         onClick={async () => {
