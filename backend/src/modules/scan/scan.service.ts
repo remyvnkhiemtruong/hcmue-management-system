@@ -734,37 +734,67 @@ export class ScanService {
    */
   static async processQrScan(rawQr: string, ctx: ScanContext): Promise<ScanResultPayload> {
     const startMs = Date.now();
-    const parsed = await parseQrContent(rawQr);
+    const cleanQr = String(rawQr ?? '')
+      .replace(/[\x00-\x1F\x7F]+/g, '')
+      .trim();
 
     let student = null;
-    let source = parsed.source || 'QR';
+    let source = 'QR';
+    let parsed: Awaited<ReturnType<typeof parseQrContent>> | null = null;
 
-    if (parsed.type === 'FIXED_QR' && parsed.rawParam) {
-      const qrHash = sha256(parsed.rawParam);
-      const qrCard = await prisma.qrCard.findFirst({
+    // 1. Local DB fast-path first (just like NFC): check qr_cards & students.qrBarcode
+    if (cleanQr.length >= 6) {
+      const qrHash = sha256(cleanQr);
+      const cachedCard = await prisma.qrCard.findFirst({
         where: { qrHash, status: 'ACTIVE' },
         include: { student: true },
       });
-      if (qrCard) {
-        student = qrCard.student;
-        source = 'QR_FIXED';
+      if (cachedCard) {
+        student = cachedCard.student;
+        source = 'DATABASE';
       } else {
-        // Also check students.qrBarcode and CCCD fallback
-        student = await prisma.student.findFirst({
-          where: {
-            OR: [
-              { qrBarcode: parsed.rawParam },
-              ...(parsed.source === 'QR_CCCD' ? [{ cccd: parsed.rawParam }] : []),
-            ],
-          },
+        const byBarcode = await prisma.student.findFirst({
+          where: { qrBarcode: cleanQr },
         });
-        if (student) source = parsed.source === 'QR_CCCD' ? 'QR_CCCD' : 'DATABASE';
+        if (byBarcode) {
+          student = byBarcode;
+          source = 'DATABASE';
+        }
       }
-    } else if (parsed.studentNo) {
-      const normalized = normalizeStudentNo(parsed.studentNo);
-      student = await prisma.student.findUnique({
-        where: { studentNoNormalized: normalized },
-      });
+    }
+
+    // 2. Fallback to full QR parser (VinaID API, Base64, MSSV, CCCD QR)
+    if (!student) {
+      parsed = await parseQrContent(cleanQr);
+      source = parsed.source || 'QR';
+
+      if (parsed.type === 'FIXED_QR' && parsed.rawParam) {
+        const qrHash = sha256(parsed.rawParam);
+        const qrCard = await prisma.qrCard.findFirst({
+          where: { qrHash, status: 'ACTIVE' },
+          include: { student: true },
+        });
+        if (qrCard) {
+          student = qrCard.student;
+          source = 'QR_FIXED';
+        } else {
+          // Also check students.qrBarcode and CCCD fallback
+          student = await prisma.student.findFirst({
+            where: {
+              OR: [
+                { qrBarcode: parsed.rawParam },
+                ...(parsed.source === 'QR_CCCD' ? [{ cccd: parsed.rawParam }] : []),
+              ],
+            },
+          });
+          if (student) source = parsed.source === 'QR_CCCD' ? 'QR_CCCD' : 'DATABASE';
+        }
+      } else if (parsed.studentNo) {
+        const normalized = normalizeStudentNo(parsed.studentNo);
+        student = await prisma.student.findUnique({
+          where: { studentNoNormalized: normalized },
+        });
+      }
     }
 
     if (!student) {
@@ -774,23 +804,43 @@ export class ScanService {
           sessionId: ctx.sessionId || null,
           roundId: ctx.roundId || null,
           scanType: 'QR',
-          maskedIdentifier: maskIdentifier(parsed.studentNo || 'QR_CONTENT'),
+          maskedIdentifier: maskIdentifier(parsed?.studentNo || 'QR_CONTENT'),
           deviceId: ctx.deviceId || null,
           platform: ctx.platform || null,
           source,
           status: 'NOT_FOUND',
           responseTime: Date.now() - startMs,
-          message: parsed.error || 'Không tìm thấy sinh viên từ mã QR',
+          message: parsed?.error || 'Không tìm thấy sinh viên từ mã QR',
         },
       }).catch(() => {});
 
       return {
         success: false,
         status: 'NOT_FOUND',
-        message: parsed.error || 'Không tìm thấy sinh viên từ mã QR',
+        message: parsed?.error || 'Không tìm thấy sinh viên từ mã QR',
         source,
         rfidUpdated: false,
       };
+    }
+
+    // 3. Auto-save QR into database (qr_cards + students.qrBarcode) just like NFC auto-saves RFID
+    if (cleanQr.length >= 6 && source !== 'DATABASE') {
+      const qrHash = sha256(cleanQr);
+      await prisma.qrCard
+        .upsert({
+          where: { qrHash },
+          update: { studentId: student.id, status: 'ACTIVE' },
+          create: { qrHash, studentId: student.id, status: 'ACTIVE' },
+        })
+        .catch(() => {});
+      if (parsed?.source !== 'QR_CCCD' && student.qrBarcode !== cleanQr) {
+        await prisma.student
+          .update({
+            where: { id: student.id },
+            data: { qrBarcode: cleanQr },
+          })
+          .catch(() => {});
+      }
     }
 
     const attendance = await recordAttendanceIfApplicable(student.id, 'QR', source, ctx);
