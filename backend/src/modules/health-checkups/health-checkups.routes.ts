@@ -210,7 +210,6 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
   if (status === 'EXAMINED') where.isExamined = true;
   else if (status === 'NOT_EXAMINED') where.isExamined = false;
 
-  }
   if (examDate) {
     const parsedDate = parseDateOnly(examDate);
     if (parsedDate) {
