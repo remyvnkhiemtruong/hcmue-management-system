@@ -4,10 +4,11 @@ import path from 'path';
 import fs from 'fs';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
 import { ImportService } from './import.service';
 
 const router = Router();
+router.use(requireAdmin, requireRealAdmin);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 30 * 1024 * 1024 },

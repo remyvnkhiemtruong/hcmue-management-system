@@ -116,7 +116,7 @@ const createStudentSchema = z.object({
   rfid: z.string().nullable().optional(),
 });
 
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', requireAdmin, requireRealAdmin, async (req, res) => {
   const parsed = createStudentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
@@ -220,7 +220,7 @@ router.get('/filters', requireAdmin, async (req, res) => {
   });
 });
 
-router.get('/:studentNo', requireAdmin, async (req, res) => {
+router.get('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => {
   const normalized = normalizeStudentNo(String(req.params.studentNo));
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalized },
@@ -275,7 +275,7 @@ const updateStudentSchema = z.object({
   cardIssuedDate: z.string().nullable().optional(),
 });
 
-router.patch('/:studentNo', requireAdmin, async (req, res) => {
+router.patch('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => {
   const parsed = updateStudentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu không hợp lệ' });
@@ -320,7 +320,7 @@ router.patch('/:studentNo', requireAdmin, async (req, res) => {
   res.json({ success: true, data: updated });
 });
 
-router.patch('/:studentNo/rfid', requireAdmin, async (req, res) => {
+router.patch('/:studentNo/rfid', requireAdmin, requireRealAdmin, async (req, res) => {
   const rawUid = String(req.body?.rfid || '');
   const reason = String(req.body?.reason || 'Admin cập nhật thủ công');
   const uid = normalizeRfidUid(rawUid);
@@ -390,7 +390,7 @@ router.patch('/:studentNo/rfid', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Cập nhật RFID thành công', rfid: uid });
 });
 
-router.delete('/:studentNo/rfid', requireAdmin, async (req, res) => {
+router.delete('/:studentNo/rfid', requireAdmin, requireRealAdmin, async (req, res) => {
   const reason = String(req.body?.reason || 'Admin gỡ liên kết RFID');
   const normalized = normalizeStudentNo(String(req.params.studentNo));
   const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
@@ -432,7 +432,7 @@ router.delete('/:studentNo/rfid', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã gỡ liên kết RFID' });
 });
 
-router.get('/:studentNo/volunteer', requireAdmin, async (req, res) => {
+router.get('/:studentNo/volunteer', requireAdmin, requireRealAdmin, async (req, res) => {
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });
@@ -447,7 +447,7 @@ router.get('/:studentNo/volunteer', requireAdmin, async (req, res) => {
   res.json({ success: true, data: records });
 });
 
-router.get('/:studentNo/attendance', requireAdmin, async (req, res) => {
+router.get('/:studentNo/attendance', requireAdmin, requireRealAdmin, async (req, res) => {
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });
@@ -466,7 +466,7 @@ router.get('/:studentNo/attendance', requireAdmin, async (req, res) => {
   res.json({ success: true, data: records });
 });
 
-router.get('/:studentNo/rfid-history', requireAdmin, async (req, res) => {
+router.get('/:studentNo/rfid-history', requireAdmin, requireRealAdmin, async (req, res) => {
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });

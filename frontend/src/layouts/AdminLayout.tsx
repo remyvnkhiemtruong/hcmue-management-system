@@ -126,10 +126,38 @@ export default function AdminLayout() {
   const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
 
   useEffect(() => {
-    if (isRegularStudent && (location.pathname === '/admin' || location.pathname === '/admin/')) {
+    if (!admin || isSuperAdmin) return;
+    const p = location.pathname;
+    if (isRegularStudent && (p === '/admin' || p === '/admin/')) {
       navigate('/admin/portal', { replace: true });
+      return;
     }
-  }, [isRegularStudent, location.pathname, navigate]);
+    const superOnlyPaths = ['/admin/staff', '/admin/devices', '/admin/logs', '/admin/accounts', '/admin/settings', '/admin/import'];
+    if (superOnlyPaths.some((sp) => p === sp || p.startsWith(sp + '/'))) {
+      toast.error('Bạn không có quyền truy cập trang này');
+      navigate('/admin/portal', { replace: true });
+      return;
+    }
+    const permGuards: Array<{ prefix: string; perms: string[] }> = [
+      { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer'] },
+      { prefix: '/admin/rfid-history', perms: ['canManageAttendance'] },
+      { prefix: '/admin/attendance', perms: ['canManageAttendance'] },
+      { prefix: '/admin/health-checkups', perms: ['canInputHealthCheckup'] },
+      { prefix: '/admin/activities', perms: ['canCreateActivity', 'canManageVolunteer'] },
+      { prefix: '/admin/volunteer', perms: ['canManageVolunteer'] },
+      { prefix: '/admin/rooms', perms: ['canBookRoom', 'canManageRooms'] },
+      { prefix: '/admin/tools', perms: ['canManageAttendance', 'canInputHealthCheckup'] },
+    ];
+    for (const g of permGuards) {
+      if (p === g.prefix || (p.startsWith(g.prefix + '/') && g.prefix !== '/admin/volunteer')) {
+        if (!g.perms.some((k) => Boolean(adminPerms[k]))) {
+          toast.error('Bạn không có quyền truy cập trang này');
+          navigate('/admin/portal', { replace: true });
+          return;
+        }
+      }
+    }
+  }, [admin, isSuperAdmin, isRegularStudent, location.pathname, navigate]);
 
   const canSeeItem = (item: NavGroup['items'][number]) => {
     if (!admin) return false;

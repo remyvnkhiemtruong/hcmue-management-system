@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
 import { ExportService } from '../export/export.service';
 
 const router = Router();
+router.use(requireAdmin, requireRealAdmin);
 
 router.get('/history', requireAdmin, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));

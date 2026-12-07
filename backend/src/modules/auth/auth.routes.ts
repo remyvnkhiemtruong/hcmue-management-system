@@ -332,7 +332,7 @@ router.post('/change-password', requireAdmin, async (req, res) => {
 // ADMIN ACCOUNT MANAGEMENT
 // ========================
 
-router.get('/admins', requireAdmin, async (_req, res) => {
+router.get('/admins', requireAdmin, requireSuperAdmin, async (_req, res) => {
   const admins = await prisma.admin.findMany({
     orderBy: { createdAt: 'asc' },
     select: {
@@ -474,7 +474,7 @@ router.delete('/admins/:id', requireAdmin, requireSuperAdmin, async (req, res) =
   res.json({ success: true, message: 'Đã xóa tài khoản Admin' });
 });
 
-router.get('/student-accounts', requireAdmin, async (req, res) => {
+router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
   const search = String(req.query.search || '').trim();
@@ -529,7 +529,7 @@ router.get('/student-accounts', requireAdmin, async (req, res) => {
   });
 });
 
-router.patch('/student-accounts/:id/permissions', requireAdmin, async (req, res) => {
+router.patch('/student-accounts/:id/permissions', requireAdmin, requireSuperAdmin, async (req, res) => {
   const id = String(req.params.id);
   const existing = await prisma.student.findUnique({ where: { id }, select: { permissions: true } });
   const existingLocked = Boolean((existing?.permissions as Record<string, boolean> | null)?.isLocked);
@@ -581,7 +581,7 @@ router.patch('/student-accounts/:id/lock', requireAdmin, requireSuperAdmin, asyn
   });
 });
 
-router.post('/student-accounts/:id/reset-password', requireAdmin, async (req, res) => {
+router.post('/student-accounts/:id/reset-password', requireAdmin, requireSuperAdmin, async (req, res) => {
   await prisma.student.update({
     where: { id: String(req.params.id) },
     data: { passwordHash: null },
