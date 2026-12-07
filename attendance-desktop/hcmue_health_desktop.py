@@ -193,12 +193,38 @@ if IS_WINDOWS:
 
 
 def type_unicode_and_enter(text: str, press_enter: bool = True):
-    """Inject full Vietnamese Unicode text + Enter into the active app (Windows / macOS / Ubuntu Linux)."""
+    """Paste full Vietnamese Unicode text via Clipboard + Ctrl+V + Enter (100% immune to Unikey/Shift/Word/Excel)."""
     if not text:
         return
 
     if IS_WINDOWS:
         user32 = ctypes.windll.user32
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
+        try:
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(text)
+                time.sleep(0.025)
+                events: list[INPUT] = []
+                # Ctrl+V
+                for vk, flags in [(VK_CONTROL, 0), (0x56, 0), (0x56, KEYEVENTF_KEYUP), (VK_CONTROL, KEYEVENTF_KEYUP)]:
+                    ev = INPUT(type=INPUT_KEYBOARD)
+                    ev.union.ki = KEYBDINPUT(vk, 0, flags, 0, INJECTED_TAG)
+                    events.append(ev)
+                arr = (INPUT * len(events))(*events)
+                user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
+                if press_enter:
+                    time.sleep(0.03)
+                    ent = (INPUT * 2)(
+                        INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(VK_RETURN, 0, 0, 0, INJECTED_TAG))),
+                        INPUT(type=INPUT_KEYBOARD, union=_INPUT_UNION(ki=KEYBDINPUT(VK_RETURN, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG))),
+                    )
+                    user32.SendInput(2, ctypes.byref(ent), ctypes.sizeof(INPUT))
+                return
+        except Exception:
+            pass
+        # Fallback: SendInput Unicode
         events: list[INPUT] = []
         utf16 = text.encode("utf-16-le")
         for i in range(0, len(utf16), 2):
@@ -409,14 +435,14 @@ class GlobalHidQrHookThread(QThread):
                                     if self._in_burst:
                                         self._buf += ch
                                         return 1  # Swallow KAW scanner burst completely!
-                                    if self._buf and gap < 0.032:
-                                        self._fast_pairs += 1
+                                    if self._buf and gap < 0.12:
                                         self._buf += ch
-                                        # Require 2 consecutive ultra-fast pairs (<32ms each) OR "http" prefix
-                                        # so normal human typing NEVER triggers swallow!
-                                        if self._fast_pairs >= 2 or self._buf.lower().startswith("htt"):
+                                        if gap < 0.035:
+                                            self._fast_pairs += 1
+                                        # Trigger swallow on 2 ultra-fast pairs (<35ms) OR "http" prefix (works at any KAW speed!)
+                                        if self._fast_pairs >= 2 or self._buf.lower().startswith("http"):
                                             self._in_burst = True
-                                            return 1  # Swallow from char 3 onward!
+                                            return 1  # Swallow this char and all remaining URL chars!
                                         self._leaked_chars += 1
                                     else:
                                         # Normal human typing: pass through untouched
@@ -1256,9 +1282,12 @@ class HealthDesktopWindow(QMainWindow):
     def _on_qr_scanned(self, qr_text: str, source: str):
         if not self.active:
             return
-        # If GlobalHidQrHookThread is actively swallowing KAW, ignore duplicate KAW_RAW
-        if source == "KAW_RAW" and self.hid_hook and self.chk_swallow_hid.isChecked():
+        # Deduplicate across KAW_HOOK and KAW_RAW within 2.5s (never drop a valid scan!)
+        now = time.monotonic()
+        if qr_text == getattr(self, "_last_dispatched_qr", "") and (now - getattr(self, "_last_dispatched_ts", 0.0)) < 2.5:
             return
+        self._last_dispatched_qr = qr_text
+        self._last_dispatched_ts = now
         self._last_scan_source = source
         self._dispatch_scan("QR", qr_text)
 
