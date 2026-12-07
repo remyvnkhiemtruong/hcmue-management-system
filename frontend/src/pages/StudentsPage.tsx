@@ -420,6 +420,9 @@ export default function StudentsPage() {
                 <th className="py-2.5 px-3 w-24">Dân tộc</th>
                 <th className="py-2.5 px-3 w-32">CCCD / SĐT</th>
                 <th className="py-2.5 px-3 w-36">RFID</th>
+                <th className="py-2.5 px-3 w-40">Mã QR</th>
+                <th className="py-2.5 px-3 w-40">Số thẻ</th>
+                <th className="py-2.5 px-3 w-28">Ngày cấp thẻ</th>
                 <th className="py-2.5 px-3 w-20 text-center">Ngày TN</th>
                 <th className="py-2.5 px-3 w-20 text-right">Thao tác</th>
               </tr>
@@ -427,13 +430,13 @@ export default function StudentsPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                  <td colSpan={13} className="py-12 text-center text-slate-400">
                     Đang tải dữ liệu...
                   </td>
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
+                  <td colSpan={13} className="py-12 text-center text-slate-400">
                     Không tìm thấy sinh viên phù hợp
                   </td>
                 </tr>
@@ -473,6 +476,21 @@ export default function StudentsPage() {
                           Chưa có
                         </span>
                       )}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px] max-w-[180px] truncate" title={s.qrBarcode || ''}>
+                      {s.qrBarcode ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 text-[11px] font-medium max-w-[165px] truncate">
+                          {s.qrBarcode}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap text-slate-700 dark:text-slate-300">
+                      {s.cardNumber || '—'}
+                    </td>
+                    <td className="py-2.5 px-3 text-[11px] whitespace-nowrap text-slate-600 dark:text-slate-400">
+                      {s.cardIssuedDate || '—'}
                     </td>
                     <td className="py-2.5 px-3 text-center font-bold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
                       {s.totalVolunteerDays}

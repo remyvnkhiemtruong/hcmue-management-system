@@ -52,12 +52,7 @@ export function isValidRfidUid(uid: string): boolean {
  */
 export function maskIdentifier(value: string | null | undefined): string {
   if (!value) return '';
-  const clean = value.trim();
-  if (clean.length <= 4) return '****';
-  if (clean.length <= 8) {
-    return `${clean.slice(0, 2)}${'*'.repeat(clean.length - 4)}${clean.slice(-2)}`;
-  }
-  return `${clean.slice(0, 4)}${'*'.repeat(Math.max(4, clean.length - 6))}${clean.slice(-2)}`;
+  return value.trim();
 }
 
 /**

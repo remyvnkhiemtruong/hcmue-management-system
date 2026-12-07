@@ -96,6 +96,8 @@ model Student {
   phone               String?
   rfid                String?   @unique
   qrBarcode           String?   @map("qr_barcode")
+  cardNumber          String?   @map("card_number")
+  cardIssuedDate      String?   @map("card_issued_date")
   passwordHash        String?   @map("password_hash")
   permissions         Json?
   createdAt           DateTime  @default(now()) @map("created_at")

@@ -804,7 +804,7 @@ export class ScanService {
           sessionId: ctx.sessionId || null,
           roundId: ctx.roundId || null,
           scanType: 'QR',
-          maskedIdentifier: maskIdentifier(parsed?.studentNo || 'QR_CONTENT'),
+          maskedIdentifier: maskIdentifier(parsed?.studentNo || cleanQr || 'QR_CONTENT'),
           deviceId: ctx.deviceId || null,
           platform: ctx.platform || null,
           source,

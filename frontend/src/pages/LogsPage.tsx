@@ -48,7 +48,7 @@ export default function LogsPage() {
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-slate-500">
                 <th className="py-2.5 px-4">Thời gian</th>
                 <th className="py-2.5 px-4">Loại</th>
-                <th className="py-2.5 px-4">Mã (đã che)</th>
+                <th className="py-2.5 px-4">Mã quét (RFID / QR / MSSV)</th>
                 <th className="py-2.5 px-4">Sinh viên</th>
                 <th className="py-2.5 px-4">Nguồn</th>
                 <th className="py-2.5 px-4">Trạng thái</th>
@@ -58,13 +58,31 @@ export default function LogsPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {scanLogs.map((l) => (
                 <tr key={l.id}>
-                  <td className="py-2.5 px-4 text-slate-500">{formatDateTimeVN(l.createdAt)}</td>
-                  <td className="py-2.5 px-4 font-semibold">{vnLabel(l.scanType)}</td>
-                  <td className="py-2.5 px-4 font-mono">{l.maskedIdentifier}</td>
+                  <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{formatDateTimeVN(l.createdAt)}</td>
+                  <td className="py-2.5 px-4 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      l.scanType === 'QR'
+                        ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                        : l.scanType === 'NFC'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}>
+                      {vnLabel(l.scanType)}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 font-mono text-[11px] max-w-[260px] break-all select-all">{l.maskedIdentifier}</td>
                   <td className="py-2.5 px-4">{l.student ? `${l.student.fullName} (${l.student.studentNo})` : '—'}</td>
-                  <td className="py-2.5 px-4">{vnLabel(l.source)}</td>
-                  <td className="py-2.5 px-4 font-semibold">{vnLabel(l.status)}</td>
-                  <td className="py-2.5 px-4 text-slate-500">{l.responseTime ? `${l.responseTime}ms` : '—'}</td>
+                  <td className="py-2.5 px-4 whitespace-nowrap">{vnLabel(l.source)}</td>
+                  <td className="py-2.5 px-4 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      l.status === 'SUCCESS' || l.status === 'RFID_REGISTERED' || l.status === 'RFID_REPLACED'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                    }`}>
+                      {vnLabel(l.status)}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{l.responseTime ? `${l.responseTime}ms` : '—'}</td>
                 </tr>
               ))}
             </tbody>
