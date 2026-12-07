@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Rounding, Stroke};
 use hcmue_core::{
     configure_vietnamese_fonts, hcmue_card, hcmue_primary_btn, load_app_icon, now_hms,
-    spawn_nfc_reader, type_unicode_and_enter, HcmueClient, APP_VERSION, COPYRIGHT_TEXT,
+    spawn_nfc_reader, spawn_qr_serial_reader, type_unicode_and_enter, HcmueClient, APP_VERSION, COPYRIGHT_TEXT,
     DEFAULT_SERVER, HCMUE_EMERALD, HCMUE_NAVY, HCMUE_RED, HCMUE_TEAL, SLATE_MUTED, SLATE_TEXT,
 };
 use serde_json::json;
