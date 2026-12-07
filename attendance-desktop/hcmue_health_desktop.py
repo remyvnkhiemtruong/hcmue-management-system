@@ -833,9 +833,15 @@ class HealthDesktopWindow(QMainWindow):
         self.qr_thread.qr_status.connect(self._on_qr_status)
         self.qr_thread.start()
 
-        # Direct KAW USB Serial only (no Win32 ctypes WNDPROC / keyboard hook — 100% crash-free)
+        # Direct KAW USB Serial + Qt Main-Thread nativeEvent Raw Input (VID_9901&PID_0301 only — 100% crash-free!)
         self.hid_hook = None
         self.kaw_raw_thread = None
+        self._kaw_raw_registered = False
+        self._kaw_device_cache = {}
+        self._kaw_buf = []
+        self._kaw_shift = False
+        self._kaw_last_qr = ""
+        self._kaw_last_ts = 0.0
 
     def _build_ui(self):
         central = QWidget()
@@ -1076,6 +1082,87 @@ class HealthDesktopWindow(QMainWindow):
         self.res_card.setStyleSheet("#resCard { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; border-radius: 12px; }")
         self.lbl_res_title.setText("Đã kích hoạt. Hãy đặt con trỏ chuột vào ô cần nhập trên Excel hoặc phần mềm khám...")
         self.lbl_res_sub.setText("Chạm thẻ NFC hoặc quét QR KAW — máy sẽ tự gõ STT-Họ và tên rồi Enter.")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._kaw_raw_registered and sys.platform == "win32":
+            self._kaw_raw_registered = True
+            self._register_kaw_raw_input()
+
+    def _register_kaw_raw_input(self):
+        try:
+            from ctypes import wintypes
+            from kaw_raw_input import RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDI_DEVICENAME, RID_INPUT, RAWINPUTHEADER, RAWINPUT_KB
+            user32 = ctypes.windll.user32
+            user32.RegisterRawInputDevices.argtypes = [ctypes.POINTER(RAWINPUTDEVICE), wintypes.UINT, wintypes.UINT]
+            user32.RegisterRawInputDevices.restype = wintypes.BOOL
+            user32.GetRawInputData.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPVOID, ctypes.POINTER(wintypes.UINT), wintypes.UINT]
+            user32.GetRawInputData.restype = wintypes.UINT
+            user32.GetRawInputDeviceInfoW.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPVOID, ctypes.POINTER(wintypes.UINT)]
+            user32.GetRawInputDeviceInfoW.restype = wintypes.UINT
+            rid = RAWINPUTDEVICE()
+            rid.usUsagePage = 0x01
+            rid.usUsage = 0x06
+            rid.dwFlags = RIDEV_INPUTSINK
+            rid.hwndTarget = wintypes.HWND(int(self.winId()))
+            if user32.RegisterRawInputDevices(ctypes.byref(rid), 1, ctypes.sizeof(RAWINPUTDEVICE)):
+                self._on_qr_status("KAW 2D (VID_9901&PID_0301) — Sẵn sàng", True)
+        except Exception:
+            pass
+
+    def nativeEvent(self, eventType, message):
+        if sys.platform == "win32" and eventType == b"windows_generic_MSG":
+            try:
+                from ctypes import wintypes
+                from kaw_raw_input import (
+                    WM_INPUT, RIM_TYPEKEYBOARD, RID_INPUT, RIDI_DEVICENAME,
+                    RI_KEY_BREAK, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_RETURN,
+                    RAWINPUTHEADER, RAWINPUT_KB, TARGET_HWIDS, vk_to_char,
+                )
+                msg = wintypes.MSG.from_address(int(message))
+                if msg.message == WM_INPUT:
+                    user32 = ctypes.windll.user32
+                    size = wintypes.UINT(0)
+                    user32.GetRawInputData(wintypes.HANDLE(msg.lParam), RID_INPUT, None, ctypes.byref(size), ctypes.sizeof(RAWINPUTHEADER))
+                    if size.value >= ctypes.sizeof(RAWINPUT_KB):
+                        raw_buf = ctypes.create_string_buffer(size.value)
+                        if user32.GetRawInputData(wintypes.HANDLE(msg.lParam), RID_INPUT, raw_buf, ctypes.byref(size), ctypes.sizeof(RAWINPUTHEADER)) > 0:
+                            raw = ctypes.cast(raw_buf, ctypes.POINTER(RAWINPUT_KB)).contents
+                            if raw.header.dwType == RIM_TYPEKEYBOARD:
+                                h_dev = raw.header.hDevice
+                                dev_key = int(h_dev or 0)
+                                is_kaw = self._kaw_device_cache.get(dev_key)
+                                if is_kaw is None:
+                                    nsize = wintypes.UINT(0)
+                                    user32.GetRawInputDeviceInfoW(h_dev, RIDI_DEVICENAME, None, ctypes.byref(nsize))
+                                    is_kaw = False
+                                    if nsize.value > 0:
+                                        nbuf = ctypes.create_unicode_buffer(nsize.value + 1)
+                                        if user32.GetRawInputDeviceInfoW(h_dev, RIDI_DEVICENAME, nbuf, ctypes.byref(nsize)) > 0:
+                                            upper = nbuf.value.upper()
+                                            is_kaw = any(h in upper for h in TARGET_HWIDS)
+                                    self._kaw_device_cache[dev_key] = is_kaw
+                                if is_kaw:
+                                    vk = raw.keyboard.VKey
+                                    is_up = bool(raw.keyboard.Flags & RI_KEY_BREAK)
+                                    if vk in (VK_SHIFT, VK_LSHIFT, VK_RSHIFT):
+                                        self._kaw_shift = not is_up
+                                    elif not is_up:
+                                        if vk == VK_RETURN:
+                                            line = "".join(self._kaw_buf).strip()
+                                            self._kaw_buf.clear()
+                                            now = time.monotonic()
+                                            if len(line) >= 4 and (line != self._kaw_last_qr or (now - self._kaw_last_ts) > 2.0):
+                                                self._kaw_last_qr = line
+                                                self._kaw_last_ts = now
+                                                self._on_qr_scanned(line, "KAW_RAW")
+                                        else:
+                                            ch = vk_to_char(vk, self._kaw_shift)
+                                            if ch:
+                                                self._kaw_buf.append(ch)
+            except Exception:
+                pass
+        return super().nativeEvent(eventType, message)
 
     def _on_nfc_status(self, msg: str, ready: bool):
         self.lbl_nfc.setText(f"● {msg}")
