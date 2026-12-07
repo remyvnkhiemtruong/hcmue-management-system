@@ -89,6 +89,8 @@ router.get('/', requireAdmin, requireRealAdmin, async (req, res) => {
       phone: s.phone,
       rfid: s.rfid,
       qrBarcode: s.qrBarcode,
+      cardNumber: s.cardNumber,
+      cardIssuedDate: s.cardIssuedDate,
       rfidUpdatedAt: s.rfidUpdatedAt,
       totalVolunteerDays: Number(totalVolunteerDays.toFixed(2)),
     };
