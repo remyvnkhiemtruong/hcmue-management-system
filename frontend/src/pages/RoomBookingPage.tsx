@@ -247,7 +247,7 @@ export default function RoomBookingPage() {
         const a = res?.admin;
         const role = (a?.role || '').toUpperCase();
         const isStudent = Boolean(a?.isDelegatedStudent) || role === 'SINH_VIEN';
-        const isSuper = !isStudent && (a?.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN');
+        const isSuper = !isStudent && (a?.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'QUAN_TRI');
         setCanManageRooms(!isStudent && Boolean(isSuper || a?.permissions?.canManageRooms));
       })
       .catch(() => setCanManageRooms(false));
