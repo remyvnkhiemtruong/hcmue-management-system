@@ -82,9 +82,32 @@ export default function HealthRankingBoardPage() {
     load(shift);
     const poll = setInterval(() => load(shift), 3000);
     const tick = setInterval(() => setClock(new Date().toLocaleTimeString('vi-VN')), 1000);
+    const minuteLines = [
+      '👑 ĐƯƠNG KIM CHIẾN THẦN GÕ PHÍM! 👑',
+      '🔥 CẬP NHẬT BẢNG VÀNG PHÚT NÀY! 🔥',
+      '⚡ AI SẼ LẬT ĐỔ NGÔI VƯƠNG TOP 1? ⚡',
+      '🚀 TỐC ĐỘ BÀN THỜ — GÕ CHÁY BÀN PHÍM! 🚀',
+    ];
+    let hypeIdx = 0;
+    const autoBurst = setInterval(() => {
+      const top = prevRankRef.current
+        ? Array.from(prevRankRef.current.entries()).find(([, v]) => v.rank === 1)
+        : null;
+      const leaderName = top ? top[0] : 'Chưa có ai khai hỏa';
+      const leaderCount = top ? top[1].count : 0;
+      const headline = minuteLines[hypeIdx++ % minuteLines.length];
+      triggerHype(
+        headline,
+        leaderName,
+        leaderCount > 0
+          ? `Đang thống trị TOP 1 với ${leaderCount} hồ sơ — Anh em phía sau rượt lẹ lên!`
+          : 'Ai sẽ là người đầu tiên phá băng mở bát TOP 1 hôm nay?! 🔥'
+      );
+    }, 60000);
     return () => {
       clearInterval(poll);
       clearInterval(tick);
+      clearInterval(autoBurst);
     };
   }, [shift]);
 
