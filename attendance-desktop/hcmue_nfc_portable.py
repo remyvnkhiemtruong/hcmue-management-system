@@ -132,7 +132,7 @@ def looks_like_qr(raw: str) -> bool:
         return True
     if "?q=" in low or "&q=" in low:
         return True
-    if len(s.split("-")) >= 5:
+    if "|" in s or len(s.split("-")) >= 5:
         return True
     if len(s) >= 24 and re.search(r"[^0-9A-Fa-f]", s):
         return True

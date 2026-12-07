@@ -313,7 +313,20 @@ impl eframe::App for NfcApp {
                             if submit && !self.manual_code.trim().is_empty() {
                                 let code = self.manual_code.trim().to_string();
                                 self.manual_code.clear();
-                                self.perform_scan("MSSV", &code);
+                                let low = code.to_lowercase();
+                                let mode = if low.starts_with("http://")
+                                    || low.starts_with("https://")
+                                    || low.contains("?q=")
+                                    || low.contains("&q=")
+                                    || code.contains('|')
+                                    || code.split('-').count() >= 5
+                                    || code.len() >= 24
+                                {
+                                    "QR"
+                                } else {
+                                    "MSSV"
+                                };
+                                self.perform_scan(mode, &code);
                             }
                         });
                     });
