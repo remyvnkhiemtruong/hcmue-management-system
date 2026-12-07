@@ -61,7 +61,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'CÁN BỘ',
     items: [
-      { label: 'Danh sách cán bộ', path: '/admin/staff', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
+      { label: 'Danh sách cán bộ', path: '/admin/staff', icon: Users, superAdminOnly: true },
     ],
   },
   {
