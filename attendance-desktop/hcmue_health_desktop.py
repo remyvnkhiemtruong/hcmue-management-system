@@ -929,12 +929,21 @@ class HealthDesktopWindow(QMainWindow):
         self.qr_thread.qr_status.connect(self._on_qr_status)
         self.qr_thread.start()
 
-        # 64-bit-safe Global HID Hook (runs in background, blocks KAW raw URL 100%, preserves normal keyboard)
-        self.hid_hook = GlobalHidQrHookThread() if IS_WINDOWS else None
-        if self.hid_hook:
-            self.hid_hook.qr_detected.connect(self._on_qr_scanned)
-            self.hid_hook.hotkey_toggle.connect(self._toggle_activate)
-            self.hid_hook.start()
+        # ZERO keyboard hook (real keyboard is 100% untouched!).
+        # Supports BOTH hardware-direct modes:
+        # 1) USB-COM (Virtual Serial Port via self.qr_thread)
+        # 2) Direct WinUSB (VID_9901&PID_0301 via self.winusb_thread when bound with Zadig)
+        # 3) Fallback Qt Main-Thread Raw Input (read-only VID_9901&PID_0301)
+        self.hid_hook = None
+        self.winusb_thread = None
+        try:
+            from kaw_winusb_reader import KawWinUsbThread
+            self.winusb_thread = KawWinUsbThread(debounce_sec=2.0)
+            self.winusb_thread.qr_detected.connect(self._on_qr_scanned)
+            self.winusb_thread.qr_status.connect(self._on_qr_status)
+            self.winusb_thread.start()
+        except Exception:
+            self.winusb_thread = None
 
         self.kaw_raw_thread = None
         self._kaw_raw_registered = False
@@ -1137,6 +1146,8 @@ class HealthDesktopWindow(QMainWindow):
     def _sync_hook_state(self):
         if getattr(self, "hid_hook", None):
             self.hid_hook.set_capture(self.active, self.chk_swallow_hid.isChecked())
+        if getattr(self, "winusb_thread", None):
+            self.winusb_thread.set_active(self.active)
 
     def _toggle_activate(self):
         if self.active:
@@ -1367,6 +1378,8 @@ class HealthDesktopWindow(QMainWindow):
         self.active = False
         if getattr(self, "hid_hook", None):
             self.hid_hook.stop()
+        if getattr(self, "winusb_thread", None):
+            self.winusb_thread.stop()
         if getattr(self, "kaw_raw_thread", None):
             self.kaw_raw_thread.stop()
         if hasattr(self, "nfc_thread"):
