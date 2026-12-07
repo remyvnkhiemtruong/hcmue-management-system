@@ -334,6 +334,8 @@ class GlobalHidQrHookThread(QThread):
         import kaw_raw_input as kri
         self._thread_id = kernel32.GetCurrentThreadId()
         self._in_burst = False
+        self._fast_pairs = 0
+        self._leaked_chars = 0
         self._shift_down = False
         WM_KEYUP = 0x0101
         WM_SYSKEYUP = 0x0105
@@ -351,10 +353,9 @@ class GlobalHidQrHookThread(QThread):
                     is_up = wParam in (WM_KEYUP, WM_SYSKEYUP)
                     vk = kb.vkCode
 
+                    # NEVER swallow Shift/Ctrl/Alt/Win so real keyboard modifiers NEVER get stuck!
                     if vk in (kri.VK_SHIFT, kri.VK_LSHIFT, kri.VK_RSHIFT):
                         self._shift_down = is_down
-                        if self._in_burst:
-                            return 1
                         return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
 
                     # F9 global hotkey toggles active state
@@ -364,9 +365,12 @@ class GlobalHidQrHookThread(QThread):
 
                     if self._active and self._swallow_hid:
                         now = time.monotonic()
-                        if self._buf and (now - self._last_ts) > 0.12:
+                        # Reset burst state after 180ms of silence
+                        if self._buf and (now - self._last_ts) > 0.18:
                             self._buf = ""
                             self._in_burst = False
+                            self._fast_pairs = 0
+                            self._leaked_chars = 0
 
                         if is_up:
                             if self._in_burst:
@@ -381,29 +385,44 @@ class GlobalHidQrHookThread(QThread):
                                 if vk in (VK_RETURN, 0x09):
                                     if self._in_burst and len(self._buf.strip()) >= 4:
                                         payload = self._buf.strip()
+                                        leaked = self._leaked_chars
                                         self._buf = ""
                                         self._in_burst = False
+                                        self._fast_pairs = 0
+                                        self._leaked_chars = 0
                                         ts_now = time.time()
                                         if payload != self._last_qr or (ts_now - self._last_emit) >= 2.0:
                                             self._last_qr = payload
                                             self._last_emit = ts_now
-                                            self.qr_detected.emit(payload, "KAW_HOOK")
+                                            self.qr_detected.emit(payload, f"KAW_HOOK:{leaked}")
                                         return 1  # Swallow Enter completely!
                                     self._buf = ""
                                     self._in_burst = False
+                                    self._fast_pairs = 0
+                                    self._leaked_chars = 0
                                     return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
 
                                 ch = kri.vk_to_char(vk, self._shift_down)
                                 if ch:
                                     gap = now - self._last_ts if self._buf else 999.0
                                     self._last_ts = now
-                                    if self._in_burst or (len(self._buf) >= 1 and gap < 0.045):
-                                        self._in_burst = True
+                                    if self._in_burst:
                                         self._buf += ch
                                         return 1  # Swallow KAW scanner burst completely!
+                                    if self._buf and gap < 0.032:
+                                        self._fast_pairs += 1
+                                        self._buf += ch
+                                        # Require 2 consecutive ultra-fast pairs (<32ms each) OR "http" prefix
+                                        # so normal human typing NEVER triggers swallow!
+                                        if self._fast_pairs >= 2 or self._buf.lower().startswith("htt"):
+                                            self._in_burst = True
+                                            return 1  # Swallow from char 3 onward!
+                                        self._leaked_chars += 1
                                     else:
-                                        # First char: buffer it, let it pass so human typing is never blocked
+                                        # Normal human typing: pass through untouched
                                         self._buf = ch
+                                        self._fast_pairs = 0
+                                        self._leaked_chars = 1
                                         self._in_burst = False
             except Exception:
                 pass
@@ -1264,17 +1283,23 @@ class HealthDesktopWindow(QMainWindow):
             kb_text = res["keyboardText"]
             is_checkout = self.zone_combo.currentData() == "CHECK_OUT"
             if not is_checkout:
-                # Erase the 1st trigger character ('h') that passed before burst detection kicked in
-                if getattr(self, "_last_scan_source", "") == "KAW_HOOK" and IS_WINDOWS:
+                # Erase the 1-2 trigger characters ('ht') that passed before burst detection kicked in
+                src = getattr(self, "_last_scan_source", "")
+                if src.startswith("KAW_HOOK:") and IS_WINDOWS:
                     try:
-                        user32 = ctypes.windll.user32
-                        bs_down = INPUT(type=INPUT_KEYBOARD)
-                        bs_down.union.ki = KEYBDINPUT(0x08, 0, 0, 0, INJECTED_TAG)  # VK_BACK
-                        bs_up = INPUT(type=INPUT_KEYBOARD)
-                        bs_up.union.ki = KEYBDINPUT(0x08, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG)
-                        arr = (INPUT * 2)(bs_down, bs_up)
-                        user32.SendInput(2, ctypes.byref(arr), ctypes.sizeof(INPUT))
-                        time.sleep(0.015)
+                        leaked = min(int(src.split(":", 1)[1]), 4)
+                        if leaked > 0:
+                            user32 = ctypes.windll.user32
+                            events = []
+                            for _ in range(leaked):
+                                bs_down = INPUT(type=INPUT_KEYBOARD)
+                                bs_down.union.ki = KEYBDINPUT(0x08, 0, 0, 0, INJECTED_TAG)  # VK_BACK
+                                bs_up = INPUT(type=INPUT_KEYBOARD)
+                                bs_up.union.ki = KEYBDINPUT(0x08, 0, KEYEVENTF_KEYUP, 0, INJECTED_TAG)
+                                events.extend([bs_down, bs_up])
+                            arr = (INPUT * len(events))(*events)
+                            user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(INPUT))
+                            time.sleep(0.02)
                     except Exception:
                         pass
                 # Type STT-FullName + Enter via Windows Unicode SendInput
