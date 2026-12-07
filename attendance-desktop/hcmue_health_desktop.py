@@ -1012,7 +1012,7 @@ class HealthDesktopWindow(QMainWindow):
             self.qr_thread.configure(port, baud)
 
     def _sync_hook_state(self):
-        if hasattr(self, "hid_hook"):
+        if getattr(self, "hid_hook", None):
             self.hid_hook.set_capture(self.active, self.chk_swallow_hid.isChecked())
 
     def _toggle_activate(self):
@@ -1133,7 +1133,7 @@ class HealthDesktopWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.active = False
-        if hasattr(self, "hid_hook"):
+        if getattr(self, "hid_hook", None):
             self.hid_hook.stop()
         if hasattr(self, "nfc_thread"):
             self.nfc_thread.stop()
