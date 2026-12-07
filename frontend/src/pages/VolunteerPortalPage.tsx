@@ -141,16 +141,10 @@ export default function VolunteerPortalPage() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Link
-                      to={`/shift-register/${a.id}`}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium transition"
+                      to={a.shiftCount > 0 ? `/shift-register/${a.id}` : `/register/${a.id}`}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition"
                     >
-                      Đăng ký Ca <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                    <Link
-                      to={`/register/${a.id}`}
-                      className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 text-xs font-medium text-slate-700 dark:text-slate-200"
-                    >
-                      Đăng ký
+                      {a.shiftCount > 0 ? 'Đăng ký & chọn lịch' : 'Đăng ký'} <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>
                 </div>
