@@ -189,9 +189,29 @@ export default function StudentsPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">Danh sách sinh viên</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Tổng số: {pagination.total.toLocaleString('vi-VN')} hồ sơ</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+              {personType === 'CAN_BO' ? 'Danh sách cán bộ' : 'Danh sách sinh viên'}
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Tổng số: {pagination.total.toLocaleString('vi-VN')} hồ sơ</p>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => { setPersonType('SINH_VIEN'); setPage(1); }}
+              className={`px-3 py-1.5 rounded-md transition ${personType !== 'CAN_BO' ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+            >
+              Sinh viên
+            </button>
+            <button
+              type="button"
+              onClick={() => { setPersonType('CAN_BO'); setPage(1); }}
+              className={`px-3 py-1.5 rounded-md transition ${personType === 'CAN_BO' ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+            >
+              Cán bộ
+            </button>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <button

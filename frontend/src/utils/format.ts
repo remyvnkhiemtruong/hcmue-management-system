@@ -55,6 +55,30 @@ export function normalizeWebNfcUid(serialNumber: string): string {
 }
 
 const VN_LABELS: Record<string, string> = {
+  // Audit Actions & Targets (100% Vietnamese, zero technical codes)
+  ATTENDANCE_RECORD_DELETE: 'Xóa lượt điểm danh',
+  ATTENDANCE_RECORD: 'Lượt điểm danh',
+  ATTENDANCE_SESSION: 'Buổi điểm danh',
+  SESSION_CREATE: 'Tạo buổi điểm danh',
+  SESSION_UPDATE: 'Cập nhật buổi điểm danh',
+  SESSION_CLOSE: 'Kết thúc buổi điểm danh',
+  SESSION_OPEN: 'Mở buổi điểm danh',
+  SESSION_ARCHIVE: 'Lưu trữ buổi điểm danh',
+  STUDENT_PERMISSIONS_UPDATE: 'Cập nhật phân quyền sinh viên',
+  STUDENT_CREATE: 'Thêm hồ sơ sinh viên',
+  STUDENT_UPDATE: 'Cập nhật hồ sơ sinh viên',
+  HEALTH_CHECKUP: 'Khám sức khỏe',
+  HEALTH_CHECKUP_CREATED: 'Tạo hồ sơ khám sức khỏe',
+  HEALTH_CHECKUP_UPDATED: 'Cập nhật hồ sơ khám sức khỏe',
+  HEALTH_CHECKUP_SUPPLEMENTED: 'Bổ sung hồ sơ khám sức khỏe',
+  QR_CCCD: 'Mã QR CCCD',
+  ACTIVITY_CREATE: 'Tạo hoạt động tình nguyện',
+  ACTIVITY_UPDATE: 'Cập nhật hoạt động tình nguyện',
+  ACTIVITY_DELETE: 'Xóa hoạt động tình nguyện',
+  ACTIVITY_APPROVE: 'Duyệt ngày tình nguyện',
+  DEVICE_PAIR: 'Ghép nối thiết bị quét',
+  DEVICE_DELETE: 'Xóa thiết bị quét',
+  SETTINGS_UPDATE: 'Cập nhật cài đặt hệ thống',
   // RFID Update Types
   AUTO_REGISTER: 'Tự động bổ sung',
   AUTO_REPLACE: 'Tự động thay thế',

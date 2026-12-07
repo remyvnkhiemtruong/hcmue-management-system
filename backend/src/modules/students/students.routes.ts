@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
 import {
   isValidRfidUid,
   normalizeRfidUid,
@@ -13,7 +13,7 @@ import { recordAuditLog } from '../../services/audit.service';
 
 const router = Router();
 
-router.get('/', requireAdmin, async (req, res) => {
+router.get('/', requireAdmin, requireRealAdmin, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
   const search = String(req.query.search || '').trim();
