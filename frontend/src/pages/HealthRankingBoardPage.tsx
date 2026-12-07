@@ -25,8 +25,14 @@ const PARTICLES = Array.from({ length: 24 }, (_, i) => {
   };
 });
 
+function getCurrentShift(): 'MORNING' | 'AFTERNOON' {
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  return mins < 12 * 60 + 30 ? 'MORNING' : 'AFTERNOON';
+}
+
 export default function HealthRankingBoardPage() {
-  const [shift, setShift] = useState<'ALL' | 'MORNING' | 'AFTERNOON'>('ALL');
+  const [shift, setShift] = useState<'ALL' | 'MORNING' | 'AFTERNOON'>(() => getCurrentShift());
   const [data, setData] = useState<any>(null);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('vi-VN'));
   const [hype, setHype] = useState<{ title: string; name: string; sub: string } | null>(null);
