@@ -127,8 +127,34 @@ class KawRawInputThread(QThread):
 
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
+
+        # Explicit 64-bit Win32 signatures to prevent pointer truncation / Access Violation
+        kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE
         user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         user32.DefWindowProcW.restype = ctypes.c_ssize_t
+        user32.GetRawInputDeviceInfoW.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPVOID, ctypes.POINTER(wintypes.UINT)]
+        user32.GetRawInputDeviceInfoW.restype = wintypes.UINT
+        user32.GetRawInputData.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPVOID, ctypes.POINTER(wintypes.UINT), wintypes.UINT]
+        user32.GetRawInputData.restype = wintypes.UINT
+        user32.RegisterRawInputDevices.argtypes = [ctypes.POINTER(RAWINPUTDEVICE), wintypes.UINT, wintypes.UINT]
+        user32.RegisterRawInputDevices.restype = wintypes.BOOL
+        user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+        user32.RegisterClassW.restype = wintypes.ATOM
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+        ]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        user32.DestroyWindow.restype = wintypes.BOOL
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.PostMessageW.restype = wintypes.BOOL
+        user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+        user32.GetMessageW.restype = wintypes.BOOL
+        user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
 
         device_match_cache = {}
         buf = []
@@ -153,46 +179,49 @@ class KawRawInputThread(QThread):
 
         def wnd_proc(hwnd, msg, wparam, lparam):
             nonlocal shift_down, last_qr, last_time
-            if msg == WM_INPUT:
-                size = wintypes.UINT(0)
-                user32.GetRawInputData(
-                    wintypes.HANDLE(lparam),
-                    RID_INPUT,
-                    None,
-                    ctypes.byref(size),
-                    ctypes.sizeof(RAWINPUTHEADER),
-                )
-                if size.value >= ctypes.sizeof(RAWINPUT_KB):
-                    raw_buf = ctypes.create_string_buffer(size.value)
-                    if (
-                        user32.GetRawInputData(
-                            wintypes.HANDLE(lparam),
-                            RID_INPUT,
-                            raw_buf,
-                            ctypes.byref(size),
-                            ctypes.sizeof(RAWINPUTHEADER),
-                        )
-                        > 0
-                    ):
-                        raw = ctypes.cast(raw_buf, ctypes.POINTER(RAWINPUT_KB)).contents
-                        if raw.header.dwType == RIM_TYPEKEYBOARD and is_kaw_device(raw.header.hDevice):
-                            vk = raw.keyboard.VKey
-                            is_up = bool(raw.keyboard.Flags & RI_KEY_BREAK)
-                            if vk in (VK_SHIFT, VK_LSHIFT, VK_RSHIFT):
-                                shift_down = not is_up
-                            elif not is_up:
-                                if vk == VK_RETURN:
-                                    line = "".join(buf).strip()
-                                    buf.clear()
-                                    now = time.monotonic()
-                                    if len(line) >= 4 and (line != last_qr or (now - last_time) > self.debounce_sec):
-                                        last_qr = line
-                                        last_time = now
-                                        self.qr_detected.emit(line)
-                                else:
-                                    ch = vk_to_char(vk, shift_down)
-                                    if ch:
-                                        buf.append(ch)
+            try:
+                if msg == WM_INPUT:
+                    size = wintypes.UINT(0)
+                    user32.GetRawInputData(
+                        wintypes.HANDLE(lparam),
+                        RID_INPUT,
+                        None,
+                        ctypes.byref(size),
+                        ctypes.sizeof(RAWINPUTHEADER),
+                    )
+                    if size.value >= ctypes.sizeof(RAWINPUT_KB):
+                        raw_buf = ctypes.create_string_buffer(size.value)
+                        if (
+                            user32.GetRawInputData(
+                                wintypes.HANDLE(lparam),
+                                RID_INPUT,
+                                raw_buf,
+                                ctypes.byref(size),
+                                ctypes.sizeof(RAWINPUTHEADER),
+                            )
+                            > 0
+                        ):
+                            raw = ctypes.cast(raw_buf, ctypes.POINTER(RAWINPUT_KB)).contents
+                            if raw.header.dwType == RIM_TYPEKEYBOARD and is_kaw_device(raw.header.hDevice):
+                                vk = raw.keyboard.VKey
+                                is_up = bool(raw.keyboard.Flags & RI_KEY_BREAK)
+                                if vk in (VK_SHIFT, VK_LSHIFT, VK_RSHIFT):
+                                    shift_down = not is_up
+                                elif not is_up:
+                                    if vk == VK_RETURN:
+                                        line = "".join(buf).strip()
+                                        buf.clear()
+                                        now = time.monotonic()
+                                        if len(line) >= 4 and (line != last_qr or (now - last_time) > self.debounce_sec):
+                                            last_qr = line
+                                            last_time = now
+                                            self.qr_detected.emit(line)
+                                    else:
+                                        ch = vk_to_char(vk, shift_down)
+                                        if ch:
+                                            buf.append(ch)
+                    return 0
+            except Exception:
                 return 0
             return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
