@@ -833,17 +833,9 @@ class HealthDesktopWindow(QMainWindow):
         self.qr_thread.qr_status.connect(self._on_qr_status)
         self.qr_thread.start()
 
-        # Direct KAW USB Serial + Direct KAW Win32 Raw Input (VID_9901&PID_0301 only — never touches normal keyboard!)
+        # Direct KAW USB Serial only (no Win32 ctypes WNDPROC / keyboard hook — 100% crash-free)
         self.hid_hook = None
         self.kaw_raw_thread = None
-        try:
-            from kaw_raw_input import KawRawInputThread
-            self.kaw_raw_thread = KawRawInputThread(debounce_sec=2.0)
-            self.kaw_raw_thread.qr_detected.connect(self._on_qr_scanned)
-            self.kaw_raw_thread.qr_status.connect(self._on_qr_status)
-            self.kaw_raw_thread.start()
-        except Exception:
-            pass
 
     def _build_ui(self):
         central = QWidget()
