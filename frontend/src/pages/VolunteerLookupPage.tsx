@@ -69,6 +69,7 @@ export default function VolunteerLookupPage() {
       }
     >
       <div className="space-y-6">
+        {!isAutoLoadedStudent && (
         <div className="bg-slate-50/60 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 print:hidden">
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -126,6 +127,7 @@ export default function VolunteerLookupPage() {
             <NfcHardwareBar onUid={(uid) => doLookup({ uid })} compact />
           </div>
         </div>
+        )}
 
         {data && (
           <div className="space-y-4">
