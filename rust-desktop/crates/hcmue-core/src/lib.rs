@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const APP_VERSION: &str = "1.3.9";
+pub const APP_VERSION: &str = "1.3.10";
 pub const DEFAULT_SERVER: &str = "https://tinhnguyen.tmkhiem.id.vn";
 pub const COPYRIGHT_TEXT: &str = "© Copyright 2026 by Truong Minh Khiem";
 
