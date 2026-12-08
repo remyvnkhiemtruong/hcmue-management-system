@@ -23,6 +23,7 @@ export default function VolunteerPortalPage() {
 
   const [studentNo, setStudentNo] = useState('');
   const [fullName, setFullName] = useState('');
+  const [loggedInStudent, setLoggedInStudent] = useState<{ studentNo: string; fullName: string } | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [myData, setMyData] = useState<any>(null);
   const [searching, setSearching] = useState(false);
@@ -32,6 +33,32 @@ export default function VolunteerPortalPage() {
       .get('/activities/public/list')
       .then((res) => setActivities(res.data || []))
       .finally(() => setLoading(false));
+
+    api
+      .get('/auth/me')
+      .then((res: any) => {
+        if (res?.admin?.role === 'SINH_VIEN' && res?.admin?.username) {
+          const stu = { studentNo: res.admin.username, fullName: res.admin.fullName || '' };
+          setLoggedInStudent(stu);
+          setStudentNo(stu.studentNo);
+          setFullName(stu.fullName);
+          lookupMyRegs(stu);
+        }
+      })
+      .catch(() => {
+        api
+          .get('/auth/student/me')
+          .then((res: any) => {
+            if (res?.student?.studentNo) {
+              const stu = { studentNo: res.student.studentNo, fullName: res.student.fullName || '' };
+              setLoggedInStudent(stu);
+              setStudentNo(stu.studentNo);
+              setFullName(stu.fullName);
+              lookupMyRegs(stu);
+            }
+          })
+          .catch(() => {});
+      });
   }, []);
 
   const lookupMyRegs = async (payload: Record<string, string>) => {
@@ -173,6 +200,7 @@ export default function VolunteerPortalPage() {
           )
         ) : (
           <div className="space-y-6">
+            {!loggedInStudent && (
             <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 space-y-3">
               <form
                 onSubmit={(e) => {
@@ -213,6 +241,11 @@ export default function VolunteerPortalPage() {
                 </button>
               </div>
             </div>
+            )}
+
+            {searching && !myData && (
+              <div className="py-10 text-center text-sm text-slate-400">Đang tải lịch ca đã đăng ký...</div>
+            )}
 
             {myData && (
               <div className="space-y-5">
@@ -230,7 +263,16 @@ export default function VolunteerPortalPage() {
                       <Clock className="w-3.5 h-3.5" /> Ca tình nguyện đã đăng ký ({myData.shiftRegistrations.length})
                     </h3>
                     <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-b text-xs">
-                      {myData.shiftRegistrations.map((s: any) => (
+                      {[...myData.shiftRegistrations]
+                        .sort((a: any, b: any) => {
+                          const da = new Date(a.shiftDate).getTime();
+                          const db = new Date(b.shiftDate).getTime();
+                          if (da !== db) return da - db;
+                          const oa = /sáng/i.test(a.sessionLabel || '') ? 0 : /chiều/i.test(a.sessionLabel || '') ? 1 : 2;
+                          const ob = /sáng/i.test(b.sessionLabel || '') ? 0 : /chiều/i.test(b.sessionLabel || '') ? 1 : 2;
+                          return oa - ob;
+                        })
+                        .map((s: any) => (
                         <div key={s.id} className="py-3 flex items-center justify-between gap-4">
                           <div>
                             <div className="font-semibold text-slate-900 dark:text-white">{s.activityName}</div>
