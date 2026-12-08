@@ -71,17 +71,29 @@ function serializeHealthRow(r: any) {
   };
 }
 
+const HEALTH_STUDENT_WINDOW_START = new Date('2026-12-10T00:00:00+07:00').getTime();
+const HEALTH_STUDENT_WINDOW_END = new Date('2026-12-11T23:59:59+07:00').getTime();
+
+function isWithinHealthStudentWindow(): boolean {
+  const now = Date.now();
+  return now >= HEALTH_STUDENT_WINDOW_START && now <= HEALTH_STUDENT_WINDOW_END;
+}
+
 function canAccessHealthCheckup(admin: Express.Request['admin']): boolean {
   if (!admin) return false;
-  if (!admin.isDelegatedStudent) return true; // Admin / Staff accounts
-  return Boolean(admin.permissions?.canInputHealthCheckup);
+  if (!admin.isDelegatedStudent) return true; // Admin / Staff accounts always have full access
+  if (!admin.permissions?.canInputHealthCheckup) return false;
+  return isWithinHealthStudentWindow();
 }
 
 function requireHealthAccess(req: any, res: any, next: any) {
   if (!canAccessHealthCheckup(req.admin)) {
+    const isDelegatedWithPerm = Boolean(req.admin?.isDelegatedStudent && req.admin?.permissions?.canInputHealthCheckup);
     res.status(403).json({
       success: false,
-      message: 'Chỉ quản trị viên hoặc sinh viên được phân công nhập liệu khám sức khỏe mới có quyền truy cập',
+      message: isDelegatedWithPerm
+        ? 'Tính năng Khám sức khỏe chỉ mở cho sinh viên được phân công từ 00:00 ngày 10/12/2026 đến 23:59:59 ngày 11/12/2026'
+        : 'Chỉ quản trị viên hoặc sinh viên được phân công nhập liệu khám sức khỏe mới có quyền truy cập',
     });
     return;
   }

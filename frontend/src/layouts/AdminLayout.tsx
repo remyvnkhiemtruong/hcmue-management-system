@@ -119,6 +119,10 @@ export default function AdminLayout() {
   const adminPerms = admin?.permissions || {};
   const hasAnyPerm = Object.values(adminPerms).some(Boolean);
   const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
+  const HEALTH_WINDOW_START = new Date('2026-12-10T00:00:00+07:00').getTime();
+  const HEALTH_WINDOW_END = new Date('2026-12-11T23:59:59+07:00').getTime();
+  const isHealthWindowOpen = Date.now() >= HEALTH_WINDOW_START && Date.now() <= HEALTH_WINDOW_END;
+  const healthLockedPaths = ['/admin/students', '/admin/health-checkups', '/admin/health-entry'];
 
   useEffect(() => {
     if (!admin || isSuperAdmin) return;
@@ -133,8 +137,13 @@ export default function AdminLayout() {
       navigate('/admin/portal', { replace: true });
       return;
     }
+    if (!isHealthWindowOpen && healthLockedPaths.some((hp) => p === hp || p.startsWith(hp + '/'))) {
+      toast.error('Tính năng Khám sức khỏe chỉ mở cho sinh viên được phân công từ 00:00 ngày 10/12/2026 đến 23:59:59 ngày 11/12/2026');
+      navigate('/admin/portal', { replace: true });
+      return;
+    }
     const permGuards: Array<{ prefix: string; perms: string[] }> = [
-      { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer'] },
+      { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'] },
       { prefix: '/admin/rfid-history', perms: ['canManageAttendance'] },
       { prefix: '/admin/attendance', perms: ['canManageAttendance'] },
       { prefix: '/admin/health-checkups', perms: ['canInputHealthCheckup'] },
@@ -159,7 +168,9 @@ export default function AdminLayout() {
     if (!admin) return false;
     if (isSuperAdmin) return true;
     if (item.superAdminOnly) return false;
+    if (!isHealthWindowOpen && healthLockedPaths.includes(item.path)) return false;
     if (item.path === '/admin' && isRegularStudent) return false;
+    if (item.path === '/admin/students' && isHealthWindowOpen && Boolean(adminPerms.canInputHealthCheckup)) return true;
     if (!item.requiredPerms || item.requiredPerms.length === 0) return true;
     return item.requiredPerms.some((k) => Boolean(adminPerms[k]));
   };
