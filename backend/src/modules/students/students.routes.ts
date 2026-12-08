@@ -48,19 +48,26 @@ router.get('/photo/:studentNo', async (req, res) => {
 
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalized },
-    select: { cardNumber: true },
+    select: { cardNumber: true, studentNoNormalized: true },
   });
-  if (!student?.cardNumber) {
+  if (!student) {
     res.status(404).end();
     return;
   }
-  const cleanCard = student.cardNumber.replace(/[^0-9]/g, '');
-  for (const ext of ['.png', '.jpg', '.jpeg']) {
-    const fp = path.join(PHOTO_DIR, `${cleanCard}${ext}`);
-    if (fs.existsSync(fp)) {
-      res.setHeader('Cache-Control', 'private, max-age=86400');
-      res.sendFile(fp);
-      return;
+  const candidates: string[] = [];
+  if (student.cardNumber) {
+    const cleanCard = student.cardNumber.replace(/[^0-9]/g, '');
+    if (cleanCard) candidates.push(cleanCard);
+  }
+  candidates.push(student.studentNoNormalized);
+  for (const base of candidates) {
+    for (const ext of ['.png', '.jpg', '.jpeg']) {
+      const fp = path.join(PHOTO_DIR, `${base}${ext}`);
+      if (fs.existsSync(fp)) {
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.sendFile(fp);
+        return;
+      }
     }
   }
   res.status(404).end();

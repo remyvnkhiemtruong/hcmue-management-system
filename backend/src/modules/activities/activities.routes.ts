@@ -1022,8 +1022,17 @@ router.post('/:id/shifts', requireAdmin, async (req, res) => {
 });
 
 router.delete('/shifts/:shiftId', requireAdmin, async (req, res) => {
-  await prisma.activityShift.delete({ where: { id: String(req.params.shiftId) } });
-  res.json({ success: true, message: 'Đã xóa ca trực' });
+  const shiftId = String(req.params.shiftId);
+  const existing = await prisma.activityShift.findUnique({ where: { id: shiftId }, select: { id: true } });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy ca trực cần xóa' });
+    return;
+  }
+  await prisma.$transaction([
+    prisma.activityShiftRegistration.deleteMany({ where: { shiftId } }),
+    prisma.activityShift.delete({ where: { id: shiftId } }),
+  ]);
+  res.json({ success: true, message: 'Đã xóa ca trực thành công' });
 });
 
 router.get('/public/:id/shifts', async (req, res) => {

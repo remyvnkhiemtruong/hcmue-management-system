@@ -67,6 +67,7 @@ function serializeHealthRow(r: any) {
     ...r,
     examDate: formatDateIso(r.examDate),
     examDateVN: formatDateVN(r.examDate),
+    hasEnteredData: Boolean(r.heightCm !== null || r.weightKg !== null || r.lastEditedAt !== null),
   };
 }
 
