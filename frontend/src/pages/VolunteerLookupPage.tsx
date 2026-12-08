@@ -173,7 +173,7 @@ export default function VolunteerLookupPage() {
               <div className="bg-white/15 rounded-2xl px-5 py-3 text-center">
                 <div className="text-[11px] text-sky-100">Tổng số ngày tình nguyện</div>
                 <div className="text-3xl font-bold">{data.totalVolunteerDays}</div>
-                <div className="text-[11px] text-sky-200">{data.totalActivities} hoạt động</div>
+                <div className="text-[11px] text-sky-200">{data.totalActivities ?? data.records?.length ?? 0} hoạt động</div>
               </div>
             </div>
 

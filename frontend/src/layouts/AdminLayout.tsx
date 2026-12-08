@@ -56,7 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
       { label: 'Khám sức khỏe', path: '/admin/health-checkups', icon: Stethoscope, requiredPerms: ['canInputHealthCheckup'] },
       { label: 'Nhập liệu khám sức khỏe', path: '/admin/health-entry', icon: FileText, requiredPerms: ['canInputHealthCheckup'] },
-      { label: 'Lịch sử cập nhật RFID', path: '/admin/rfid-history', icon: History, requiredPerms: ['canManageAttendance'] },
+      { label: 'Lịch sử cập nhật thẻ', path: '/admin/rfid-history', icon: History, requiredPerms: ['canManageAttendance'] },
     ],
   },
   {
@@ -166,7 +166,10 @@ export default function AdminLayout() {
 
   const canSeeItem = (item: NavGroup['items'][number]) => {
     if (!admin) return false;
-    if (isSuperAdmin) return true;
+    if (isSuperAdmin) {
+      if (item.path === '/admin/portal' || item.path === '/admin/volunteer-lookup') return false;
+      return true;
+    }
     if (item.superAdminOnly) return false;
     if (!isHealthWindowOpen && healthLockedPaths.includes(item.path)) return false;
     if (item.path === '/admin' && isRegularStudent) return false;
