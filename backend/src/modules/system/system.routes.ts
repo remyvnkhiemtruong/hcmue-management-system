@@ -21,6 +21,10 @@ router.get('/health', async (_req, res) => {
 });
 
 router.get('/dashboard/stats', requireAdmin, async (req, res) => {
+  if (req.admin?.isDelegatedStudent) {
+    res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền xem Tổng quan hệ thống' });
+    return;
+  }
   if (req.admin?.isDelegatedStudent && !hasAnyDelegatedPermission(req.admin.permissions)) {
     res.status(403).json({
       success: false,

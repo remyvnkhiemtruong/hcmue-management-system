@@ -48,7 +48,7 @@ interface NavGroup {
 const NAV_GROUPS: NavGroup[] = [
   {
     label: 'TỔNG QUAN',
-    items: [{ label: 'Tổng quan', path: '/admin', icon: LayoutDashboard }],
+    items: [{ label: 'Tổng quan', path: '/admin', icon: LayoutDashboard, superAdminOnly: true }],
   },
   {
     label: 'SINH VIÊN',
@@ -127,7 +127,7 @@ export default function AdminLayout() {
   useEffect(() => {
     if (!admin || isSuperAdmin) return;
     const p = location.pathname;
-    if (isRegularStudent && (p === '/admin' || p === '/admin/')) {
+    if (!isSuperAdmin && (p === '/admin' || p === '/admin/')) {
       navigate('/admin/portal', { replace: true });
       return;
     }
