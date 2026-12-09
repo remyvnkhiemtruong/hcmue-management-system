@@ -288,7 +288,6 @@ export default function MobileScanPage() {
 
       <footer className="p-3 text-center text-[11px] text-slate-400 border-t bg-white dark:bg-slate-900 flex flex-wrap justify-center gap-x-4 gap-y-1">
         <span className="w-full">© Copyright 2026 by Truong Minh Khiem</span>
-        <Link to="/volunteer-lookup" className="hover:text-[#1e3a5f]">Tra cứu ngày tình nguyện</Link>
         <span>•</span>
         <Link to="/admin" className="hover:text-[#1e3a5f]">Trang Quản trị</Link>
       </footer>

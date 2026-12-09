@@ -25,6 +25,7 @@ export async function exportShiftRoster(activityId: string, shiftId?: string) {
 export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: () => Promise<void> }) {
   const [draft, setDraft] = useState<{ id?: string; name: string; description: string; limit: string } | null>(null);
   const [studentNo, setStudentNo] = useState('');
+  const [newGroupId, setNewGroupId] = useState('');
   const [busy, setBusy] = useState(false);
   const endpoint = `/activities/shifts/${shift.id}`;
   const groups = shift.groups;
@@ -70,7 +71,7 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
         const value = studentNo.trim();
         if (!value || busy) return;
         void save(async () => {
-          await api.post(`${endpoint}/registrations`, { studentNo: value });
+          await api.post(`${endpoint}/registrations`, { studentNo: value, groupId: newGroupId || null });
           setStudentNo('');
           toast.success('Đã bổ sung sinh viên vào ca');
         });
@@ -79,6 +80,13 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
           MSSV
           <input required maxLength={50} placeholder="Nhập MSSV" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} className={field} />
         </label>
+        {groups.length > 0 && <label className="grid gap-1 font-medium">
+          Nhóm trong ca
+          <select value={newGroupId} onChange={(event) => setNewGroupId(event.target.value)} className={field}>
+            <option value="">Chưa phân nhóm</option>
+            {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select>
+        </label>}
         <button type="submit" disabled={busy || !studentNo.trim()} className="rounded-lg bg-[#1e3a5f] px-3 py-2 font-semibold text-white disabled:opacity-50">
           Bổ sung sinh viên
         </button>

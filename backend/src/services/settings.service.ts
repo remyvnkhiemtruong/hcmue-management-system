@@ -3,6 +3,8 @@ import { prisma } from '../utils/prisma';
 const cache = new Map<string, { value: string; expiresAt: number }>();
 const TTL_MS = 15_000;
 
+export const VOLUNTEER_LOOKUP_SETTING = 'VOLUNTEER_LOOKUP_ENABLED';
+
 export class SettingsService {
   static async get(key: string, defaultValue = ''): Promise<string> {
     const cached = cache.get(key);

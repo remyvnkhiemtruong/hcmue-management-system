@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin, requireSuperAdmin } from '../../middleware/auth.middleware';
-import { SettingsService } from '../../services/settings.service';
+import { requireAdmin, requireRealAdmin, requireSuperAdmin, requirePortalAccount } from '../../middleware/auth.middleware';
+import { SettingsService, VOLUNTEER_LOOKUP_SETTING } from '../../services/settings.service';
 import { recordAuditLog } from '../../services/audit.service';
 
 const router = Router();
@@ -154,6 +154,11 @@ router.get('/scan-logs', requireAdmin, requireRealAdmin, async (req, res) => {
   res.json({ success: true, data: logs });
 });
 
+router.get('/settings/volunteer-lookup', requirePortalAccount, async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ enabled: await SettingsService.getBool(VOLUNTEER_LOOKUP_SETTING, true) });
+});
+
 router.get('/settings', requireAdmin, requireSuperAdmin, async (_req, res) => {
   const settings = await SettingsService.getAll();
   res.json({ success: true, data: settings });
@@ -161,6 +166,10 @@ router.get('/settings', requireAdmin, requireSuperAdmin, async (_req, res) => {
 
 router.put('/settings', requireAdmin, requireSuperAdmin, async (req, res) => {
   const entries = req.body as Record<string, string>;
+  if (entries[VOLUNTEER_LOOKUP_SETTING] !== undefined && !['true', 'false'].includes(entries[VOLUNTEER_LOOKUP_SETTING])) {
+    res.status(400).json({ success: false, message: 'Trạng thái tra cứu không hợp lệ' });
+    return;
+  }
   await SettingsService.setMany(entries);
   await recordAuditLog({
     adminId: req.admin!.id,

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requirePermission } from '../../middleware/auth.middleware';
+import { requireAdmin, requirePermission, requireAccount, requirePortalAccount, getSignedInStudent } from '../../middleware/auth.middleware';
+import { SettingsService, VOLUNTEER_LOOKUP_SETTING } from '../../services/settings.service';
 import { ExportService } from '../export/export.service';
 import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { parseQrContent } from '../../services/qr.service';
@@ -13,12 +14,24 @@ const router = Router();
  * Student Volunteer Lookup (requires either NFC UID, QR, or MSSV + matching Full Name)
  * Never allows arbitrary lookup of other students by MSSV alone.
  */
-router.post('/lookup', async (req, res) => {
+router.post('/lookup', requirePortalAccount, async (req, res) => {
+  if (!await SettingsService.getBool(VOLUNTEER_LOOKUP_SETTING, true)) {
+    res.status(403).json({ success: false, message: 'Tra cứu ngày tình nguyện đang tắt' });
+    return;
+  }
+  const account = await getSignedInStudent(req);
+  if (!account && req.admin && !['ADMIN', 'SUPER_ADMIN', 'QUAN_TRI'].includes(req.admin.role.toUpperCase())
+      && req.admin.permissions?.canManageVolunteer !== true) {
+    res.status(403).json({ success: false, message: 'Không có quyền tra cứu ngày tình nguyện' });
+    return;
+  }
   const { studentNo, fullName, uid, qr, fromDate, toDate } = req.body || {};
 
   let student = null;
 
-  if (uid && typeof uid === 'string' && uid.trim()) {
+  if (account) {
+    student = await prisma.student.findUnique({ where: { id: account.id } });
+  } else if (uid && typeof uid === 'string' && uid.trim()) {
     const normUid = normalizeRfidUid(uid);
     student = await prisma.student.findUnique({ where: { rfid: normUid } });
   } else if (qr && typeof qr === 'string' && qr.trim()) {
@@ -102,7 +115,7 @@ router.post('/lookup', async (req, res) => {
   });
 });
 
-router.get('/records', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
+router.get('/records', requireAccount, requirePermission('canManageVolunteer'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
   const search = String(req.query.search || '').trim();

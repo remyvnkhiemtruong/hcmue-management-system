@@ -1,4 +1,5 @@
 import React from 'react';
+import { useVolunteerLookupEnabled } from '../hooks/useVolunteerLookupEnabled';
 import { Link, useLocation } from 'react-router-dom';
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 
 export default function PublicLayout({ title, subtitle, children }: Props) {
   const { pathname } = useLocation();
+  const lookupEnabled = useVolunteerLookupEnabled();
 
   if (pathname.startsWith('/admin')) {
     return (
@@ -23,9 +25,8 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
   }
 
   const nav = [
-    { label: 'Hoạt động tình nguyện', path: '/portal' },
-    { label: 'Tra cứu ngày tình nguyện', path: '/volunteer-lookup' },
-    { label: 'Đăng nhập', path: '/login' },
+    { label: 'Hoạt động tình nguyện', path: '/admin/portal' },
+    ...(lookupEnabled ? [{ label: 'Tra cứu ngày tình nguyện', path: '/admin/volunteer-lookup' }] : []),
   ];
 
   return (

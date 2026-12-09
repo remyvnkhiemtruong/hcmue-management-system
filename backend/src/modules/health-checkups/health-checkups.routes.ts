@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requirePermission } from '../../middleware/auth.middleware';
+import { requireAdmin, requirePermission, requireAccount } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
 import { normalizeStudentNo } from '../../utils/normalize';
 
@@ -223,7 +223,7 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
   return where;
 }
 
-router.get('/entry-ranking', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/entry-ranking', requireAccount, requireHealthAccess, async (req, res) => {
   const shift = String(req.query.shift || 'ALL').toUpperCase();
   const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
@@ -284,7 +284,7 @@ router.get('/entry-ranking', requireAdmin, requireHealthAccess, async (req, res)
   });
 });
 
-router.get('/live-board', requireAdmin, requireHealthAccess, async (_req, res) => {
+router.get('/live-board', requireAccount, requireHealthAccess, async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   const date = getTodayVnDateOnly();
   const todayVn = formatDateVN(date);
@@ -412,7 +412,7 @@ router.get('/live-board', requireAdmin, requireHealthAccess, async (_req, res) =
   });
 });
 
-router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/', requireAccount, requireHealthAccess, async (req, res) => {
   const isStudent = Boolean(req.admin?.isDelegatedStudent);
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
@@ -507,7 +507,7 @@ router.get('/', requireAdmin, requireHealthAccess, async (req, res) => {
   });
 });
 
-router.get('/filters', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/filters', requireAccount, requireHealthAccess, async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
     res.json({ success: true, examDates: [], classes: [] });
     return;
@@ -541,87 +541,50 @@ router.get('/filters', requireAdmin, requireHealthAccess, async (req, res) => {
  * Activate (create or reopen) today's Health Checkup Attendance Session (SINGLE_ROUND).
  * Used by HCMUE-KhamSucKhoe-Desktop.exe when the operator clicks "Kích hoạt".
  */
-router.post('/session/activate', requireAdmin, requireHealthAccess, async (req, res) => {
+router.post('/session/activate', requireAccount, requireHealthAccess, async (req, res) => {
 
   const todayDate = getTodayVnDateOnly();
   const todayVN = formatDateVN(todayDate);
   const sessionName = `Khám sức khỏe sinh viên — Ngày ${todayVN}`;
 
-  let session = await prisma.attendanceSession.findFirst({
-    where: healthSessionScope(todayDate),
-    include: { rounds: { orderBy: { roundNumber: 'asc' } } },
-  });
-
-  if (session) {
-    const needUpgrade = session.sessionType !== 'CHECK_IN_OUT';
-    if (session.status !== 'OPEN' || needUpgrade) {
-      session = await prisma.attendanceSession.update({
-        where: { id: session.id },
-        data: { status: 'OPEN', sessionType: 'CHECK_IN_OUT', openedAt: session.openedAt || new Date() },
-        include: { rounds: { orderBy: { roundNumber: 'asc' } } },
-      });
-    }
-    const r1 = session.rounds.find((r) => r.roundNumber === 1);
-    if (r1 && (r1.status !== 'OPEN' || r1.roundType !== 'CHECK_IN')) {
-      await prisma.attendanceRound.update({
-        where: { id: r1.id },
-        data: { status: 'OPEN', roundName: 'Điểm danh Vào (Check-in)', roundType: 'CHECK_IN', startTime: r1.startTime || new Date() },
-      });
-    }
-    const r2 = session.rounds.find((r) => r.roundNumber === 2);
-    if (!r2) {
-      await prisma.attendanceRound.create({
-        data: {
-          sessionId: session.id,
-          roundNumber: 2,
-          roundName: 'Điểm danh Ra (Check-out)',
-          roundType: 'CHECK_OUT',
-          status: 'OPEN',
-          startTime: new Date(),
-        },
-      });
-    } else if (r2.status !== 'OPEN' || r2.roundType !== 'CHECK_OUT') {
-      await prisma.attendanceRound.update({
-        where: { id: r2.id },
-        data: { status: 'OPEN', roundName: 'Điểm danh Ra (Check-out)', roundType: 'CHECK_OUT', startTime: r2.startTime || new Date() },
-      });
-    }
-    session = (await prisma.attendanceSession.findUnique({
-      where: { id: session.id },
-      include: { rounds: { orderBy: { roundNumber: 'asc' } } },
-    }))!;
-  } else {
-    session = await prisma.attendanceSession.create({
-      data: {
-        name: sessionName,
-        description: `Buổi điểm danh khám sức khỏe 2 lượt (Check-in & Check-out) ngày ${todayVN}`,
-        sessionType: 'CHECK_IN_OUT',
-        requireRegistration: false,
-        status: 'OPEN',
-        openedAt: new Date(),
-        createdBy: req.admin && !req.admin.isDelegatedStudent ? req.admin.id : null,
-        rounds: {
-          create: [
-            {
-              roundNumber: 1,
-              roundName: 'Điểm danh Vào (Check-in)',
-              roundType: 'CHECK_IN',
-              status: 'OPEN',
-              startTime: new Date(),
-            },
-            {
-              roundNumber: 2,
-              roundName: 'Điểm danh Ra (Check-out)',
-              roundType: 'CHECK_OUT',
-              status: 'OPEN',
-              startTime: new Date(),
-            },
-          ],
-        },
-      },
-      include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+  const session = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${sessionName}))`;
+    const existing = await tx.attendanceSession.findFirst({
+      where: healthSessionScope(todayDate),
+      include: { rounds: true },
+      orderBy: { createdAt: 'asc' },
     });
-  }
+    const now = new Date();
+    const active = existing
+      ? await tx.attendanceSession.update({
+          where: { id: existing.id },
+          data: { status: 'OPEN', sessionType: 'CHECK_IN_OUT', openedAt: existing.openedAt || now, closedAt: null },
+        })
+      : await tx.attendanceSession.create({
+          data: {
+            name: sessionName,
+            description: `Buổi điểm danh khám sức khỏe 2 lượt ngày ${todayVN}`,
+            sessionType: 'CHECK_IN_OUT',
+            requireRegistration: false,
+            status: 'OPEN',
+            openedAt: now,
+            createdBy: req.admin && !req.admin.isDelegatedStudent ? req.admin.id : null,
+          },
+        });
+    const rounds = [];
+    for (const round of [
+      { roundNumber: 1, roundType: 'CHECK_IN', roundName: 'Điểm danh Vào (Check-in)' },
+      { roundNumber: 2, roundType: 'CHECK_OUT', roundName: 'Điểm danh Ra (Check-out)' },
+    ] as const) {
+      const startTime = existing?.rounds.find((item) => item.roundNumber === round.roundNumber)?.startTime || now;
+      rounds.push(await tx.attendanceRound.upsert({
+        where: { sessionId_roundNumber: { sessionId: active.id, roundNumber: round.roundNumber } },
+        create: { ...round, sessionId: active.id, status: 'OPEN', startTime },
+        update: { roundName: round.roundName, roundType: round.roundType, status: 'OPEN', startTime, endTime: null },
+      }));
+    }
+    return { ...active, rounds };
+  });
 
   res.json({
     success: true,
@@ -636,7 +599,7 @@ router.post('/session/activate', requireAdmin, requireHealthAccess, async (req, 
  * Look up a student's Health Checkup STT + Full Name (and optionally mark examined today).
  * Used by HCMUE-KhamSucKhoe-Desktop.exe right after NFC/QR scan to type "{STT}-{FullName}" + Enter.
  */
-router.post('/check-in-student', requireAdmin, requireHealthAccess, async (req, res) => {
+router.post('/check-in-student', requireAccount, requireHealthAccess, async (req, res) => {
 
   const rawStudentNo = String(req.body?.studentNo || '').trim();
   const markExamined = req.body?.markExamined !== false;
@@ -648,84 +611,63 @@ router.post('/check-in-student', requireAdmin, requireHealthAccess, async (req, 
   const norm = normalizeStudentNo(rawStudentNo);
   const todayDate = getTodayVnDateOnly();
 
-  let record = await prisma.healthCheckup.findUnique({
-    where: { studentNoNormalized: norm },
-  });
-
-  if (!record) {
-    const student = await prisma.student.findUnique({
-      where: { studentNoNormalized: norm },
-      select: {
-        studentNo: true,
-        studentNoNormalized: true,
-        fullName: true,
-        fullNameNormalized: true,
-        dob: true,
-        gender: true,
-        ethnicity: true,
-        cccd: true,
-        phone: true,
-      },
+  const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : undefined;
+  if (sessionId || markExamined) {
+    const session = await prisma.attendanceSession.findFirst({
+      where: { ...healthSessionScope(todayDate), ...(sessionId ? { id: sessionId } : {}) },
+      select: { id: true },
     });
-    if (!student) {
-      res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên trong hệ thống' });
+    const recorded = session && await prisma.attendanceRecord.findFirst({
+      where: {
+        sessionId: session.id, student: { studentNoNormalized: norm },
+        status: { in: ['RECORDED', 'MANUAL'] },
+        ...(markExamined ? { round: { roundType: 'CHECK_OUT' } } : {}),
+      },
+      select: { id: true },
+    });
+    if (!recorded) {
+      res.status(409).json({
+        success: false,
+        message: markExamined ? 'Chưa có lượt ra hợp lệ ở buổi khám hôm nay' : 'Chưa có lượt điểm danh ở buổi khám hôm nay',
+      });
       return;
     }
-    const maxAgg = await prisma.healthCheckup.aggregate({ _max: { stt: true } });
-    const nextStt = (maxAgg._max.stt || 0) + 1;
-    record = await prisma.healthCheckup.create({
-      data: {
-        stt: nextStt,
-        isExamined: markExamined,
-        studentNo: student.studentNo,
-        studentNoNormalized: student.studentNoNormalized,
-        examDate: markExamined ? todayDate : null,
-        fullName: student.fullName,
-        fullNameNormalized: student.fullNameNormalized,
-        dob: student.dob || null,
-        gender: student.gender || null,
-        ethnicity: student.ethnicity || null,
-        cccd: student.cccd || null,
-        phone: student.phone || null,
-      },
-    });
-  } else if (markExamined) {
-    record = await prisma.healthCheckup.update({
-      where: { id: record.id },
-      data: {
-        isExamined: true,
-        examDate: todayDate,
-      },
-    });
   }
 
-  // When Check-out (markExamined = true), also record Round 2 (CHECK_OUT) in today's health attendance session!
-  if (markExamined) {
-    try {
-      const [sess, st] = await Promise.all([
-        prisma.attendanceSession.findFirst({
-          where: healthSessionScope(todayDate),
-          include: { rounds: { orderBy: { roundNumber: 'asc' } } },
-        }),
-        prisma.student.findUnique({ where: { studentNoNormalized: norm }, select: { id: true } }),
-      ]);
-      const r2 = sess?.rounds.find((r) => r.roundType === 'CHECK_OUT' || r.roundNumber === 2);
-      if (sess && r2 && st) {
-        await prisma.attendanceRecord.createMany({
-          data: [{
-            sessionId: sess.id,
-            roundId: r2.id,
-            studentId: st.id,
-            scanType: 'QR',
-            scanSource: 'PC_BRIDGE',
-            attendanceTime: new Date(),
-          }],
-          skipDuplicates: true,
-        });
+  const record = await prisma.$transaction(async (tx) => {
+    // Serialize STT allocation for records created by different intake desks.
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('hcmue-health-stt'))`;
+    const existing = await tx.healthCheckup.findUnique({ where: { studentNoNormalized: norm } });
+    if (existing) {
+      if (!markExamined || (existing.isExamined && existing.examDate?.getTime() === todayDate.getTime())) {
+        return existing;
       }
-    } catch {
-      // non-blocking
+      return tx.healthCheckup.update({
+        where: { id: existing.id },
+        data: { isExamined: true, examDate: todayDate },
+      });
     }
+    const student = await tx.student.findUnique({
+      where: { studentNoNormalized: norm },
+      select: {
+        studentNo: true, studentNoNormalized: true, fullName: true, fullNameNormalized: true,
+        dob: true, gender: true, ethnicity: true, cccd: true, phone: true,
+      },
+    });
+    if (!student) return null;
+    const maxAgg = await tx.healthCheckup.aggregate({ _max: { stt: true } });
+    return tx.healthCheckup.create({
+      data: {
+        ...student,
+        stt: (maxAgg._max.stt || 0) + 1,
+        isExamined: markExamined,
+        examDate: markExamined ? todayDate : null,
+      },
+    });
+  });
+  if (!record) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên trong hệ thống' });
+    return;
   }
 
   const sttStr = record.stt !== null && record.stt !== undefined ? String(record.stt) : '';
@@ -740,7 +682,7 @@ router.post('/check-in-student', requireAdmin, requireHealthAccess, async (req, 
   });
 });
 
-router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/icd-search', requireAccount, requireHealthAccess, async (req, res) => {
   const q = String(req.query.q || '').trim();
   const specialty = String(req.query.specialty || 'mat').trim();
   const limit = Math.min(50, Math.max(5, Number(req.query.limit || 20)));
@@ -832,7 +774,7 @@ router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) =>
 /**
  * Admin only: list active volunteer activities for linking health checkup management.
  */
-router.get('/activities', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/activities', requireAccount, requireHealthAccess, async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền chọn hoạt động tình nguyện' });
     return;
@@ -936,7 +878,7 @@ router.post('/activities/create', requireAdmin, requireHealthAccess, requirePerm
  * Audit log & productivity summary for health checkup data entry (by activity & by student volunteer).
  * Delegated students only see their own entry logs; Admins see all logs.
  */
-router.get('/logs', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/logs', requireAccount, requireHealthAccess, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
   const activityId = String(req.query.activityId || '').trim();
@@ -1078,7 +1020,7 @@ const EXPORT_SPECIALTIES: Array<{ key: string; label: string }> = [
   { key: 'phuKhoa', label: 'Phụ khoa' },
 ];
 
-router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/export', requireAccount, requireHealthAccess, async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền xuất toàn bộ danh sách Excel' });
     return;
@@ -1280,7 +1222,7 @@ router.get('/export', requireAdmin, requireHealthAccess, async (req, res) => {
   res.send(Buffer.from(buffer));
 });
 
-router.get('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
+router.get('/:id', requireAccount, requireHealthAccess, async (req, res) => {
   const item = await prisma.healthCheckup.findUnique({ where: { id: String(req.params.id) } });
   if (!item) {
     res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ khám sức khỏe' });
@@ -1289,7 +1231,7 @@ router.get('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
   res.json({ success: true, data: serializeHealthRow(item) });
 });
 
-router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
+router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
   const id = String(req.params.id);
   const existing = await prisma.healthCheckup.findUnique({ where: { id } });
   if (!existing) {
@@ -1298,6 +1240,11 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
   }
 
   const body = req.body || {};
+  const expected = body.expectedUpdatedAt;
+  if (expected != null && (typeof expected !== 'string' || new Date(expected).getTime() !== existing.updatedAt.getTime())) {
+    res.status(409).json({ success: false, message: 'Hồ sơ đã được cập nhật ở nơi khác. Vui lòng tải lại trước khi lưu.' });
+    return;
+  }
   const legacyFields = [
     'height', 'weight', 'bloodPressure', 'visionWithoutGlasses', 'visionWithGlasses',
     'internalMedicine', 'surgery', 'ent', 'dental', 'dermatology', 'healthGrade',
@@ -1392,7 +1339,7 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
   const actorLabel = `${req.admin!.fullName} (${req.admin!.username})`;
 
   const updated = await prisma.healthCheckup.update({
-    where: { id },
+    where: { id, ...(expected != null ? { updatedAt: existing.updatedAt } : {}) },
     data: {
       ...(body.isExamined !== undefined ? { isExamined: nextIsExamined } : {}),
       ...(body.examDate !== undefined ? { examDate: nextExamDate } : {}),
@@ -1415,7 +1362,14 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
       lastEditedBy: actorLabel,
       lastEditedAt: new Date(),
     },
+  }).catch((error) => {
+    if (expected != null && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return null;
+    throw error;
   });
+  if (!updated) {
+    res.status(409).json({ success: false, message: 'Hồ sơ đã được cập nhật ở nơi khác. Vui lòng tải lại trước khi lưu.' });
+    return;
+  }
 
   // Keep main Student table in sync for administrative fields
   const studentSyncData: Prisma.StudentUpdateManyMutationInput = {};

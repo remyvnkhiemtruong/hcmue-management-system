@@ -104,7 +104,7 @@ export default function HealthEntryPage() {
         visionRightCor: d.visionCorrectedRight || '',
         specialties: d.diagnoses || {},
       });
-      setSelected(s);
+      setSelected({ ...s, updatedAt: d.updatedAt });
     } catch (error) {
       if (request === selectionRequest.current) {
         toast.error(error instanceof Error ? error.message : 'Không thể tải hồ sơ');
@@ -126,6 +126,7 @@ export default function HealthEntryPage() {
     setSaving(true);
     try {
       await api.patch(`/health-checkups/${selected.id}`, {
+        expectedUpdatedAt: selected.updatedAt,
         isExamined: true,
         heightCm: form.heightCm ? Number(form.heightCm) : null,
         weightKg: form.weightKg ? Number(form.weightKg) : null,

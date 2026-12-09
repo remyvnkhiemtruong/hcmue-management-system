@@ -1,10 +1,11 @@
+import { SettingsService, VOLUNTEER_LOOKUP_SETTING } from '../../services/settings.service';
 import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSessionSecret, studentSelfPermissions, requireAccount, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
+import { getSessionSecret, studentSelfPermissions, STUDENT_PERMISSION_KEYS, requireAccount, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
 import { normalizeStudentNo } from '../../utils/normalize';
 
@@ -136,11 +137,14 @@ router.post('/login', async (req, res) => {
     });
 
     const safeStPerms = studentSelfPermissions(student.permissions);
+    const redirectTo = safeStPerms.canInputHealthCheckup ? '/admin/health-entry'
+      : safeStPerms.canManageAttendance ? '/admin/portal'
+      : safeStPerms.canManageVolunteer || safeStPerms.canCreateActivity ? '/admin/activities' : '/admin/portal';
     res.json({
       success: true,
       accountType: 'STUDENT',
       role: 'SINH_VIEN',
-      redirectTo: '/admin/portal',
+      redirectTo,
       student: {
         id: student.id,
         studentNo: student.studentNo,
@@ -545,9 +549,9 @@ router.patch('/student-accounts/:id/permissions', requireAdmin, requireSuperAdmi
     res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
     return;
   }
-  const input = z.object({ canBookRoom: z.boolean().optional() }).strict().safeParse(req.body?.permissions);
+  const input = z.record(z.enum(STUDENT_PERMISSION_KEYS), z.boolean()).safeParse(req.body?.permissions);
   if (!input.success) {
-    res.status(400).json({ success: false, message: 'Tài khoản sinh viên chỉ có thể được cấp quyền tự đăng ký mượn phòng' });
+    res.status(400).json({ success: false, message: 'Có quyền không hợp lệ cho tài khoản sinh viên' });
     return;
   }
   const { canBookRoom: _old, canInputHealthCheckup: _health, canCreateActivity: _activity,
@@ -681,16 +685,17 @@ router.get('/student/me', async (req, res) => {
     if (payload.role !== 'STUDENT') throw new Error('Invalid role');
 
     const student = await prisma.student.findUnique({ where: { id: payload.sub } });
-    if (!student) {
+    if (!student || (student.permissions as Record<string, unknown> | null)?.isLocked === true) {
       res.status(401).json({ success: false, message: 'Không tìm thấy sinh viên' });
       return;
     }
 
+    const volunteerLookupEnabled = await SettingsService.getBool(VOLUNTEER_LOOKUP_SETTING, true);
     const [volunteerRecords, registrations, shiftRegs] = await Promise.all([
-      prisma.volunteerRecord.findMany({
+      volunteerLookupEnabled ? prisma.volunteerRecord.findMany({
         where: { studentId: student.id, status: 'APPROVED' },
         orderBy: [{ activityDate: 'desc' }, { createdAt: 'desc' }],
-      }),
+      }) : Promise.resolve([]),
       prisma.activityRegistration.findMany({
         where: { studentId: student.id },
         include: { activity: { select: { id: true, name: true, activityDate: true, volunteerDays: true, status: true } } },
@@ -698,7 +703,7 @@ router.get('/student/me', async (req, res) => {
       }),
       prisma.activityShiftRegistration.findMany({
         where: { studentId: student.id },
-        include: { shift: true, activity: { select: { id: true, name: true, volunteerDays: true } } },
+        include: { shift: true, activity: { select: { id: true, name: true, volunteerDays: true, status: true } } },
         orderBy: { registeredAt: 'desc' },
       }),
     ]);
@@ -718,6 +723,7 @@ router.get('/student/me', async (req, res) => {
         hasRfid: Boolean(student.rfid),
         hasCustomPassword: Boolean(student.passwordHash),
       },
+      volunteerLookupEnabled,
       totalVolunteerDays,
       volunteerRecords: volunteerRecords.map((r) => ({ ...r, volunteerDays: Number(r.volunteerDays) })),
       registrations: registrations.map((r) => ({
@@ -727,6 +733,7 @@ router.get('/student/me', async (req, res) => {
       shiftRegistrations: shiftRegs.map((sr) => ({
         id: sr.id,
         activityName: sr.activity.name,
+        canCancel: sr.activity.status === 'REGISTRATION_OPEN',
         shiftDate: sr.shift.shiftDate,
         dayOfWeek: sr.shift.dayOfWeek,
         sessionLabel: sr.shift.sessionLabel,

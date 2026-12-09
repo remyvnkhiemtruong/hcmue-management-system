@@ -18,9 +18,13 @@ export interface AuthAdmin {
   isDelegatedStudent?: boolean;
 }
 
+export const STUDENT_PERMISSION_KEYS = [
+  'canBookRoom', 'canInputHealthCheckup', 'canCreateActivity', 'canManageAttendance', 'canManageVolunteer',
+] as const;
+
 export function studentSelfPermissions(perms: unknown): Record<string, boolean> {
   const values = perms && typeof perms === 'object' ? perms as Record<string, unknown> : {};
-  return values.canBookRoom === true ? { canBookRoom: true } : {};
+  return Object.fromEntries(STUDENT_PERMISSION_KEYS.filter((key) => values[key] === true).map((key) => [key, true]));
 }
 
 export interface AuthDevice {
@@ -203,13 +207,21 @@ function isSuperAdmin(admin: AuthAdmin): boolean {
 export function requirePermission(...keys: string[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const admin = req.admin;
-    if (admin && !admin.isDelegatedStudent && admin.role !== 'SINH_VIEN' &&
-        (isSuperAdmin(admin) || keys.some((key) => admin.permissions?.[key] === true))) {
+    const explicitlyGranted = keys.some((key) => admin?.permissions?.[key] === true);
+    if (admin && (explicitlyGranted || (!admin.isDelegatedStudent && admin.role !== 'SINH_VIEN' && isSuperAdmin(admin)))) {
       next();
       return;
     }
     res.status(403).json({ success: false, message: 'Tài khoản không có quyền thực hiện thao tác này' });
   };
+}
+
+export async function requirePortalAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (await getSignedInStudent(req)) {
+    next();
+    return;
+  }
+  await requireAdmin(req, res, next);
 }
 
 export function requirePermissionOrDevice(...keys: string[]) {
@@ -241,7 +253,15 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-export async function requireAdminOrDevice(req: Request, res: Response, next: NextFunction): Promise<void> {
+export function requireAdminOrDevice(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return authenticateDeviceOrAccount(req, res, next, requireAdmin);
+}
+
+export function requireScopedAccountOrDevice(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return authenticateDeviceOrAccount(req, res, next, requireAccount);
+}
+
+async function authenticateDeviceOrAccount(req: Request, res: Response, next: NextFunction, fallback: typeof requireAccount): Promise<void> {
   // 1. Check Device Token header
   const deviceToken = req.headers['x-device-token'] as string | undefined;
   if (deviceToken) {
@@ -279,5 +299,5 @@ export async function requireAdminOrDevice(req: Request, res: Response, next: Ne
   }
 
   // 2. Fallback to Admin session
-  await requireAdmin(req, res, next);
+  await fallback(req, res, next);
 }

@@ -1,3 +1,4 @@
+import { volunteerLookupChanged } from '../hooks/useVolunteerLookupEnabled';
 import React, { useEffect, useState } from 'react';
 import {
   KeyRound,
@@ -40,6 +41,7 @@ export default function SettingsPage() {
     setSaving(true);
     try {
       await api.put('/settings', settings);
+      window.dispatchEvent(new Event(volunteerLookupChanged));
       toast.success('Đã lưu cài đặt hệ thống');
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi khi lưu cài đặt');
@@ -200,6 +202,11 @@ export default function SettingsPage() {
 
       {tab === 'ATTENDANCE' && (
         <form onSubmit={saveSettings} className="max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-xs">
+          <label className="flex items-center gap-2 border-b border-slate-200 pb-4 font-semibold dark:border-slate-700">
+            <input type="checkbox" checked={isTrue('VOLUNTEER_LOOKUP_ENABLED')}
+              onChange={(event) => updateKey('VOLUNTEER_LOOKUP_ENABLED', String(event.target.checked))} />
+            Cho phép tra cứu ngày tình nguyện sau khi đăng nhập
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-bold mb-1">Chế độ điểm danh mặc định</label>

@@ -1,19 +1,15 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Calendar,
   Clock,
   Users,
-  Nfc,
-  Camera,
-  Keyboard,
   CheckCircle2,
   AlertTriangle,
   HeartHandshake,
 } from 'lucide-react';
-import QrCameraScanner from '../components/QrCameraScanner';
 import { api } from '../services/api';
-import { formatDateVN, normalizeWebNfcUid, playBeep } from '../utils/format';
+import { formatDateVN, playBeep } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function ShiftRegisterPage() {
@@ -24,35 +20,8 @@ export default function ShiftRegisterPage() {
   const [selectedShifts, setSelectedShifts] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [mode, setMode] = useState<'MSSV' | 'QR' | 'NFC'>('MSSV');
-  const [inputVal, setInputVal] = useState('');
-  const [cameraOn, setCameraOn] = useState(false);
-  const [nfcOn, setNfcOn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
-  const [loggedInUser, setLoggedInUser] = useState<{ code: string; fullName: string } | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const nfcSubmit = useRef<(value: string) => void>(() => {});
-
-  useEffect(() => {
-    api
-      .get('/auth/student/me')
-      .then((res) => {
-        if (res?.student?.studentNo) {
-          setLoggedInUser({ code: res.student.studentNo, fullName: res.student.fullName || res.student.studentNo });
-        }
-      })
-      .catch(() => {
-        api
-          .get('/auth/me')
-          .then((res) => {
-            const a = res?.admin;
-            const code = a?.staffCode || a?.username;
-            if (code) setLoggedInUser({ code, fullName: a.fullName || code });
-          })
-          .catch(() => {});
-      });
-  }, []);
 
   const loadData = async () => {
     if (!id) return;
@@ -77,63 +46,33 @@ export default function ShiftRegisterPage() {
     );
   };
 
-  const submitShiftReg = async (regMode: 'MSSV' | 'QR' | 'NFC', val: string) => {
-    if (selectedShifts.length === 0) {
-      toast.error('Vui lòng chọn ít nhất 1 ca tình nguyện ở bảng lịch phía trên');
-      return;
-    }
+  const submitShiftReg = async () => {
+    if (!id || submitting || selectedShifts.length === 0) return;
     if (shifts.some((shift) => selectedShifts.includes(shift.id) && shift.groups?.length &&
       !shift.groups.some((group: { id: string }) => group.id === shiftGroups[shift.id]))) {
       toast.error('Vui lòng chọn nhóm công việc cho từng ca đã chọn');
       return;
     }
-    const trimmed = val.trim();
-    if (!trimmed || !id) return;
     setSubmitting(true);
     try {
-      const payload = {
+      const response = await api.post(`/activities/public/${id}/shifts/register`, {
         shiftIds: selectedShifts,
-        shiftGroups: Object.fromEntries(selectedShifts.filter((id) => shiftGroups[id]).map((id) => [id, shiftGroups[id]])),
-        mode: regMode,
-        ...(regMode === 'NFC' ? { uid: trimmed } : regMode === 'QR' ? { qr: trimmed } : { studentNo: trimmed }),
-      };
-      const res = await api.post(`/activities/public/${id}/shifts/register`, payload);
-      setResult(res);
-      playBeep('success');
-      toast.success(res.message);
-      setInputVal('');
-      loadData();
-    } catch (err: any) {
-      setResult({ success: false, message: err?.message || 'Lỗi đăng ký ca' });
+        shiftGroups: Object.fromEntries(selectedShifts.filter((key) => shiftGroups[key]).map((key) => [key, shiftGroups[key]])),
+      });
+      setResult(response);
+      if (response.registeredShifts?.length) {
+        playBeep('success');
+        toast.success(response.message);
+        setSelectedShifts([]);
+      } else {
+        toast.info(response.skippedShifts?.[0] || response.message);
+      }
+      void loadData();
+    } catch (error) {
       playBeep('error');
-      toast.error(err?.message || 'Lỗi đăng ký ca');
+      toast.error(error instanceof Error ? error.message : 'Lỗi đăng ký ca');
     } finally {
       setSubmitting(false);
-      inputRef.current?.focus();
-    }
-  };
-
-  useEffect(() => {
-    nfcSubmit.current = (value) => { void submitShiftReg('NFC', value); };
-  });
-
-  const startPhoneNfc = async () => {
-    if (!('NDEFReader' in window)) {
-      toast.info('Trên máy tính: cắm đầu đọc thẻ ACR1252U. Trên Android: mở bằng trình duyệt Chrome để chạm thẻ NFC.');
-      setMode('NFC');
-      inputRef.current?.focus();
-      return;
-    }
-    try {
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      setNfcOn(true);
-      toast.success('Đã bật NFC! Chọn ca rồi chạm thẻ sinh viên.');
-      ndef.onreading = (ev: any) => {
-        if (ev.serialNumber) nfcSubmit.current(normalizeWebNfcUid(ev.serialNumber));
-      };
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật NFC');
     }
   };
 
@@ -165,7 +104,7 @@ export default function ShiftRegisterPage() {
       <div className="min-h-screen flex flex-col items-center justify-center p-4 text-center space-y-2">
         <AlertTriangle className="w-10 h-10 text-amber-500" />
         <div className="font-bold">Không tìm thấy đợt tình nguyện</div>
-        <Link to="/volunteer-lookup" className="text-xs text-[#1e3a5f] underline">Tra cứu ngày tình nguyện</Link>
+        <Link to="/admin/portal" className="text-xs text-[#1e3a5f] underline">Về lịch hoạt động</Link>
       </div>
     );
   }
@@ -179,7 +118,7 @@ export default function ShiftRegisterPage() {
           </div>
           <h1 className="text-xl font-bold">{activity.name}</h1>
           <p className="text-xs text-sky-100">
-            Bước 1: Chọn ca và nhóm công việc của từng ca • Bước 2: Nhập MSSV, quét QR hoặc chạm thẻ NFC để xác nhận
+            Bước 1: Chọn ca và nhóm công việc của từng ca • Bước 2: Xác nhận bằng tài khoản đang đăng nhập
           </p>
         </div>
 
@@ -276,97 +215,14 @@ export default function ShiftRegisterPage() {
 
         {/* Identification & Submit */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-          {loggedInUser ? (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="text-xs text-slate-600 dark:text-slate-300">
-                Đăng ký với tài khoản: <strong className="text-slate-900 dark:text-white">{loggedInUser.fullName}</strong>{' '}
-                <span className="font-mono text-slate-500">({loggedInUser.code})</span>
-              </div>
-              <button
-                type="button"
-                disabled={submitting || selectedShifts.length === 0}
-                onClick={() => submitShiftReg('MSSV', loggedInUser.code)}
-                className="px-6 py-2.5 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-bold disabled:opacity-50 transition"
-              >
-                {submitting ? 'Đang xác nhận...' : `Xác nhận đăng ký (${selectedShifts.length} ca)`}
-              </button>
-            </div>
-          ) : (
-            <>
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-            {(
-              [
-                { id: 'MSSV', label: 'Nhập MSSV', icon: Keyboard },
-                { id: 'QR', label: 'Quét QR', icon: Camera },
-                { id: 'NFC', label: 'Quét NFC', icon: Nfc },
-              ] as const
-            ).map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setMode(t.id)}
-                  className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                    mode === t.id ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" /> {t.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitShiftReg(mode, inputVal);
-            }}
-            className="flex gap-2"
-          >
-            <input
-              ref={inputRef}
-              type="text"
-              value={inputVal}
-              onChange={(e) => setInputVal(e.target.value)}
-              placeholder={mode === 'MSSV' ? 'Nhập MSSV...' : mode === 'QR' ? 'Quét QR...' : 'Đặt thẻ ACR1252U hoặc chạm NFC...'}
-              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm outline-none focus:border-[#1e3a5f]"
-            />
-            <button
-              type="submit"
-              disabled={submitting || selectedShifts.length === 0 || !inputVal.trim()}
-              className="px-5 py-2.5 rounded-xl bg-[#1e3a5f] text-white text-xs font-bold disabled:opacity-50"
-            >
-              {submitting ? 'Đang gửi...' : 'Đăng ký Ca'}
-            </button>
-          </form>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setCameraOn((c) => !c)}
-              className="py-2.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50"
-            >
-              <Camera className="w-4 h-4 text-[#1e3a5f]" /> {cameraOn ? 'Tắt Camera QR' : 'Mở Camera QR'}
-            </button>
-            <button
-              type="button"
-              onClick={startPhoneNfc}
-              className="py-2.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-50"
-            >
-              <Nfc className="w-4 h-4 text-[#1e3a5f]" /> {nfcOn ? 'Đang chờ NFC...' : 'Chạm thẻ NFC'}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <Link to="/admin/portal" className="text-xs font-semibold text-sky-700 underline dark:text-sky-400">Về lịch hoạt động</Link>
+            <button type="button" onClick={submitShiftReg}
+              disabled={submitting || !selectedShifts.length || activity.status !== 'REGISTRATION_OPEN'}
+              className="rounded-xl bg-[#1e3a5f] px-6 py-2.5 text-xs font-bold text-white disabled:opacity-50">
+              {activity.status !== 'REGISTRATION_OPEN' ? 'Đã đóng đăng ký' : submitting ? 'Đang xác nhận…' : `Xác nhận đăng ký (${selectedShifts.length} ca)`}
             </button>
           </div>
-
-          {cameraOn && (
-            <QrCameraScanner
-              onScan={(decoded) => submitShiftReg('QR', decoded)}
-              onClose={() => setCameraOn(false)}
-              continuous={false}
-            />
-          )}
-            </>
-          )}
 
           {result && (
             <div

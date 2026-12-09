@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Lock, User, Eye, EyeOff } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -20,7 +21,9 @@ export default function LoginPage() {
         password,
       });
       toast.success('Đăng nhập thành công');
-      navigate(res.redirectTo || '/admin');
+      const returnTo = location.state?.returnTo;
+      const internal = typeof returnTo === 'string' && /^\/(?:admin(?:\/|$)|scan$|mobile-scan$|student$|portal$|health-(?:board|ranking)$|(?:shift-)?register\/[\w-]+$|volunteer-lookup$|rooms$)/.test(returnTo);
+      navigate(internal ? returnTo : res.redirectTo || '/admin', { replace: true });
     } catch (err: any) {
       toast.error(err?.message || 'Tên đăng nhập hoặc mật khẩu không đúng');
     } finally {
@@ -95,9 +98,6 @@ export default function LoginPage() {
         <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <Link to="/portal" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 font-medium">
             Hoạt động tình nguyện
-          </Link>
-          <Link to="/volunteer-lookup" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 font-medium">
-            Tra cứu ngày tình nguyện
           </Link>
         </div>
       </div>

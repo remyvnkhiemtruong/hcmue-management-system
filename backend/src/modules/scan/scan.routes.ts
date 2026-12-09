@@ -1,9 +1,26 @@
-import { Router } from 'express';
+import { prisma } from '../../utils/prisma';
+import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
-import { requireAdminOrDevice, requirePermissionOrDevice } from '../../middleware/auth.middleware';
+import { requireScopedAccountOrDevice, requirePermissionOrDevice } from '../../middleware/auth.middleware';
 import { ScanResultPayload, ScanService } from './scan.service';
 
 const router = Router();
+
+const requireAttendanceScan = requirePermissionOrDevice('canManageAttendance');
+async function requireScanAccess(req: Request, res: Response, next: NextFunction) {
+  if (!req.device && req.admin?.permissions?.canInputHealthCheckup === true && typeof req.body?.sessionId === 'string') {
+    const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+    const session = await prisma.attendanceSession.findFirst({
+      where: { id: req.body.sessionId, activityId: null, name: `Khám sức khỏe sinh viên — Ngày ${date}` },
+      select: { id: true },
+    });
+    if (session) {
+      next();
+      return;
+    }
+  }
+  requireAttendanceScan(req, res, next);
+}
 
 const BLOCKED_ATTENDANCE_STATUSES = new Set([
   'MISSING_CHECK_IN',
@@ -62,7 +79,7 @@ const studentNoSchema = z.object({
   requestId: z.string().optional(),
 });
 
-router.post('/nfc', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
+router.post('/nfc', requireScopedAccountOrDevice, requireScanAccess, async (req, res) => {
   const parsed = nfcSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu UID không hợp lệ', errors: parsed.error.flatten() });
@@ -75,8 +92,8 @@ router.post('/nfc', requireAdminOrDevice, requirePermissionOrDevice('canManageAt
       roundId: parsed.data.roundId,
       deviceId: req.device?.id,
       platform: parsed.data.platform || req.device?.platform || 'WEB',
-      canUpdateRfid: req.admin ? true : Boolean(req.device?.canUpdateRfid),
-      isAdmin: Boolean(req.admin),
+      canUpdateRfid: req.admin ? !req.admin.isDelegatedStudent : Boolean(req.device?.canUpdateRfid),
+      isAdmin: Boolean(req.admin && !req.admin.isDelegatedStudent),
       requestId: parsed.data.requestId,
     });
     const finalized = finalizeScanResponse(result);
@@ -87,7 +104,7 @@ router.post('/nfc', requireAdminOrDevice, requirePermissionOrDevice('canManageAt
   }
 });
 
-router.post('/qr', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
+router.post('/qr', requireScopedAccountOrDevice, requireScanAccess, async (req, res) => {
   const parsed = qrSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu QR không hợp lệ', errors: parsed.error.flatten() });
@@ -101,7 +118,7 @@ router.post('/qr', requireAdminOrDevice, requirePermissionOrDevice('canManageAtt
       deviceId: req.device?.id,
       platform: parsed.data.platform || req.device?.platform || 'WEB',
       canUpdateRfid: false,
-      isAdmin: Boolean(req.admin),
+      isAdmin: Boolean(req.admin && !req.admin.isDelegatedStudent),
       requestId: parsed.data.requestId,
     });
     const finalized = finalizeScanResponse(result);
@@ -112,7 +129,7 @@ router.post('/qr', requireAdminOrDevice, requirePermissionOrDevice('canManageAtt
   }
 });
 
-router.post('/student-no', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
+router.post('/student-no', requireScopedAccountOrDevice, requireScanAccess, async (req, res) => {
   const parsed = studentNoSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'MSSV không hợp lệ', errors: parsed.error.flatten() });
@@ -126,7 +143,7 @@ router.post('/student-no', requireAdminOrDevice, requirePermissionOrDevice('canM
       deviceId: req.device?.id,
       platform: parsed.data.platform || req.device?.platform || 'WEB',
       canUpdateRfid: false,
-      isAdmin: Boolean(req.admin),
+      isAdmin: Boolean(req.admin && !req.admin.isDelegatedStudent),
       requestId: parsed.data.requestId,
     });
     const finalized = finalizeScanResponse(result);

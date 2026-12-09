@@ -1,3 +1,4 @@
+import { useVolunteerLookupEnabled } from '../hooks/useVolunteerLookupEnabled';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
@@ -32,6 +33,24 @@ export default function StudentPortalAuthPage() {
   const [changingPw, setChangingPw] = useState(false);
   const [ongoing, setOngoing] = useState<any[]>([]);
   const [historyQuery, setHistoryQuery] = useState('');
+  const [cancellingShift, setCancellingShift] = useState<string | null>(null);
+  const volunteerLookupEnabled = useVolunteerLookupEnabled();
+
+  const cancelShift = async (registrationId: string) => {
+    if (cancellingShift || !window.confirm('Hủy đăng ký ca này?')) return;
+    setCancellingShift(registrationId);
+    try {
+      await api.post('/activities/public/shifts/cancel', { registrationId });
+      setMe((previous: any) => previous && ({
+        ...previous, shiftRegistrations: previous.shiftRegistrations.filter((shift: any) => shift.id !== registrationId),
+      }));
+      toast.success('Đã hủy ca tình nguyện');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không thể hủy ca');
+    } finally {
+      setCancellingShift(null);
+    }
+  };
 
   const loadMe = async () => {
     try {
@@ -125,9 +144,9 @@ export default function StudentPortalAuthPage() {
             <Link to="/portal" className="text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] font-medium">
               Hoạt động mở
             </Link>
-            <Link to="/volunteer-lookup" className="text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] font-medium">
+            {volunteerLookupEnabled && (            <Link to="/admin/volunteer-lookup" className="text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] font-medium">
               Tra cứu
-            </Link>
+            </Link>)}
             <button
               onClick={() => setShowPwModal(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium transition"
@@ -199,6 +218,7 @@ export default function StudentPortalAuthPage() {
               </div>
             </div>
           </div>
+          {volunteerLookupEnabled && (
           <div className="flex items-center gap-3">
             <div className="bg-white/15 rounded-2xl px-5 py-3 text-center">
               <div className="text-[11px] text-sky-200">Tổng ngày tình nguyện</div>
@@ -206,6 +226,7 @@ export default function StudentPortalAuthPage() {
               <div className="text-[10px] text-sky-200 mt-0.5">{me.volunteerRecords.length} lượt ghi nhận</div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Ongoing Activities */}
@@ -278,13 +299,18 @@ export default function StudentPortalAuthPage() {
                     {s.dayOfWeek} ({formatDateVN(s.shiftDate)}) — Ca {s.sessionLabel}
                     {s.timeRange ? ` (${s.timeRange})` : ''}
                   </span>
+                  {s.canCancel && <button type="button" disabled={cancellingShift !== null}
+                    onClick={() => cancelShift(s.id)} className="font-medium text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-400">
+                    {cancellingShift === s.id ? 'Đang hủy…' : 'Hủy ca'}
+                  </button>}
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Volunteer History */}
+        {volunteerLookupEnabled && (
+
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -334,6 +360,7 @@ export default function StudentPortalAuthPage() {
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Change Password Modal */}

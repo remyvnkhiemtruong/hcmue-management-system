@@ -4,16 +4,12 @@ import {
   Calendar,
   MapPin,
   Users,
-  Search,
   Clock,
-  Camera,
-  Nfc,
   ArrowRight,
 } from 'lucide-react';
-import QrCameraScanner from '../components/QrCameraScanner';
 import PublicLayout from '../layouts/PublicLayout';
 import { api } from '../services/api';
-import { formatDateVN, formatDateTimeVN, normalizeWebNfcUid, vnLabel } from '../utils/format';
+import { formatDateVN, formatDateTimeVN, vnLabel } from '../utils/format';
 import { toast } from 'sonner';
 
 export default function VolunteerPortalPage() {
@@ -21,75 +17,32 @@ export default function VolunteerPortalPage() {
   const [activities, setActivities] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [studentNo, setStudentNo] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [loggedInStudent, setLoggedInStudent] = useState<{ studentNo: string; fullName: string } | null>(null);
-  const [cameraOn, setCameraOn] = useState(false);
   const [myData, setMyData] = useState<any>(null);
   const [searching, setSearching] = useState(false);
+  const [cancelling, setCancelling] = useState<string | null>(null);
 
-  useEffect(() => {
-    api
-      .get('/activities/public/list')
-      .then((res) => setActivities(res.data || []))
-      .finally(() => setLoading(false));
-
-    api
-      .get('/auth/me')
-      .then((res: any) => {
-        if (res?.admin?.role === 'SINH_VIEN' && res?.admin?.username) {
-          const stu = { studentNo: res.admin.username, fullName: res.admin.fullName || '' };
-          setLoggedInStudent(stu);
-          setStudentNo(stu.studentNo);
-          setFullName(stu.fullName);
-          lookupMyRegs(stu);
-        }
-      })
-      .catch(() => {
-        api
-          .get('/auth/student/me')
-          .then((res: any) => {
-            if (res?.student?.studentNo) {
-              const stu = { studentNo: res.student.studentNo, fullName: res.student.fullName || '' };
-              setLoggedInStudent(stu);
-              setStudentNo(stu.studentNo);
-              setFullName(stu.fullName);
-              lookupMyRegs(stu);
-            }
-          })
-          .catch(() => {});
-      });
-  }, []);
-
-  const lookupMyRegs = async (payload: Record<string, string>) => {
+  const lookupMyRegs = async () => {
     setSearching(true);
     try {
-      const res = await api.post('/activities/public/my-registrations', payload);
-      setMyData(res);
-    } catch (err: any) {
+      setMyData(await api.post('/activities/public/my-registrations'));
+    } catch (error) {
       setMyData(null);
-      toast.error(err?.message || 'Không tìm thấy thông tin sinh viên');
+      toast.error(error instanceof Error ? error.message : 'Không thể tải lịch sử đăng ký');
     } finally {
       setSearching(false);
     }
   };
 
-  const handleNfc = async () => {
-    if (!('NDEFReader' in window)) {
-      toast.error('Trình duyệt không hỗ trợ Web NFC. Vui lòng nhập MSSV + Họ tên hoặc quét QR.');
-      return;
-    }
-    try {
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      toast.info('Đưa thẻ sinh viên vào mặt sau điện thoại...');
-      ndef.onreading = (ev: any) => {
-        if (ev.serialNumber) lookupMyRegs({ uid: normalizeWebNfcUid(ev.serialNumber) });
-      };
-    } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật NFC');
-    }
-  };
+  useEffect(() => {
+    api.get('/activities/public/list')
+      .then((response) => setActivities(response.data || []))
+      .catch((error) => toast.error(error.message || 'Không thể tải hoạt động'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'MY_REG') void lookupMyRegs();
+  }, [tab]);
 
   return (
     <PublicLayout
@@ -200,49 +153,6 @@ export default function VolunteerPortalPage() {
           )
         ) : (
           <div className="space-y-6">
-            {!loggedInStudent && (
-            <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 space-y-3">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  lookupMyRegs({ studentNo: studentNo.trim(), fullName: fullName.trim() });
-                }}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-2.5"
-              >
-                <input
-                  required
-                  value={studentNo}
-                  onChange={(e) => setStudentNo(e.target.value)}
-                  placeholder="Nhập MSSV"
-                  className="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
-                />
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Họ và tên (xác minh)"
-                  className="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
-                />
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className="sm:col-span-3 px-4 py-2 rounded-lg bg-[#1e3a5f] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5"
-                >
-                  <Search className="w-3.5 h-3.5" /> {searching ? 'Đang tìm...' : 'Kiểm tra'}
-                </button>
-              </form>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleNfc}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <Nfc className="w-3.5 h-3.5" /> Chạm thẻ NFC
-                </button>
-              </div>
-            </div>
-            )}
-
             {searching && !myData && (
               <div className="py-10 text-center text-sm text-slate-400">Đang tải lịch ca đã đăng ký...</div>
             )}
@@ -299,11 +209,10 @@ export default function VolunteerPortalPage() {
                                     try {
                                       const r: any = await api.patch('/activities/public/shifts/select-group', {
                                         registrationId: s.id,
-                                        studentNo: myData.student.studentNo,
                                         groupId: gid,
                                       });
                                       toast.success(r.message || 'Đã lưu nhóm công việc');
-                                      lookupMyRegs({ studentNo: myData.student.studentNo, fullName: myData.student.fullName });
+                                      void lookupMyRegs();
                                     } catch (err: any) {
                                       toast.error(err?.message || 'Không thể chọn nhóm này');
                                       e.target.value = '';
@@ -325,7 +234,7 @@ export default function VolunteerPortalPage() {
                             <span className="font-medium text-slate-700 dark:text-slate-300">
                               {s.volunteerDaysPerShift} ngày TN / buổi
                             </span>
-                            {s.activityId && (
+                            {s.activityId && s.canCancel && (
                               <Link
                                 to={`/shift-register/${s.activityId}`}
                                 className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-[#1e3a5f] dark:text-sky-400"
@@ -333,25 +242,32 @@ export default function VolunteerPortalPage() {
                                 Đổi ca
                               </Link>
                             )}
+                            {s.canCancel && (
                             <button
                               type="button"
+                              disabled={cancelling !== null}
                               onClick={async () => {
                                 if (!window.confirm(`Bạn có chắc muốn hủy Ca ${s.sessionLabel} (${formatDateVN(s.shiftDate)})?`)) return;
+                                setCancelling(s.id);
                                 try {
                                   await api.post('/activities/public/shifts/cancel', {
                                     registrationId: s.id,
-                                    studentNo: myData.student.studentNo,
                                   });
                                   toast.success('Đã hủy ca tình nguyện');
-                                  lookupMyRegs({ studentNo: myData.student.studentNo });
+                                  setMyData((previous: any) => previous && ({ ...previous,
+                                    shiftRegistrations: previous.shiftRegistrations.filter((row: any) => row.id !== s.id),
+                                  }));
                                 } catch (err: any) {
                                   toast.error(err?.message || 'Không thể hủy ca');
+                                } finally {
+                                  setCancelling(null);
                                 }
                               }}
                               className="px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 hover:bg-rose-600 hover:text-white text-[11px] font-semibold transition"
                             >
                               Hủy ca
                             </button>
+                            )}
                           </div>
                         </div>
                       ))}

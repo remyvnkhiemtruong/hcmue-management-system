@@ -1,3 +1,4 @@
+import { useVolunteerLookupEnabled } from '../hooks/useVolunteerLookupEnabled';
 import React, { useState, useEffect } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -101,6 +102,7 @@ export default function AdminLayout() {
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [admin, setAdmin] = useState<(AdminProfile & { role?: string; permissions?: Record<string, boolean> | null }) | null>(null);
+  const volunteerLookupEnabled = useVolunteerLookupEnabled();
   const [globalSearch, setGlobalSearch] = useState('');
 
   useEffect(() => {
@@ -157,6 +159,7 @@ export default function AdminLayout() {
 
   const canSeeItem = (item: NavGroup['items'][number]) => {
     if (!admin) return false;
+    if (item.path === '/admin/volunteer-lookup' && !volunteerLookupEnabled) return false;
     if (isSuperAdmin) {
       if (item.path === '/admin/portal' || item.path === '/admin/volunteer-lookup') return false;
       return true;
@@ -438,6 +441,7 @@ export default function AdminLayout() {
               <CheckSquare className="w-5 h-5 mb-0.5" />
               <span>Tình nguyện</span>
             </Link>
+            {volunteerLookupEnabled && (
             <Link
               to="/admin/volunteer-lookup"
               className={`flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-semibold ${
@@ -447,6 +451,7 @@ export default function AdminLayout() {
               <Search className="w-5 h-5 mb-0.5" />
               <span>Tra cứu</span>
             </Link>
+            )}
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
