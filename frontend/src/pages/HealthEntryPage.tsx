@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MonitorPlay, RefreshCw, Save, CheckCircle2, Clock, Sparkles, Search } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
@@ -29,8 +29,6 @@ type FormState = {
   visionRightUn: string;
   visionLeftCor: string;
   visionRightCor: string;
-  healthRank: string;
-  conclusion: string;
   specialties: Record<string, string>;
 };
 
@@ -40,17 +38,17 @@ const EMPTY_FORM = (): FormState => ({
   pulse: '',
   bpSystolic: '',
   bpDiastolic: '',
-  visionLeftUn: '10/10',
-  visionRightUn: '10/10',
+  visionLeftUn: '',
+  visionRightUn: '',
   visionLeftCor: '',
   visionRightCor: '',
-  healthRank: 'Loại I',
-  conclusion: 'Đủ sức khỏe học tập',
-  specialties: Object.fromEntries(SPECIALTIES.map((s) => [s.key, 'Bình thường'])),
+  specialties: {},
 });
 
 export default function HealthEntryPage() {
   const [board, setBoard] = useState<any>(null);
+  const [boardError, setBoardError] = useState('');
+  const selectionRequest = useRef(0);
   const [selected, setSelected] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [queueFilter, setQueueFilter] = useState('');
@@ -60,8 +58,10 @@ export default function HealthEntryPage() {
     try {
       const res = await api.get('/health-checkups/live-board');
       setBoard(res);
-    } catch {
-      // ignore poll error
+      setBoardError('');
+    } catch (error) {
+      setBoard(null);
+      setBoardError(error instanceof Error ? error.message : 'Không thể tải danh sách khám');
     }
   };
 
@@ -82,49 +82,47 @@ export default function HealthEntryPage() {
   }, [form.heightCm, form.weightKg]);
 
   const selectStudent = async (s: any) => {
-    setSelected(s);
-    const base = EMPTY_FORM();
+    if (saving) return;
+    const request = ++selectionRequest.current;
+    setSelected(null);
+    if (!s.hasHealthRecord) {
+      toast.error('Sinh viên chưa có hồ sơ khám. Vui lòng kiểm tra lại tại bàn tiếp nhận.');
+      return;
+    }
     try {
-      const detail = await api.get(`/health-checkups/${s.id}`);
-      const d = detail?.data || s;
-      const spec: Record<string, string> = {};
-      for (const sp of SPECIALTIES) {
-        spec[sp.key] = d[sp.key] || 'Bình thường';
-      }
+      const { data: d } = await api.get(`/health-checkups/${s.id}`);
+      if (request !== selectionRequest.current) return;
       setForm({
         heightCm: d.heightCm != null ? String(d.heightCm) : '',
         weightKg: d.weightKg != null ? String(d.weightKg) : '',
         pulse: d.pulse != null ? String(d.pulse) : '',
         bpSystolic: d.bpSystolic != null ? String(d.bpSystolic) : '',
         bpDiastolic: d.bpDiastolic != null ? String(d.bpDiastolic) : '',
-        visionLeftUn: d.visionLeftUn || '10/10',
-        visionRightUn: d.visionRightUn || '10/10',
-        visionLeftCor: d.visionLeftCor || '',
-        visionRightCor: d.visionRightCor || '',
-        healthRank: d.healthRank || 'Loại I',
-        conclusion: d.conclusion || 'Đủ sức khỏe học tập',
-        specialties: spec,
+        visionLeftUn: d.visionUncorrectedLeft || '',
+        visionRightUn: d.visionUncorrectedRight || '',
+        visionLeftCor: d.visionCorrectedLeft || '',
+        visionRightCor: d.visionCorrectedRight || '',
+        specialties: d.diagnoses || {},
       });
-    } catch {
-      setForm(base);
+      setSelected(s);
+    } catch (error) {
+      if (request === selectionRequest.current) {
+        toast.error(error instanceof Error ? error.message : 'Không thể tải hồ sơ');
+      }
     }
   };
 
   const fillAllNormal = () => {
     setForm((prev) => ({
       ...prev,
-      visionLeftUn: prev.visionLeftUn || '10/10',
-      visionRightUn: prev.visionRightUn || '10/10',
-      healthRank: 'Loại I',
-      conclusion: 'Đủ sức khỏe học tập',
-      specialties: Object.fromEntries(SPECIALTIES.map((s) => [s.key, 'Bình thường'])),
+      specialties: { ...prev.specialties, ...Object.fromEntries(SPECIALTIES.map((s) => [s.key, 'Bình thường'])) },
     }));
     toast.success('Đã điền nhanh tất cả chuyên khoa: Bình thường');
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selected) return;
+    if (!selected || saving || boardError) return;
     setSaving(true);
     try {
       await api.patch(`/health-checkups/${selected.id}`, {
@@ -134,13 +132,11 @@ export default function HealthEntryPage() {
         pulse: form.pulse ? Number(form.pulse) : null,
         bpSystolic: form.bpSystolic ? Number(form.bpSystolic) : null,
         bpDiastolic: form.bpDiastolic ? Number(form.bpDiastolic) : null,
-        visionLeftUn: form.visionLeftUn.trim() || null,
-        visionRightUn: form.visionRightUn.trim() || null,
-        visionLeftCor: form.visionLeftCor.trim() || null,
-        visionRightCor: form.visionRightCor.trim() || null,
-        healthRank: form.healthRank || null,
-        conclusion: form.conclusion.trim() || null,
-        ...form.specialties,
+        visionUncorrectedLeft: form.visionLeftUn.trim() || null,
+        visionUncorrectedRight: form.visionRightUn.trim() || null,
+        visionCorrectedLeft: form.visionLeftCor.trim() || null,
+        visionCorrectedRight: form.visionRightCor.trim() || null,
+        diagnoses: form.specialties,
       });
       toast.success(`Đã hoàn tất nhập liệu cho ${selected.fullName}`);
       setSelected(null);
@@ -199,6 +195,9 @@ export default function HealthEntryPage() {
           </a>
         </div>
       </div>
+
+      {boardError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{boardError}</p>}
+      {board?.hasHealthSession === false && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Chưa có buổi điểm danh khám sức khỏe hôm nay. Kích hoạt từ công cụ tiếp nhận khám sức khỏe.</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Live Waiting Queue */}
@@ -362,29 +361,11 @@ export default function HealthEntryPage() {
                 </div>
               </div>
 
-              {/* 4. Phân loại & Kết luận */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div>
-                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Phân loại sức khỏe</label>
-                  <select value={form.healthRank} onChange={(e) => setForm({ ...form, healthRank: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                    <option value="Loại I">Loại I</option>
-                    <option value="Loại II">Loại II</option>
-                    <option value="Loại III">Loại III</option>
-                    <option value="Loại IV">Loại IV</option>
-                    <option value="Loại V">Loại V</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Kết luận / Ghi chú</label>
-                  <input value={form.conclusion} onChange={(e) => setForm({ ...form, conclusion: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                </div>
-              </div>
-
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setSelected(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold">
                   Hủy
                 </button>
-                <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50">
+                <button type="submit" disabled={saving || Boolean(boardError)} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50">
                   <Save className="w-4 h-4" /> {saving ? 'Đang lưu...' : 'Lưu & Hoàn tất nhập liệu'}
                 </button>
               </div>

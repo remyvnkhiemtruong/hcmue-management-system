@@ -65,7 +65,7 @@ impl HealthDesktopApp {
     fn handle_lookup(&mut self, mode: &str, query: &str) {
         let Some(c) = &self.client else { return };
         let time = now_hms();
-        match c.search_health_checkups(query) {
+        match c.search_health_checkups(query, "ALL") {
             Ok(list) => {
                 if let Some(rec) = list.first() {
                     let stt = rec.stt.map(|n| n.to_string()).unwrap_or_else(|| "0".to_string());

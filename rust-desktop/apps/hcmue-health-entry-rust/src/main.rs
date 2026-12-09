@@ -21,17 +21,17 @@ struct HealthEntryApp {
     edit_height: String,
     edit_weight: String,
     edit_pulse: String,
-    edit_bp: String,
-    edit_vision_no: String,
-    edit_vision_yes: String,
+    edit_bp_systolic: String,
+    edit_bp_diastolic: String,
+    edit_vision_uncorrected_left: String,
+    edit_vision_uncorrected_right: String,
+    edit_vision_corrected_left: String,
+    edit_vision_corrected_right: String,
     edit_internal: String,
     edit_surgery: String,
     edit_ent: String,
     edit_dental: String,
     edit_derm: String,
-    edit_grade: String,
-    edit_conclusion: String,
-    edit_note: String,
     edit_examined: bool,
     status_msg: String,
 }
@@ -52,17 +52,17 @@ impl HealthEntryApp {
             edit_height: String::new(),
             edit_weight: String::new(),
             edit_pulse: String::new(),
-            edit_bp: String::new(),
-            edit_vision_no: String::new(),
-            edit_vision_yes: String::new(),
+            edit_bp_systolic: String::new(),
+            edit_bp_diastolic: String::new(),
+            edit_vision_uncorrected_left: String::new(),
+            edit_vision_uncorrected_right: String::new(),
+            edit_vision_corrected_left: String::new(),
+            edit_vision_corrected_right: String::new(),
             edit_internal: String::new(),
             edit_surgery: String::new(),
             edit_ent: String::new(),
             edit_dental: String::new(),
             edit_derm: String::new(),
-            edit_grade: String::new(),
-            edit_conclusion: String::new(),
-            edit_note: String::new(),
             edit_examined: true,
             status_msg: "Đăng nhập để nhập liệu hồ sơ khám sức khỏe".to_string(),
         }
@@ -70,33 +70,38 @@ impl HealthEntryApp {
 
     fn load_records(&mut self) {
         let Some(c) = &self.client else { return };
-        match c.search_health_checkups(&self.search_query) {
+        match c.search_health_checkups(&self.search_query, ["ALL", "EXAMINED", "NOT_EXAMINED"][self.filter_examined]) {
             Ok(list) => {
                 self.status_msg = format!("Tìm thấy {} hồ sơ", list.len());
                 self.records = list;
                 self.selected_idx = None;
             }
-            Err(e) => self.status_msg = e,
+            Err(e) => {
+                self.records.clear();
+                self.selected_idx = None;
+                self.status_msg = e;
+            }
         }
     }
 
     fn select_record(&mut self, idx: usize) {
         if let Some(r) = self.records.get(idx) {
             self.selected_idx = Some(idx);
-            self.edit_height = r.height.map(|v| v.to_string()).unwrap_or_default();
-            self.edit_weight = r.weight.map(|v| v.to_string()).unwrap_or_default();
+            self.edit_height = r.height_cm.map(|v| v.to_string()).unwrap_or_default();
+            self.edit_weight = r.weight_kg.map(|v| v.to_string()).unwrap_or_default();
             self.edit_pulse = r.pulse.map(|v| v.to_string()).unwrap_or_default();
-            self.edit_bp = r.blood_pressure.clone().unwrap_or_default();
-            self.edit_vision_no = r.vision_without_glasses.clone().unwrap_or_default();
-            self.edit_vision_yes = r.vision_with_glasses.clone().unwrap_or_default();
-            self.edit_internal = r.internal_medicine.clone().unwrap_or_default();
-            self.edit_surgery = r.surgery.clone().unwrap_or_default();
-            self.edit_ent = r.ent.clone().unwrap_or_default();
-            self.edit_dental = r.dental.clone().unwrap_or_default();
-            self.edit_derm = r.dermatology.clone().unwrap_or_default();
-            self.edit_grade = r.health_grade.clone().unwrap_or_default();
-            self.edit_conclusion = r.conclusion.clone().unwrap_or_default();
-            self.edit_note = r.note.clone().unwrap_or_default();
+            self.edit_bp_systolic = r.bp_systolic.map(|v| v.to_string()).unwrap_or_default();
+            self.edit_bp_diastolic = r.bp_diastolic.map(|v| v.to_string()).unwrap_or_default();
+            self.edit_vision_uncorrected_left = r.vision_uncorrected_left.clone().unwrap_or_default();
+            self.edit_vision_uncorrected_right = r.vision_uncorrected_right.clone().unwrap_or_default();
+            self.edit_vision_corrected_left = r.vision_corrected_left.clone().unwrap_or_default();
+            self.edit_vision_corrected_right = r.vision_corrected_right.clone().unwrap_or_default();
+            let diagnosis = |key: &str| r.diagnoses.as_ref().and_then(|d| d.get(key)).cloned().unwrap_or_default();
+            self.edit_internal = diagnosis("tieuHoa");
+            self.edit_surgery = diagnosis("ngoaiKhoa");
+            self.edit_ent = diagnosis("taiMuiHong");
+            self.edit_dental = diagnosis("rangHamMat");
+            self.edit_derm = diagnosis("daLieu");
             self.edit_examined = r.is_examined;
         }
     }
@@ -105,21 +110,41 @@ impl HealthEntryApp {
         let Some(c) = &self.client else { return };
         let Some(idx) = self.selected_idx else { return };
         let Some(r) = self.records.get(idx) else { return };
+        let mut diagnoses = r.diagnoses.clone().unwrap_or_default();
+        for (key, field) in [
+            ("tieuHoa", &self.edit_internal), ("ngoaiKhoa", &self.edit_surgery),
+            ("taiMuiHong", &self.edit_ent), ("rangHamMat", &self.edit_dental),
+            ("daLieu", &self.edit_derm),
+        ] {
+            let value = field.trim();
+            if value.is_empty() {
+                diagnoses.remove(key);
+            } else {
+                diagnoses.insert(key.to_owned(), value.to_owned());
+            }
+        }
+        let number = |value: &str| -> Result<Option<f64>, String> {
+            if value.trim().is_empty() { return Ok(None); }
+            value.trim().replace(',', ".").parse::<f64>()
+                .ok().filter(|value| value.is_finite()).map(Some)
+                .ok_or_else(|| format!("Giá trị số không hợp lệ: {}", value))
+        };
+        let fields = [&self.edit_height, &self.edit_weight, &self.edit_pulse, &self.edit_bp_systolic, &self.edit_bp_diastolic];
+        let measurements = match fields.into_iter().map(|field| number(field)).collect::<Result<Vec<_>, _>>() {
+            Ok(values) => values,
+            Err(error) => { self.status_msg = error; return; }
+        };
         let payload = json!({
-            "height": self.edit_height.trim().parse::<f64>().ok(),
-            "weight": self.edit_weight.trim().parse::<f64>().ok(),
-            "pulse": self.edit_pulse.trim().parse::<i64>().ok(),
-            "bloodPressure": self.edit_bp.trim(),
-            "visionWithoutGlasses": self.edit_vision_no.trim(),
-            "visionWithGlasses": self.edit_vision_yes.trim(),
-            "internalMedicine": self.edit_internal.trim(),
-            "surgery": self.edit_surgery.trim(),
-            "ent": self.edit_ent.trim(),
-            "dental": self.edit_dental.trim(),
-            "dermatology": self.edit_derm.trim(),
-            "healthGrade": self.edit_grade.trim(),
-            "conclusion": self.edit_conclusion.trim(),
-            "note": self.edit_note.trim(),
+            "heightCm": measurements[0],
+            "weightKg": measurements[1],
+            "pulse": measurements[2],
+            "bpSystolic": measurements[3],
+            "bpDiastolic": measurements[4],
+            "visionUncorrectedLeft": self.edit_vision_uncorrected_left.trim(),
+            "visionUncorrectedRight": self.edit_vision_uncorrected_right.trim(),
+            "visionCorrectedLeft": self.edit_vision_corrected_left.trim(),
+            "visionCorrectedRight": self.edit_vision_corrected_right.trim(),
+            "diagnoses": diagnoses,
             "isExamined": self.edit_examined,
         });
         match c.update_health_checkup(&r.id, payload) {
@@ -278,27 +303,22 @@ impl eframe::App for HealthEntryApp {
                                     };
                                     ui.label("BMI (tự tính):"); ui.label(RichText::new(bmi).strong()); ui.end_row();
                                     ui.label("Mạch (lần/phút):"); ui.text_edit_singleline(&mut self.edit_pulse); ui.end_row();
-                                    ui.label("Huyết áp (mmHg):"); ui.text_edit_singleline(&mut self.edit_bp); ui.end_row();
+                                    ui.label("Huyết áp tâm thu:"); ui.text_edit_singleline(&mut self.edit_bp_systolic); ui.end_row();
+                                    ui.label("Huyết áp tâm trương:"); ui.text_edit_singleline(&mut self.edit_bp_diastolic); ui.end_row();
                                 });
 
                                 ui.add_space(8.0);
                                 ui.label(RichText::new("2. Chuyên khoa").strong().color(HCMUE_TEAL));
                                 egui::Grid::new("g2").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                                    ui.label("Thị lực không kính:"); ui.text_edit_singleline(&mut self.edit_vision_no); ui.end_row();
-                                    ui.label("Thị lực có kính:"); ui.text_edit_singleline(&mut self.edit_vision_yes); ui.end_row();
-                                    ui.label("Nội khoa:"); ui.text_edit_singleline(&mut self.edit_internal); ui.end_row();
+                                    ui.label("Mắt trái (không kính):"); ui.text_edit_singleline(&mut self.edit_vision_uncorrected_left); ui.end_row();
+                                    ui.label("Mắt phải (không kính):"); ui.text_edit_singleline(&mut self.edit_vision_uncorrected_right); ui.end_row();
+                                    ui.label("Mắt trái (có kính):"); ui.text_edit_singleline(&mut self.edit_vision_corrected_left); ui.end_row();
+                                    ui.label("Mắt phải (có kính):"); ui.text_edit_singleline(&mut self.edit_vision_corrected_right); ui.end_row();
+                                    ui.label("Tiêu hóa:"); ui.text_edit_singleline(&mut self.edit_internal); ui.end_row();
                                     ui.label("Ngoại khoa:"); ui.text_edit_singleline(&mut self.edit_surgery); ui.end_row();
                                     ui.label("Tai - Mũi - Họng:"); ui.text_edit_singleline(&mut self.edit_ent); ui.end_row();
                                     ui.label("Răng - Hàm - Mặt:"); ui.text_edit_singleline(&mut self.edit_dental); ui.end_row();
                                     ui.label("Da liễu:"); ui.text_edit_singleline(&mut self.edit_derm); ui.end_row();
-                                });
-
-                                ui.add_space(8.0);
-                                ui.label(RichText::new("3. Kết luận & Phân loại").strong().color(HCMUE_TEAL));
-                                egui::Grid::new("g3").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                                    ui.label("Phân loại sức khỏe:"); ui.text_edit_singleline(&mut self.edit_grade); ui.end_row();
-                                    ui.label("Kết luận:"); ui.text_edit_singleline(&mut self.edit_conclusion); ui.end_row();
-                                    ui.label("Ghi chú:"); ui.text_edit_singleline(&mut self.edit_note); ui.end_row();
                                 });
 
                                 ui.add_space(8.0);

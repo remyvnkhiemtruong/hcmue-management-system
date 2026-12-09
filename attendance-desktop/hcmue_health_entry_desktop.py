@@ -653,9 +653,11 @@ class HealthEntryWindow(QMainWindow):
             if q:
                 params["search"] = q
             res = self.http_session.get(f"{self.server_url}/api/health-checkups", params=params, timeout=12)
-            if not res.ok:
-                return
             j = res.json()
+            if not res.ok or not j.get("success"):
+                self._clear_student_results()
+                QMessageBox.warning(self, "Lỗi tải danh sách", j.get("message") or f"HTTP {res.status_code}")
+                return
             self.rows = j.get("data") or []
             pag = j.get("pagination") or {}
             self.total_items = int(pag.get("total", len(self.rows)))
@@ -679,8 +681,19 @@ class HealthEntryWindow(QMainWindow):
             if self.rows:
                 self.student_list.setCurrentRow(restore_row)
                 self._populate_form(self.rows[restore_row])
+            else:
+                self._clear_student_results()
         except Exception as e:
+            self._clear_student_results()
             QMessageBox.warning(self, "Lỗi tải danh sách", str(e))
+
+    def _clear_student_results(self):
+        self.current_record = None
+        self.rows = []
+        self.student_list.clear()
+        self.lbl_stu_title.setText("Chưa có hồ sơ được chọn")
+        self.lbl_stu_meta.clear()
+        self.lbl_save_status.clear()
 
     def _on_student_selected(self, row_idx: int):
         if 0 <= row_idx < len(self.rows):

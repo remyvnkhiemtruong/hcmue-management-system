@@ -104,33 +104,25 @@ pub struct HealthRecord {
     #[serde(default)]
     pub is_examined: bool,
     #[serde(default)]
-    pub height: Option<f64>,
+    pub height_cm: Option<f64>,
     #[serde(default)]
-    pub weight: Option<f64>,
+    pub weight_kg: Option<f64>,
     #[serde(default)]
-    pub pulse: Option<i64>,
+    pub pulse: Option<f64>,
     #[serde(default)]
-    pub blood_pressure: Option<String>,
+    pub bp_systolic: Option<f64>,
     #[serde(default)]
-    pub vision_without_glasses: Option<String>,
+    pub bp_diastolic: Option<f64>,
     #[serde(default)]
-    pub vision_with_glasses: Option<String>,
+    pub vision_uncorrected_left: Option<String>,
     #[serde(default)]
-    pub internal_medicine: Option<String>,
+    pub vision_uncorrected_right: Option<String>,
     #[serde(default)]
-    pub surgery: Option<String>,
+    pub vision_corrected_left: Option<String>,
     #[serde(default)]
-    pub ent: Option<String>,
+    pub vision_corrected_right: Option<String>,
     #[serde(default)]
-    pub dental: Option<String>,
-    #[serde(default)]
-    pub dermatology: Option<String>,
-    #[serde(default)]
-    pub health_grade: Option<String>,
-    #[serde(default)]
-    pub conclusion: Option<String>,
-    #[serde(default)]
-    pub note: Option<String>,
+    pub diagnoses: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Clone)]
@@ -357,20 +349,18 @@ impl HcmueClient {
         }
     }
 
-    pub fn search_health_checkups(&self, query: &str) -> Result<Vec<HealthRecord>, String> {
+    pub fn search_health_checkups(&self, query: &str, status: &str) -> Result<Vec<HealthRecord>, String> {
         let url = format!("{}/api/health-checkups", self.server_url);
-        let resp = self
-            .apply_auth(self.http.get(&url).query(&[("search", query), ("limit", "100")]))
+        let response = self
+            .apply_auth(self.http.get(&url).query(&[("search", query), ("limit", "100"), ("status", status)]))
             .send()
             .map_err(|_| "Không thể tải danh sách hồ sơ khám sức khỏe.".to_string())?;
-        let body: Value = resp.json().map_err(|_| "Lỗi đọc dữ liệu hồ sơ.".to_string())?;
-        let arr = body
-            .get("data")
-            .or_else(|| body.pointer("/items"))
-            .cloned()
-            .unwrap_or_else(|| Value::Array(vec![]));
-        let list: Vec<HealthRecord> = serde_json::from_value(arr).unwrap_or_default();
-        Ok(list)
+        let status = response.status();
+        let body: Value = response.json().map_err(|_| "Lỗi đọc dữ liệu hồ sơ.".to_string())?;
+        if !status.is_success() {
+            return Err(body["message"].as_str().unwrap_or("Không thể tải danh sách hồ sơ").to_string());
+        }
+        serde_json::from_value(body["data"].clone()).map_err(|_| "Dữ liệu hồ sơ không hợp lệ".to_string())
     }
 
     pub fn update_health_checkup(&self, id: &str, payload: Value) -> Result<(), String> {

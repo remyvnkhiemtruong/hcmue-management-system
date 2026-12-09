@@ -101,6 +101,7 @@ const FIREWORK_PARTICLES = Array.from({ length: 28 }, (_, i) => {
 
 export default function HealthLiveBoardPage() {
   const [data, setData] = useState<any>(null);
+  const [loadError, setLoadError] = useState('');
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('vi-VN'));
   const [celebration, setCelebration] = useState<{ fullName: string; studentNo: string; department?: string | null } | null>(null);
   const seenCheckedOutRef = useRef<Set<string> | null>(null);
@@ -117,6 +118,7 @@ export default function HealthLiveBoardPage() {
     try {
       const res = await api.get('/health-checkups/live-board');
       setData(res);
+      setLoadError('');
       const list: any[] = [...(res?.waitingEntry || []), ...(res?.completed || [])];
       if (seenCheckedOutRef.current === null) {
         seenCheckedOutRef.current = new Set(list.map((x) => x.studentNo));
@@ -127,8 +129,11 @@ export default function HealthLiveBoardPage() {
           triggerCelebration({ fullName: newlyDone.fullName, studentNo: newlyDone.studentNo, department: newlyDone.department });
         }
       }
-    } catch {
-      // ignore transient poll errors
+    } catch (error) {
+      setData(null);
+      setCelebration(null);
+      seenCheckedOutRef.current = null;
+      setLoadError(error instanceof Error ? error.message : 'Không thể tải bảng theo dõi');
     }
   };
 
@@ -158,6 +163,9 @@ export default function HealthLiveBoardPage() {
           100% { transform: scale(1); opacity: 1; }
         }
       `}</style>
+
+      {loadError && <p role="alert" className="order-last px-4 py-3 text-center text-sm text-rose-800">{loadError}</p>}
+      {data?.hasHealthSession === false && <p className="order-last px-4 py-3 text-center text-sm text-amber-900">Chưa có buổi điểm danh khám sức khỏe hôm nay.</p>}
 
       {celebration && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">

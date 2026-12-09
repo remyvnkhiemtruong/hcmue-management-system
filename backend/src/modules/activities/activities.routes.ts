@@ -1224,6 +1224,51 @@ router.delete('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin
   });
 });
 
+router.post('/shifts/:shiftId/registrations', requireAdmin, requireRealAdmin, async (req, res) => {
+  const input = z.object({ studentNo: z.string().trim().min(1).max(50) }).safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ success: false, message: 'Vui lòng nhập MSSV hợp lệ' });
+    return;
+  }
+  const shiftId = String(req.params.shiftId);
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalizeStudentNo(input.data.studentNo) }, select: { id: true },
+  });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên theo MSSV' });
+    return;
+  }
+  const result = await prisma.$transaction(async (tx) => {
+    await lockShift(tx, shiftId);
+    const shift = await tx.activityShift.findUnique({
+      where: { id: shiftId }, include: { _count: { select: { registrations: true } } },
+    });
+    if (!shift) return { status: 404, message: 'Không tìm thấy ca trực' };
+    const existing = await tx.activityShiftRegistration.findUnique({
+      where: { shiftId_studentId: { shiftId, studentId: student.id } },
+    });
+    if (existing) return { status: 409, message: 'Sinh viên đã có trong ca này' };
+    if (shift.capacity !== null && shift._count.registrations >= shift.capacity) {
+      return { status: 409, message: 'Ca đã đủ chỉ tiêu. Hãy tăng chỉ tiêu ca trước khi bổ sung.' };
+    }
+    await tx.activityRegistration.upsert({
+      where: { activityId_studentId: { activityId: shift.activityId, studentId: student.id } },
+      update: {}, create: { activityId: shift.activityId, studentId: student.id },
+    });
+    const registration = await tx.activityShiftRegistration.create({
+      data: { shiftId, activityId: shift.activityId, studentId: student.id },
+    });
+    return { status: 201, message: 'Đã bổ sung sinh viên vào ca', registration };
+  });
+  if (result.registration) {
+    await recordAuditLog({
+      adminId: req.admin!.id, action: 'SHIFT_REGISTRATION_CREATE', targetType: 'ACTIVITY_SHIFT_REGISTRATION',
+      targetId: result.registration.id, newValue: { shiftId, studentId: student.id },
+    });
+  }
+  res.status(result.status).json({ success: result.status === 201, message: result.message });
+});
+
 router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, requireRealAdmin, async (req, res) => {
   const shiftId = String(req.params.shiftId);
   const id = String(req.params.registrationId);

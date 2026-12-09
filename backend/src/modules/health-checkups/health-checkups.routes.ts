@@ -62,6 +62,10 @@ function getTodayVnDateOnly(): Date {
   return new Date(Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate()));
 }
 
+function healthSessionScope(date: Date): Prisma.AttendanceSessionWhereInput {
+  return { activityId: null, name: `Khám sức khỏe sinh viên — Ngày ${formatDateVN(date)}` };
+}
+
 function serializeHealthRow(r: any) {
   return {
     ...r,
@@ -307,22 +311,15 @@ router.get('/entry-ranking', async (req, res) => {
   });
 });
 
-router.get('/live-board', async (_req, res) => {
-  const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
-  const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
-  const todayIso = `${nowVn.getUTCFullYear()}-${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(nowVn.getUTCDate()).padStart(2, '0')}`;
-  const todayStart = new Date(`${todayIso}T00:00:00+07:00`);
-  const todayEnd = new Date(`${todayIso}T23:59:59+07:00`);
+router.get('/live-board', requireAdmin, requireHealthAccess, async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const date = getTodayVnDateOnly();
+  const todayVn = formatDateVN(date);
+  const todayStart = new Date(`${formatDateIso(date)}T00:00:00+07:00`);
+  const tomorrowStart = new Date(todayStart.getTime() + 86400000);
 
-  // Driven 100% by today's Health Attendance Session (if session is deleted, live board clears automatically)
   const healthSessions = await prisma.attendanceSession.findMany({
-    where: {
-      name: { contains: 'khám sức khỏe', mode: 'insensitive' },
-      OR: [
-        { createdAt: { gte: todayStart, lte: todayEnd } },
-        { name: { contains: todayVn } },
-      ],
-    },
+    where: healthSessionScope(date),
     select: { id: true },
   });
 
@@ -330,6 +327,7 @@ router.get('/live-board', async (_req, res) => {
     res.json({
       success: true,
       todayDate: todayVn,
+      hasHealthSession: false,
       serverTime: new Date().toISOString(),
       counts: { inProgress: 0, waitingEntry: 0, completed: 0 },
       inProgress: [],
@@ -340,7 +338,11 @@ router.get('/live-board', async (_req, res) => {
   }
 
   const recs = await prisma.attendanceRecord.findMany({
-    where: { sessionId: { in: healthSessions.map((s) => s.id) } },
+    where: {
+      sessionId: { in: healthSessions.map((s) => s.id) },
+      attendanceTime: { gte: todayStart, lt: tomorrowStart },
+      status: { in: ['RECORDED', 'MANUAL'] },
+    },
     include: {
       student: { select: { studentNo: true, fullName: true, department: true } },
       round: { select: { roundNumber: true, roundType: true } },
@@ -376,11 +378,12 @@ router.get('/live-board', async (_req, res) => {
   const checkedOutNos = Array.from(checkedOutByNo.keys());
   const checkupRows = checkedOutNos.length
     ? await prisma.healthCheckup.findMany({
-        where: { studentNo: { in: checkedOutNos } },
+        where: { studentNoNormalized: { in: checkedOutNos.map(normalizeStudentNo) } },
         select: {
           id: true,
           stt: true,
           studentNo: true,
+          studentNoNormalized: true,
           fullName: true,
           heightCm: true,
           weightKg: true,
@@ -389,15 +392,16 @@ router.get('/live-board', async (_req, res) => {
         },
       })
     : [];
-  const checkupByNo = new Map(checkupRows.map((c) => [c.studentNo, c]));
+  const checkupByNo = new Map(checkupRows.map((c) => [c.studentNoNormalized, c]));
 
-  const completed: Array<{ id: string; stt: number | null; studentNo: string; fullName: string; department: string | null; heightCm: number | null; weightKg: number | null; lastEditedAt: Date | null; updatedAt: Date }> = [];
-  const waitingEntry: Array<{ id: string; stt: number | null; studentNo: string; fullName: string; department: string | null; heightCm: number | null; weightKg: number | null; lastEditedAt: Date | null; updatedAt: Date }> = [];
+  const completed: Array<{ id: string; stt: number | null; studentNo: string; fullName: string; department: string | null; heightCm: number | null; weightKg: number | null; lastEditedAt: Date | null; updatedAt: Date; hasHealthRecord: boolean }> = [];
+  const waitingEntry: Array<{ id: string; stt: number | null; studentNo: string; fullName: string; department: string | null; heightCm: number | null; weightKg: number | null; lastEditedAt: Date | null; updatedAt: Date; hasHealthRecord: boolean }> = [];
 
   for (const [sno, info] of checkedOutByNo.entries()) {
-    const hc = checkupByNo.get(sno);
+    const hc = checkupByNo.get(normalizeStudentNo(sno));
     const entry = {
       id: hc?.id || sno,
+      hasHealthRecord: Boolean(hc),
       stt: hc?.stt ?? null,
       studentNo: sno,
       fullName: hc?.fullName || info.fullName,
@@ -407,9 +411,7 @@ router.get('/live-board', async (_req, res) => {
       lastEditedAt: hc?.lastEditedAt ?? null,
       updatedAt: hc?.updatedAt || info.checkedOutAt,
     };
-    const hasData = Boolean(
-      hc && (hc.heightCm !== null || hc.weightKg !== null || (hc.lastEditedAt !== null && hc.lastEditedAt >= todayStart))
-    );
+    const hasData = Boolean(hc?.lastEditedAt && hc.lastEditedAt >= todayStart && hc.lastEditedAt < tomorrowStart);
     if (hasData) completed.push(entry);
     else waitingEntry.push(entry);
   }
@@ -424,6 +426,7 @@ router.get('/live-board', async (_req, res) => {
   res.json({
     success: true,
     todayDate: todayVn,
+    hasHealthSession: true,
     serverTime: new Date().toISOString(),
     counts: {
       inProgress: inProgress.length,
@@ -579,7 +582,7 @@ router.post('/session/activate', requireAdminOrDevice, async (req, res) => {
   const sessionName = `Khám sức khỏe sinh viên — Ngày ${todayVN}`;
 
   let session = await prisma.attendanceSession.findFirst({
-    where: { name: sessionName },
+    where: healthSessionScope(todayDate),
     include: { rounds: { orderBy: { roundNumber: 'asc' } } },
   });
 
@@ -740,33 +743,26 @@ router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
   // When Check-out (markExamined = true), also record Round 2 (CHECK_OUT) in today's health attendance session!
   if (markExamined) {
     try {
-      const todayVN = formatDateVN(todayDate);
-      const sessionName = `Khám sức khỏe sinh viên — Ngày ${todayVN}`;
       const [sess, st] = await Promise.all([
         prisma.attendanceSession.findFirst({
-          where: { name: sessionName },
+          where: healthSessionScope(todayDate),
           include: { rounds: { orderBy: { roundNumber: 'asc' } } },
         }),
         prisma.student.findUnique({ where: { studentNoNormalized: norm }, select: { id: true } }),
       ]);
       const r2 = sess?.rounds.find((r) => r.roundType === 'CHECK_OUT' || r.roundNumber === 2);
       if (sess && r2 && st) {
-        const existsR2 = await prisma.attendanceRecord.findFirst({
-          where: { sessionId: sess.id, roundId: r2.id, studentId: st.id },
-          select: { id: true },
+        await prisma.attendanceRecord.createMany({
+          data: [{
+            sessionId: sess.id,
+            roundId: r2.id,
+            studentId: st.id,
+            scanType: 'QR',
+            scanSource: 'PC_BRIDGE',
+            attendanceTime: new Date(),
+          }],
+          skipDuplicates: true,
         });
-        if (!existsR2) {
-          await prisma.attendanceRecord.create({
-            data: {
-              sessionId: sess.id,
-              roundId: r2.id,
-              studentId: st.id,
-              scanType: 'QR',
-              scanSource: 'PC_BRIDGE',
-              attendanceTime: new Date(),
-            },
-          });
-        }
       }
     } catch {
       // non-blocking
@@ -1343,6 +1339,18 @@ router.patch('/:id', requireAdmin, requireHealthAccess, async (req, res) => {
   }
 
   const body = req.body || {};
+  const legacyFields = [
+    'height', 'weight', 'bloodPressure', 'visionWithoutGlasses', 'visionWithGlasses',
+    'internalMedicine', 'surgery', 'ent', 'dental', 'dermatology', 'healthGrade',
+    'conclusion', 'note', 'visionLeftUn', 'visionRightUn', 'visionLeftCor', 'visionRightCor',
+  ];
+  if (legacyFields.some((field) => Object.hasOwn(body, field))) {
+    res.status(422).json({
+      success: false,
+      message: 'Ứng dụng đang gửi định dạng nhập liệu cũ. Vui lòng dùng trang Nhập liệu khám sức khỏe trên web hoặc bản Python để lưu đủ dữ liệu.',
+    });
+    return;
+  }
   const toNum = (v: any) => (v === '' || v === null || v === undefined ? null : Number.isFinite(Number(v)) ? Number(v) : null);
   const toStr = (v: any) => (v === undefined ? undefined : v === null || String(v).trim() === '' ? null : String(v).trim());
 

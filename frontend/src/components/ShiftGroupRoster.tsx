@@ -24,6 +24,7 @@ export async function exportShiftRoster(activityId: string, shiftId?: string) {
 
 export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: () => Promise<void> }) {
   const [draft, setDraft] = useState<{ id?: string; name: string; description: string; limit: string } | null>(null);
+  const [studentNo, setStudentNo] = useState('');
   const [busy, setBusy] = useState(false);
   const endpoint = `/activities/shifts/${shift.id}`;
   const groups = shift.groups;
@@ -64,6 +65,24 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
           </button>
         </div>
       </div>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        const value = studentNo.trim();
+        if (!value || busy) return;
+        void save(async () => {
+          await api.post(`${endpoint}/registrations`, { studentNo: value });
+          setStudentNo('');
+          toast.success('Đã bổ sung sinh viên vào ca');
+        });
+      }}>
+        <label className="grid gap-1 font-medium">
+          MSSV
+          <input required maxLength={50} placeholder="Nhập MSSV" value={studentNo} onChange={(e) => setStudentNo(e.target.value)} className={field} />
+        </label>
+        <button type="submit" disabled={busy || !studentNo.trim()} className="rounded-lg bg-[#1e3a5f] px-3 py-2 font-semibold text-white disabled:opacity-50">
+          Bổ sung sinh viên
+        </button>
+      </form>
       {draft && (
         <form onSubmit={submit} className="grid items-end gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[2fr_2fr_1fr_auto_auto] dark:bg-slate-800/50">
           <label className="grid gap-1">Tên nhóm<input required maxLength={200} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={field} /></label>
