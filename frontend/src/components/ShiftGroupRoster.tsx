@@ -77,9 +77,19 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
         const members = shift.registrations.filter((member) => member.groupId === group.id);
         if (!group.id && !members.length) return null;
         return (
-          <section key={group.id ?? 'unassigned'} className="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-semibold">{group.name} <span className="font-normal text-slate-500">· {members.length}{group.maxPerShift === null ? '' : `/${group.maxPerShift}`} SV</span></h4>
+          <section key={group.id ?? 'unassigned'} className={`overflow-hidden rounded-lg border ${
+            group.id ? 'border-emerald-200 dark:border-emerald-900' : 'border-amber-200 dark:border-amber-900'
+          }`}>
+            <div className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${
+              group.id ? 'bg-emerald-50 text-emerald-950 dark:bg-emerald-950/50 dark:text-emerald-100'
+                : 'bg-amber-50 text-amber-950 dark:bg-amber-950/50 dark:text-amber-100'
+            }`}>
+              <h4 className="flex flex-wrap items-center gap-2 font-bold">
+                {group.name}
+                <span className="rounded-full bg-black/5 px-2 py-0.5 font-semibold tabular-nums dark:bg-white/10">
+                  {members.length}{group.maxPerShift === null ? '' : `/${group.maxPerShift}`} SV
+                </span>
+              </h4>
               {group.id !== null && (
                 <div className="flex gap-3">
                   <button type="button" disabled={busy} onClick={() => setDraft({ id: group.id!, name: group.name, description: group.description ?? '', limit: group.maxPerShift?.toString() ?? '' })} className="text-sky-700 dark:text-sky-400">Sửa</button>
@@ -91,9 +101,9 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
                 </div>
               )}
             </div>
-            {group.description && <p className="mt-1 text-slate-500">{group.description}</p>}
+            {group.description && <p className="px-3 pt-2 text-slate-600 dark:text-slate-300">{group.description}</p>}
             {members.length > 0 ? (
-              <ul className="mt-2 grid gap-1.5 lg:grid-cols-2">
+              <ul className="grid gap-1.5 bg-slate-50 p-2 lg:grid-cols-2 dark:bg-slate-800/50">
                 {members.map(({ id, student }) => (
                   <li key={id} className="flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-white px-2 py-1 dark:bg-slate-900">
                     <span>{student.fullName} <span className="text-slate-500">({student.studentNo})</span></span>
@@ -123,7 +133,7 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
                   </li>
                 ))}
               </ul>
-            ) : <p className="mt-1 text-slate-500">Chưa có sinh viên</p>}
+            ) : <p className="px-3 py-2 text-slate-600 dark:text-slate-300">Chưa có sinh viên</p>}
           </section>
         );
       })}

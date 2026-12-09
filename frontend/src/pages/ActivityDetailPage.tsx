@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  ChevronDown,
   Calendar,
   MapPin,
   Award,
@@ -296,12 +297,19 @@ export default function ActivityDetailPage() {
 
             <div className="space-y-3">
               {shifts.map((s) => (
-                <div key={s.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="font-bold">
-                      {s.dayOfWeek} ({formatDateVN(s.shiftDate)}) — Ca {s.sessionLabel} ({s.timeRange || '—'}) • {s._count.registrations}/{s.capacity || '∞'} SV
-                    </div>
-                    <div className="flex items-center gap-3">
+                <details key={s.id} className="group/shift overflow-hidden rounded-xl border border-sky-200 text-xs dark:border-sky-900">
+                  <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 bg-sky-50 px-4 py-3 text-sky-950 hover:bg-sky-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-950 [&::-webkit-details-marker]:hidden">
+                    <ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 transition-transform group-open/shift:rotate-0" />
+                    <span className="font-bold">Ca {s.sessionLabel} · {s.dayOfWeek} ({formatDateVN(s.shiftDate)})</span>
+                    {s.timeRange && <span className="text-sky-900 dark:text-sky-200">{s.timeRange}</span>}
+                    <span className="ml-auto rounded-full bg-sky-200 px-2.5 py-1 font-semibold tabular-nums dark:bg-sky-900">
+                      {s._count.registrations}/{s.capacity ?? '∞'} SV
+                    </span>
+                    <span className="font-medium group-open/shift:hidden">Mở danh sách</span>
+                    <span className="hidden font-medium group-open/shift:inline">Ẩn danh sách</span>
+                  </summary>
+                  <div className="space-y-3 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                       <button
                         onClick={async () => {
                           const nextTime = window.prompt(`Nhập khung giờ mới cho Ca ${s.sessionLabel} (${formatDateVN(s.shiftDate)}):`, s.timeRange || '');
@@ -335,9 +343,9 @@ export default function ActivityDetailPage() {
                         Xóa ca
                       </button>
                     </div>
+                    <ShiftGroupRoster shift={s} onChange={loadAll} />
                   </div>
-                  <ShiftGroupRoster shift={s} onChange={loadAll} />
-                </div>
+                </details>
               ))}
             </div>
           </div>
