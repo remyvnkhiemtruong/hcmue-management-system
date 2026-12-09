@@ -2,6 +2,11 @@ name: Build Windows Installers (Python, Rust & Unified Setups)
 
 on:
   workflow_dispatch:
+    inputs:
+      staging_release:
+        description: Existing draft release tag for staging packages
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -11,6 +16,8 @@ on:
 
 jobs:
   build-windows-installers:
+    permissions:
+      contents: write
     name: Build Python, Rust & Unified Windows Installers (x64)
     runs-on: windows-latest
     steps:
@@ -52,7 +59,18 @@ jobs:
           iscc HCMUE-Desktop-Python.iss
           iscc HCMUE-Desktop-Suite.iss
 
+      - name: Stage packages in a draft release
+        if: inputs.staging_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RELEASE: ${{ inputs.staging_release }}
+        run: |
+          test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
+          gh release upload "$STAGING_RELEASE" rust-desktop/installer/dist/*-Setup.exe
+
       - name: Upload Windows Installers
+        if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
           name: hcmue-windows-installers

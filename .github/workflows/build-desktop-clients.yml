@@ -2,6 +2,11 @@ name: Build Desktop Clients (Windows, macOS, Ubuntu Linux)
 
 on:
   workflow_dispatch:
+    inputs:
+      staging_release:
+        description: Existing draft release tag for staging packages
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -13,6 +18,7 @@ on:
 
 jobs:
   build-ubuntu:
+    if: ${{ !inputs.staging_release }}
     name: Build Ubuntu Linux (x86_64)
     runs-on: ubuntu-latest
     steps:
@@ -81,6 +87,8 @@ jobs:
           path: attendance-desktop/release-ubuntu/*.tar.gz
 
   build-macos:
+    permissions:
+      contents: write
     name: Build macOS (Apple Silicon arm64)
     runs-on: macos-latest
     steps:
@@ -133,13 +141,25 @@ jobs:
           done
           ls -lh release-macos/*.zip
 
+      - name: Stage packages in a draft release
+        if: inputs.staging_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RELEASE: ${{ inputs.staging_release }}
+        run: |
+          test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
+          gh release upload "$STAGING_RELEASE" attendance-desktop/release-macos/*.zip
+
       - name: Upload macOS artifacts
+        if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
           name: hcmue-desktop-macos
           path: attendance-desktop/release-macos/*.zip
 
   build-windows:
+    if: ${{ !inputs.staging_release }}
     name: Build Windows (x64 Portable .exe)
     runs-on: windows-latest
     steps:
