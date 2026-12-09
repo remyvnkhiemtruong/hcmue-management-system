@@ -2,7 +2,7 @@
 ; © Copyright 2026 by Truong Minh Khiem
 
 #define MyAppName "HCMUE Desktop Suite (Rust)"
-#define MyAppVersion "1.3.10"
+#define MyAppVersion "1.3.11"
 #define MyAppPublisher "Truong Minh Khiem — HCMUE"
 #define MyAppURL "https://tinhnguyen.tmkhiem.id.vn"
 

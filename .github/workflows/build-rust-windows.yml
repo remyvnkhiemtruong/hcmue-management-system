@@ -67,7 +67,7 @@ jobs:
           STAGING_RELEASE: ${{ inputs.staging_release }}
         run: |
           test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
-          gh release upload "$STAGING_RELEASE" rust-desktop/installer/dist/*-Setup.exe attendance-desktop/dist/HCMUE-NhapLieu-KSK.exe
+          gh release upload "$STAGING_RELEASE" rust-desktop/installer/dist/*-Setup.exe
 
       - name: Upload Windows Installers
         if: ${{ !inputs.staging_release }}

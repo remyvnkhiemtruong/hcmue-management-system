@@ -19,7 +19,7 @@ from typing import Optional, Tuple
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
 
-APP_VERSION = "1.3.10"
+APP_VERSION = "1.3.11"
 
 
 def _parse_version(ver: str) -> Tuple[int, ...]:
@@ -116,8 +116,15 @@ def _apply_downloaded_update(downloaded_file: str) -> None:
         script = (
             "@echo off\r\n"
             "timeout /t 2 /nobreak >nul\r\n"
-            f'move /y "{downloaded_file}" "{exe_path}" >nul\r\n'
+            'for /l %%i in (1,1,10) do (\r\n'
+            f'  move /y "{downloaded_file}" "{exe_path}" >nul 2>nul && goto installed\r\n'
+            '  timeout /t 1 /nobreak >nul\r\n'
+            ')\r\n'
+            f'start "" explorer.exe /select,"{downloaded_file}"\r\n'
+            'goto cleanup\r\n'
+            ':installed\r\n'
             f'start "" "{exe_path}"\r\n'
+            ':cleanup\r\n'
             'del "%~f0"\r\n'
         )
         with open(bat_path, "w", encoding="utf-8") as f:
@@ -131,7 +138,7 @@ def _apply_downloaded_update(downloaded_file: str) -> None:
     if plat == "linux":
         extract_dir = tempfile.mkdtemp(prefix="hcmue_upd_")
         with tarfile.open(downloaded_file, "r:gz") as tf:
-            tf.extractall(extract_dir)
+            tf.extractall(extract_dir, filter="data")
         new_bin = None
         for root, _, files in os.walk(extract_dir):
             for fname in files:

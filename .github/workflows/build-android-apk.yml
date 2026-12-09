@@ -7,9 +7,16 @@ on:
       - 'mobile/android/**'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
+    inputs:
+      staging_release:
+        description: Existing draft release tag for staging packages
+        type: string
+        required: false
 
 jobs:
   build-apk:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,7 +40,18 @@ jobs:
       - name: Rename APK
         run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk HCMUE-DiemDanh.apk
 
+      - name: Stage packages in a draft release
+        if: inputs.staging_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RELEASE: ${{ inputs.staging_release }}
+        run: |
+          test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
+          gh release upload "$STAGING_RELEASE" HCMUE-DiemDanh.apk
+
       - name: Upload APK artifact
+        if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
           name: HCMUE-DiemDanh-APK

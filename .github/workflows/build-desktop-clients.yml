@@ -18,7 +18,8 @@ on:
 
 jobs:
   build-ubuntu:
-    if: ${{ !inputs.staging_release }}
+    permissions:
+      contents: write
     name: Build Ubuntu Linux (x86_64)
     runs-on: ubuntu-latest
     steps:
@@ -80,7 +81,18 @@ jobs:
           done
           ls -lh release-ubuntu/*.tar.gz
 
+      - name: Stage packages in a draft release
+        if: inputs.staging_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RELEASE: ${{ inputs.staging_release }}
+        run: |
+          test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
+          gh release upload "$STAGING_RELEASE" attendance-desktop/release-ubuntu/*.tar.gz
+
       - name: Upload Ubuntu artifacts
+        if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
           name: hcmue-desktop-ubuntu
@@ -159,7 +171,8 @@ jobs:
           path: attendance-desktop/release-macos/*.zip
 
   build-windows:
-    if: ${{ !inputs.staging_release }}
+    permissions:
+      contents: write
     name: Build Windows (x64 Portable .exe)
     runs-on: windows-latest
     steps:
@@ -181,7 +194,18 @@ jobs:
           pyinstaller --noconfirm --clean --onefile --windowed --name HCMUE-KhamSucKhoe-Desktop --add-data "assets;assets" --collect-all libusb_package --icon "assets/logo_hcmue.ico" hcmue_health_desktop.py
           pyinstaller --noconfirm --clean --onefile --windowed --name HCMUE-NhapLieu-KSK --add-data "assets;assets" --icon "assets/logo_hcmue.ico" hcmue_health_entry_desktop.py
 
+      - name: Stage packages in a draft release
+        if: inputs.staging_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RELEASE: ${{ inputs.staging_release }}
+        run: |
+          test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
+          gh release upload "$STAGING_RELEASE" attendance-desktop/dist/HCMUE-NFC-Portable.exe attendance-desktop/dist/HCMUE-KhamSucKhoe-Desktop.exe attendance-desktop/dist/HCMUE-NhapLieu-KSK.exe
+
       - name: Upload Windows artifacts
+        if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
           name: hcmue-desktop-windows
