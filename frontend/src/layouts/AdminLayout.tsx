@@ -119,11 +119,20 @@ export default function AdminLayout() {
 
   const isSuperAdmin = Boolean(admin && (admin.username === 'admin' || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN' || admin.role === 'QUAN_TRI'));
   const adminPerms = admin?.permissions || {};
+  const canViewStudentDirectory = Boolean(admin && admin.role !== 'SINH_VIEN' &&
+    (isSuperAdmin || adminPerms.canManageAttendance || adminPerms.canManageVolunteer || adminPerms.canInputHealthCheckup));
+  const isStudentDirectory = location.pathname === '/admin/students' || location.pathname.startsWith('/admin/students/');
   const hasAnyPerm = Object.values(adminPerms).some(Boolean);
   const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
 
   useEffect(() => {
-    if (!admin || isSuperAdmin) return;
+    if (!admin) return;
+    if (isStudentDirectory && !canViewStudentDirectory) {
+      toast.error('Bạn không có quyền xem danh sách sinh viên');
+      navigate('/admin/portal', { replace: true });
+      return;
+    }
+    if (isSuperAdmin) return;
     const p = location.pathname;
     if (!isSuperAdmin && (p === '/admin' || p === '/admin/')) {
       navigate('/admin/portal', { replace: true });
@@ -155,10 +164,11 @@ export default function AdminLayout() {
         }
       }
     }
-  }, [admin, isSuperAdmin, isRegularStudent, location.pathname, navigate]);
+  }, [admin, isSuperAdmin, isRegularStudent, isStudentDirectory, canViewStudentDirectory, location.pathname, navigate]);
 
   const canSeeItem = (item: NavGroup['items'][number]) => {
     if (!admin) return false;
+    if (item.path === '/admin/students') return canViewStudentDirectory;
     if (item.path === '/admin/volunteer-lookup' && !volunteerLookupEnabled) return false;
     if (isSuperAdmin) {
       if (item.path === '/admin/portal' || item.path === '/admin/volunteer-lookup') return false;
@@ -186,7 +196,7 @@ export default function AdminLayout() {
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (globalSearch.trim()) {
+    if (canViewStudentDirectory && globalSearch.trim()) {
       navigate(`/admin/students?search=${encodeURIComponent(globalSearch.trim())}`);
     }
   };
@@ -333,7 +343,7 @@ export default function AdminLayout() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            {(isSuperAdmin || adminPerms.canManageAttendance || adminPerms.canManageVolunteer) && (
+            {canViewStudentDirectory && (
               <form onSubmit={handleGlobalSearch} className="relative max-w-md w-full hidden sm:block">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -412,7 +422,9 @@ export default function AdminLayout() {
         )}
 
         <main className="flex-1 overflow-y-auto p-3.5 sm:p-4 lg:p-5 pb-24 lg:pb-6 max-w-[1600px] w-full mx-auto">
-          <Outlet context={{ admin, isSuperAdmin, isDelegatedStudent: Boolean(admin && admin.role === 'SINH_VIEN') }} />
+          {(!isStudentDirectory || canViewStudentDirectory) && (
+            <Outlet context={{ admin, isSuperAdmin, isDelegatedStudent: Boolean(admin && admin.role === 'SINH_VIEN') }} />
+          )}
           <footer className="mt-6 pt-3 border-t border-slate-200 dark:border-slate-800 text-center text-[11px] text-slate-400 print:hidden">
             © Copyright 2026 by Truong Minh Khiem
           </footer>

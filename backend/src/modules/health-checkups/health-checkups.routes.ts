@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
@@ -64,6 +64,39 @@ function getTodayVnDateOnly(): Date {
 
 function healthSessionScope(date: Date): Prisma.AttendanceSessionWhereInput {
   return { activityId: null, name: `Khám sức khỏe sinh viên — Ngày ${formatDateVN(date)}` };
+}
+
+function isStudentOperator(req: Request): boolean {
+  return Boolean(req.admin?.isDelegatedStudent || req.admin?.role.toUpperCase() === 'SINH_VIEN');
+}
+
+async function currentHealthSession(date: Date) {
+  return prisma.attendanceSession.findFirst({
+    where: healthSessionScope(date),
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true },
+  });
+}
+
+function checkoutRecords(sessionId: string, date: Date): Prisma.AttendanceRecordWhereInput {
+  const start = new Date(`${formatDateIso(date)}T00:00:00+07:00`);
+  return {
+    sessionId,
+    attendanceTime: { gte: start, lt: new Date(start.getTime() + 86400000) },
+    status: { in: ['RECORDED', 'MANUAL'] },
+    round: { sessionId, roundType: 'CHECK_OUT' },
+  };
+}
+
+async function eligibleHealthRecords(req: Request): Promise<Prisma.HealthCheckupWhereInput> {
+  if (!isStudentOperator(req)) return {};
+  const date = getTodayVnDateOnly();
+  const session = await currentHealthSession(date);
+  const students = session ? await prisma.student.findMany({
+    where: { attendanceRecords: { some: checkoutRecords(session.id, date) } },
+    select: { studentNoNormalized: true },
+  }) : [];
+  return { studentNoNormalized: { in: students.map((student) => student.studentNoNormalized) } };
 }
 
 function serializeHealthRow(r: any) {
@@ -284,19 +317,17 @@ router.get('/entry-ranking', requireAccount, requireHealthAccess, async (req, re
   });
 });
 
-router.get('/live-board', requireAccount, requireHealthAccess, async (_req, res) => {
+router.get('/live-board', requireAccount, requireHealthAccess, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const date = getTodayVnDateOnly();
   const todayVn = formatDateVN(date);
   const todayStart = new Date(`${formatDateIso(date)}T00:00:00+07:00`);
   const tomorrowStart = new Date(todayStart.getTime() + 86400000);
 
-  const healthSessions = await prisma.attendanceSession.findMany({
-    where: healthSessionScope(date),
-    select: { id: true },
-  });
+  const restricted = isStudentOperator(req);
+  const healthSession = await currentHealthSession(date);
 
-  if (healthSessions.length === 0) {
+  if (!healthSession) {
     res.json({
       success: true,
       todayDate: todayVn,
@@ -311,8 +342,8 @@ router.get('/live-board', requireAccount, requireHealthAccess, async (_req, res)
   }
 
   const recs = await prisma.attendanceRecord.findMany({
-    where: {
-      sessionId: { in: healthSessions.map((s) => s.id) },
+    where: restricted ? checkoutRecords(healthSession.id, date) : {
+      sessionId: healthSession.id,
       attendanceTime: { gte: todayStart, lt: tomorrowStart },
       status: { in: ['RECORDED', 'MANUAL'] },
     },
@@ -372,6 +403,7 @@ router.get('/live-board', requireAccount, requireHealthAccess, async (_req, res)
 
   for (const [sno, info] of checkedOutByNo.entries()) {
     const hc = checkupByNo.get(normalizeStudentNo(sno));
+    if (restricted && !hc) continue;
     const entry = {
       id: hc?.id || sno,
       hasHealthRecord: Boolean(hc),
@@ -413,69 +445,10 @@ router.get('/live-board', requireAccount, requireHealthAccess, async (_req, res)
 });
 
 router.get('/', requireAccount, requireHealthAccess, async (req, res) => {
-  const isStudent = Boolean(req.admin?.isDelegatedStudent);
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
-
-  const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
-  const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
-
-  // Privacy rule: delegated student sees ONLY today's checked-out students waiting for data entry (or exact MSSV/CCCD lookup)
-  if (isStudent) {
-    const rawQuery = String(req.query.search || '').trim();
-    if (!rawQuery) {
-      const todayIso = `${nowVn.getUTCFullYear()}-${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}-${String(nowVn.getUTCDate()).padStart(2, '0')}`;
-      const todayDateObj = parseDateOnly(todayIso);
-      const todayStart = new Date(`${todayIso}T00:00:00+07:00`);
-      const todayEnd = new Date(`${todayIso}T23:59:59+07:00`);
-      const todayRows = await prisma.healthCheckup.findMany({
-        where: {
-          isExamined: true,
-          OR: [
-            ...(todayDateObj ? [{ examDate: todayDateObj }] : []),
-            { updatedAt: { gte: todayStart, lte: todayEnd } },
-          ],
-        },
-        orderBy: [{ updatedAt: 'desc' }],
-        take: limit,
-      });
-      res.json({
-        success: true,
-        lookupOnly: false,
-        todayOnly: true,
-        todayDate: todayVn,
-        data: todayRows.map(serializeHealthRow),
-        stats: { totalAll: todayRows.length, examinedCount: todayRows.length, notExaminedCount: 0 },
-        pagination: { page: 1, limit, total: todayRows.length, totalPages: 1 },
-      });
-      return;
-    }
-
-    const normCode = normalizeStudentNo(rawQuery);
-    const digitsOnly = rawQuery.replace(/\D/g, '');
-    const exactOr: Prisma.HealthCheckupWhereInput[] = [
-      { studentNo: { equals: rawQuery, mode: 'insensitive' } },
-      ...(normCode ? [{ studentNoNormalized: normCode }] : []),
-      { cccd: rawQuery },
-      ...(digitsOnly.length >= 9 ? [{ cccd: digitsOnly }] : []),
-    ];
-
-    const rows = await prisma.healthCheckup.findMany({
-      where: { OR: exactOr },
-      take: 5,
-    });
-
-    res.json({
-      success: true,
-      lookupOnly: true,
-      data: rows.map(serializeHealthRow),
-      stats: { totalAll: rows.length, examinedCount: rows.filter((r) => r.isExamined).length, notExaminedCount: rows.filter((r) => !r.isExamined).length },
-      pagination: { page: 1, limit, total: rows.length, totalPages: 1 },
-    });
-    return;
-  }
-
-  const where = buildWhere(req.query);
+  const scope = await eligibleHealthRecords(req);
+  const where: Prisma.HealthCheckupWhereInput = { AND: [scope, buildWhere(req.query)] };
 
   const [total, rows, totalAll, examinedCount] = await Promise.all([
     prisma.healthCheckup.count({ where }),
@@ -485,8 +458,8 @@ router.get('/', requireAccount, requireHealthAccess, async (req, res) => {
       take: limit,
       orderBy: [{ stt: 'asc' }, { studentNo: 'asc' }],
     }),
-    prisma.healthCheckup.count(),
-    prisma.healthCheckup.count({ where: { isExamined: true } }),
+    prisma.healthCheckup.count({ where: scope }),
+    prisma.healthCheckup.count({ where: { ...scope, isExamined: true } }),
   ]);
 
   res.json({
@@ -508,7 +481,7 @@ router.get('/', requireAccount, requireHealthAccess, async (req, res) => {
 });
 
 router.get('/filters', requireAccount, requireHealthAccess, async (req, res) => {
-  if (req.admin?.isDelegatedStudent) {
+  if (isStudentOperator(req)) {
     res.json({ success: true, examDates: [], classes: [] });
     return;
   }
@@ -541,7 +514,7 @@ router.get('/filters', requireAccount, requireHealthAccess, async (req, res) => 
  * Activate (create or reopen) today's Health Checkup Attendance Session (SINGLE_ROUND).
  * Used by HCMUE-KhamSucKhoe-Desktop.exe when the operator clicks "Kích hoạt".
  */
-router.post('/session/activate', requireAccount, requireHealthAccess, async (req, res) => {
+router.post('/session/activate', requireAdmin, requireHealthAccess, async (req, res) => {
 
   const todayDate = getTodayVnDateOnly();
   const todayVN = formatDateVN(todayDate);
@@ -599,7 +572,7 @@ router.post('/session/activate', requireAccount, requireHealthAccess, async (req
  * Look up a student's Health Checkup STT + Full Name (and optionally mark examined today).
  * Used by HCMUE-KhamSucKhoe-Desktop.exe right after NFC/QR scan to type "{STT}-{FullName}" + Enter.
  */
-router.post('/check-in-student', requireAccount, requireHealthAccess, async (req, res) => {
+router.post('/check-in-student', requireAdmin, requireHealthAccess, async (req, res) => {
 
   const rawStudentNo = String(req.body?.studentNo || '').trim();
   const markExamined = req.body?.markExamined !== false;
@@ -775,7 +748,7 @@ router.get('/icd-search', requireAccount, requireHealthAccess, async (req, res) 
  * Admin only: list active volunteer activities for linking health checkup management.
  */
 router.get('/activities', requireAccount, requireHealthAccess, async (req, res) => {
-  if (req.admin?.isDelegatedStudent) {
+  if (isStudentOperator(req)) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền chọn hoạt động tình nguyện' });
     return;
   }
@@ -792,7 +765,7 @@ router.get('/activities', requireAccount, requireHealthAccess, async (req, res) 
  * Admin: create a FULL Volunteer Activity for Health Checkup (with Shifts / Ca & AttendanceSession / Điểm danh)
  */
 router.post('/activities/create', requireAdmin, requireHealthAccess, requirePermission('canCreateActivity', 'canManageVolunteer'), async (req, res) => {
-  if (req.admin?.isDelegatedStudent) {
+  if (isStudentOperator(req)) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền tạo hoạt động tình nguyện' });
     return;
   }
@@ -882,13 +855,15 @@ router.get('/logs', requireAccount, requireHealthAccess, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
   const activityId = String(req.query.activityId || '').trim();
-  const actorUsername = req.admin?.isDelegatedStudent
-    ? req.admin.username
+  const restricted = isStudentOperator(req);
+  const actorUsername = restricted
+    ? req.admin!.username
     : String(req.query.actorUsername || '').trim();
   const actionType = String(req.query.actionType || '').trim().toUpperCase();
   const search = String(req.query.search || '').trim();
 
   const where: Prisma.HealthCheckupLogWhereInput = {
+    ...(restricted ? { healthCheckup: await eligibleHealthRecords(req) } : {}),
     ...(activityId ? { activityId } : {}),
     ...(actorUsername ? { actorUsername } : {}),
     ...(actionType && ['CREATED', 'UPDATED', 'SUPPLEMENTED'].includes(actionType) ? { actionType } : {}),
@@ -1021,7 +996,7 @@ const EXPORT_SPECIALTIES: Array<{ key: string; label: string }> = [
 ];
 
 router.get('/export', requireAccount, requireHealthAccess, async (req, res) => {
-  if (req.admin?.isDelegatedStudent) {
+  if (isStudentOperator(req)) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền xuất toàn bộ danh sách Excel' });
     return;
   }
@@ -1223,7 +1198,8 @@ router.get('/export', requireAccount, requireHealthAccess, async (req, res) => {
 });
 
 router.get('/:id', requireAccount, requireHealthAccess, async (req, res) => {
-  const item = await prisma.healthCheckup.findUnique({ where: { id: String(req.params.id) } });
+  const scope = await eligibleHealthRecords(req);
+  const item = await prisma.healthCheckup.findFirst({ where: { id: String(req.params.id), ...scope } });
   if (!item) {
     res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ khám sức khỏe' });
     return;
@@ -1233,7 +1209,8 @@ router.get('/:id', requireAccount, requireHealthAccess, async (req, res) => {
 
 router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
   const id = String(req.params.id);
-  const existing = await prisma.healthCheckup.findUnique({ where: { id } });
+  const scope = await eligibleHealthRecords(req);
+  const existing = await prisma.healthCheckup.findFirst({ where: { id, ...scope } });
   if (!existing) {
     res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ khám sức khỏe' });
     return;
@@ -1339,7 +1316,7 @@ router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
   const actorLabel = `${req.admin!.fullName} (${req.admin!.username})`;
 
   const updated = await prisma.healthCheckup.update({
-    where: { id, ...(expected != null ? { updatedAt: existing.updatedAt } : {}) },
+    where: { id, AND: [scope], ...(expected != null ? { updatedAt: existing.updatedAt } : {}) },
     data: {
       ...(body.isExamined !== undefined ? { isExamined: nextIsExamined } : {}),
       ...(body.examDate !== undefined ? { examDate: nextExamDate } : {}),

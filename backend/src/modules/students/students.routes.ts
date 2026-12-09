@@ -4,7 +4,7 @@ import path from 'path';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSignedInStudent, requireAdmin, requirePermission, requireRealAdmin, SESSION_COOKIE_NAME, verifyAdminToken, requireAccount } from '../../middleware/auth.middleware';
+import { getSignedInStudent, requireAdmin, requirePermission, requireRealAdmin, SESSION_COOKIE_NAME, verifyAdminToken } from '../../middleware/auth.middleware';
 import {
   isValidRfidUid,
   normalizeRfidUid,
@@ -60,7 +60,7 @@ router.get('/photo/:studentNo', async (req, res) => {
   res.status(404).end();
 });
 
-router.get('/', requireAccount, requirePermission('canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'), async (req, res) => {
+router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
   const search = String(req.query.search || '').trim();
@@ -230,7 +230,7 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
   res.status(201).json({ success: true, message: 'Đã thêm hồ sơ mới thành công', data: created });
 });
 
-router.get('/filters', requireAccount, requirePermission('canManageVolunteer', 'canManageAttendance', 'canInputHealthCheckup'), async (req, res) => {
+router.get('/filters', requireAdmin, requirePermission('canManageVolunteer', 'canManageAttendance', 'canInputHealthCheckup'), async (req, res) => {
   const personType = String(req.query.personType || '').trim();
   const baseWhere = personType === 'SINH_VIEN' || personType === 'CAN_BO' ? { personType } : {};
   const [departments, cohorts, genders, ethnicities] = await Promise.all([
@@ -268,7 +268,7 @@ router.get('/filters', requireAccount, requirePermission('canManageVolunteer', '
   });
 });
 
-router.get('/:studentNo', requireAccount, requirePermission('canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'), async (req, res) => {
+router.get('/:studentNo', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'), async (req, res) => {
   const normalized = normalizeStudentNo(String(req.params.studentNo));
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalized },
