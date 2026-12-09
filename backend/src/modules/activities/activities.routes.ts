@@ -1224,6 +1224,35 @@ router.delete('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin
   });
 });
 
+router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, requireRealAdmin, async (req, res) => {
+  const shiftId = String(req.params.shiftId);
+  const id = String(req.params.registrationId);
+  const removed = await prisma.$transaction(async (tx) => {
+    await lockShift(tx, shiftId);
+    const registration = await tx.activityShiftRegistration.findFirst({
+      where: { id, shiftId },
+      select: { activityId: true, studentId: true, groupId: true },
+    });
+    if (!registration) return null;
+    const { count } = await tx.activityShiftRegistration.deleteMany({ where: { id, shiftId } });
+    return count ? registration : null;
+  });
+
+  if (!removed) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy đăng ký trong ca này' });
+    return;
+  }
+
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'SHIFT_REGISTRATION_DELETE',
+    targetType: 'ACTIVITY_SHIFT_REGISTRATION',
+    targetId: id,
+    oldValue: { shiftId, ...removed },
+  });
+  res.json({ success: true, message: 'Đã xóa sinh viên khỏi ca' });
+});
+
 router.patch('/shifts/:shiftId/registrations/:registrationId/group', requireAdmin, requireRealAdmin, async (req, res) => {
   const input = z.object({ groupId: z.string().min(1).nullable() }).safeParse(req.body);
   if (!input.success) {

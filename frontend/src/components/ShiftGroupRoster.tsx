@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Download, Plus } from 'lucide-react';
+import { Download, Plus, UserMinus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../services/api';
 
@@ -97,16 +97,29 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
                 {members.map(({ id, student }) => (
                   <li key={id} className="flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-white px-2 py-1 dark:bg-slate-900">
                     <span>{student.fullName} <span className="text-slate-500">({student.studentNo})</span></span>
-                    {groups.length > 0 && (
-                      <select aria-label={`Nhóm của ${student.fullName}`} className={`${field} max-w-44`} value={group.id ?? ''} disabled={busy}
-                        onChange={(e) => {
-                          const groupId = e.target.value || null;
-                          void save(() => api.patch(`${endpoint}/registrations/${id}/group`, { groupId }));
+                    <div className="flex flex-wrap items-center gap-2">
+                      {groups.length > 0 && (
+                        <select aria-label={`Nhóm của ${student.fullName}`} className={`${field} max-w-44`} value={group.id ?? ''} disabled={busy}
+                          onChange={(e) => {
+                            const groupId = e.target.value || null;
+                            void save(() => api.patch(`${endpoint}/registrations/${id}/group`, { groupId }));
+                          }}>
+                          <option value="">Chưa phân nhóm</option>
+                          {groups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                      )}
+                      <button type="button" disabled={busy} aria-label={`Xóa ${student.fullName} khỏi ca`}
+                        className="inline-flex items-center gap-1 px-1 py-1 font-medium text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-400"
+                        onClick={() => {
+                          if (!window.confirm(`Xóa ${student.fullName} (${student.studentNo}) khỏi ca này?`)) return;
+                          void save(async () => {
+                            await api.delete(`${endpoint}/registrations/${id}`);
+                            toast.success('Đã xóa sinh viên khỏi ca');
+                          });
                         }}>
-                        <option value="">Chưa phân nhóm</option>
-                        {groups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      </select>
-                    )}
+                        <UserMinus className="size-3.5" /> Xóa khỏi ca
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
