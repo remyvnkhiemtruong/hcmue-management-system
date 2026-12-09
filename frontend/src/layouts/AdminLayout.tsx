@@ -280,7 +280,7 @@ export default function AdminLayout() {
             {!collapsed && (
               <div className="leading-tight">
                 <div className="font-bold text-slate-900 dark:text-white text-sm">HCMUE</div>
-                <div className="text-[11px] text-slate-500">Quản lý sinh viên</div>
+                <div className="text-[11px] text-slate-500">Quản lý Hoạt động Sinh viên</div>
               </div>
             )}
           </Link>
@@ -311,7 +311,7 @@ export default function AdminLayout() {
           <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
           <div className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full flex flex-col shadow-xl">
             <div className="h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800">
-              <span className="font-bold text-[#1e3a5f] dark:text-white text-sm">HCMUE • Quản lý sinh viên</span>
+              <span className="font-bold text-[#1e3a5f] dark:text-white text-sm">HCMUE • Quản lý Hoạt động Sinh viên</span>
               <button onClick={() => setMobileOpen(false)} className="p-1.5 rounded-lg" aria-label="Đóng danh mục">
                 <X className="w-5 h-5" />
               </button>

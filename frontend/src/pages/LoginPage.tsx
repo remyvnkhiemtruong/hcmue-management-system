@@ -34,7 +34,7 @@ export default function LoginPage() {
         <div className="flex flex-col items-center text-center mb-7">
           <img src="/logo_hcmue.png" alt="Trường ĐH Sư phạm TP.HCM" className="w-12 h-12 object-contain mb-3" />
           <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-            Hệ thống Quản lý Sinh viên
+            Hệ thống Quản lý Hoạt động Sinh viên
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Trường Đại học Sư phạm TP.HCM
