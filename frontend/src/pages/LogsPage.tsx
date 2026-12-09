@@ -8,8 +8,8 @@ export default function LogsPage() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
 
   useEffect(() => {
-    api.get('/scan-logs?limit=100').then((r) => setScanLogs(r.data || []));
-    api.get('/audit-logs?limit=100').then((r) => setAuditLogs(r.data || []));
+    api.get('/scan-logs?limit=200').then((r) => setScanLogs(r.data || []));
+    api.get('/audit-logs?limit=200').then((r) => setAuditLogs(r.data || []));
   }, []);
 
   return (
@@ -95,17 +95,36 @@ export default function LogsPage() {
                 <th className="py-2.5 px-4">Người thực hiện</th>
                 <th className="py-2.5 px-4">Hành động</th>
                 <th className="py-2.5 px-4">Đối tượng</th>
+                <th className="py-2.5 px-4">Chi tiết</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {auditLogs.map((a) => (
+              {auditLogs.map((a) => {
+                const actionMap: Record<string, string> = {
+                  ADMIN_LOGOUT: 'Đăng xuất',
+                  SHIFT_UPDATE: 'Sửa giờ / chỉ tiêu ca tình nguyện',
+                  SHIFT_DELETE: 'Xóa ca tình nguyện',
+                  HEALTH_CHECKUP_CREATED: 'Nhập mới hồ sơ khám sức khỏe',
+                  HEALTH_CHECKUP_SUPPLEMENTED: 'Bổ sung hồ sơ khám sức khỏe',
+                  HEALTH_CHECKUP_UPDATED: 'Cập nhật hồ sơ khám sức khỏe',
+                };
+                const details = a.newValue && typeof a.newValue === 'object'
+                  ? Object.entries(a.newValue)
+                      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+                      .slice(0, 4)
+                      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+                      .join(' • ')
+                  : '—';
+                return (
                 <tr key={a.id}>
-                  <td className="py-2.5 px-4 text-slate-500">{formatDateTimeVN(a.createdAt)}</td>
-                  <td className="py-2.5 px-4 font-medium">{a.admin?.fullName || 'Hệ thống'}</td>
-                  <td className="py-2.5 px-4 font-semibold text-[#1e3a5f] dark:text-sky-400">{vnLabel(a.action)}</td>
-                  <td className="py-2.5 px-4">{vnLabel(a.targetType)}</td>
+                  <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">{formatDateTimeVN(a.createdAt)}</td>
+                  <td className="py-2.5 px-4 font-medium whitespace-nowrap">{a.admin?.fullName || 'Hệ thống'}</td>
+                  <td className="py-2.5 px-4 font-semibold text-[#1e3a5f] dark:text-sky-400 whitespace-nowrap">{actionMap[a.action] || vnLabel(a.action)}</td>
+                  <td className="py-2.5 px-4 whitespace-nowrap">{vnLabel(a.targetType)}</td>
+                  <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300 max-w-[360px] truncate" title={details}>{details}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}

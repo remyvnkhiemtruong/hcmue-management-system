@@ -1021,9 +1021,34 @@ router.post('/:id/shifts', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, createdCount: created.length, data: created });
 });
 
+router.patch('/shifts/:shiftId', requireAdmin, async (req, res) => {
+  const shiftId = String(req.params.shiftId);
+  const existing = await prisma.activityShift.findUnique({ where: { id: shiftId } });
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy ca trực cần sửa' });
+    return;
+  }
+  const data: Record<string, any> = {};
+  if (req.body?.timeRange !== undefined) data.timeRange = String(req.body.timeRange).trim();
+  if (req.body?.sessionLabel !== undefined) data.sessionLabel = String(req.body.sessionLabel).trim();
+  if (req.body?.capacity !== undefined) {
+    const cap = req.body.capacity === '' || req.body.capacity === null ? null : Number(req.body.capacity);
+    if (cap === null || (Number.isFinite(cap) && cap > 0)) data.capacity = cap;
+  }
+  const updated = await prisma.activityShift.update({ where: { id: shiftId }, data });
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'SHIFT_UPDATE',
+    targetType: 'ACTIVITY_SHIFT',
+    targetId: shiftId,
+    newValue: { sessionLabel: updated.sessionLabel, timeRange: updated.timeRange, capacity: updated.capacity },
+  }).catch(() => {});
+  res.json({ success: true, data: updated, message: 'Đã cập nhật giờ & thông tin ca trực' });
+});
+
 router.delete('/shifts/:shiftId', requireAdmin, async (req, res) => {
   const shiftId = String(req.params.shiftId);
-  const existing = await prisma.activityShift.findUnique({ where: { id: shiftId }, select: { id: true } });
+  const existing = await prisma.activityShift.findUnique({ where: { id: shiftId }, select: { id: true, sessionLabel: true, timeRange: true } });
   if (!existing) {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca trực cần xóa' });
     return;
@@ -1032,6 +1057,13 @@ router.delete('/shifts/:shiftId', requireAdmin, async (req, res) => {
     prisma.activityShiftRegistration.deleteMany({ where: { shiftId } }),
     prisma.activityShift.delete({ where: { id: shiftId } }),
   ]);
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'SHIFT_DELETE',
+    targetType: 'ACTIVITY_SHIFT',
+    targetId: shiftId,
+    newValue: { sessionLabel: existing.sessionLabel, timeRange: existing.timeRange },
+  }).catch(() => {});
   res.json({ success: true, message: 'Đã xóa ca trực thành công' });
 });
 

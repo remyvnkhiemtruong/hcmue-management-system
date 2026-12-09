@@ -294,16 +294,40 @@ export default function ActivityDetailPage() {
                     <div className="font-bold">
                       {s.dayOfWeek} ({formatDateVN(s.shiftDate)}) — Ca {s.sessionLabel} ({s.timeRange || '—'}) • {s._count.registrations}/{s.capacity || '∞'} SV
                     </div>
-                    <button
-                      onClick={async () => {
-                        await api.delete(`/activities/shifts/${s.id}`);
-                        toast.success('Đã xóa ca');
-                        loadAll();
-                      }}
-                      className="text-rose-600 hover:underline"
-                    >
-                      Xóa ca
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={async () => {
+                          const nextTime = window.prompt(`Nhập khung giờ mới cho Ca ${s.sessionLabel} (${formatDateVN(s.shiftDate)}):`, s.timeRange || '');
+                          if (nextTime === null) return;
+                          const nextCap = window.prompt('Nhập chỉ tiêu sinh viên (để trống = không giới hạn):', s.capacity ? String(s.capacity) : '');
+                          if (nextCap === null) return;
+                          try {
+                            await api.patch(`/activities/shifts/${s.id}`, {
+                              timeRange: nextTime.trim(),
+                              capacity: nextCap.trim() ? Number(nextCap.trim()) : null,
+                            });
+                            toast.success('Đã cập nhật giờ ca trực');
+                            loadAll();
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Không thể cập nhật ca trực');
+                          }
+                        }}
+                        className="text-[#1e3a5f] dark:text-sky-400 font-semibold hover:underline"
+                      >
+                        Sửa giờ ca
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm(`Xóa Ca ${s.sessionLabel} (${formatDateVN(s.shiftDate)})?`)) return;
+                          await api.delete(`/activities/shifts/${s.id}`);
+                          toast.success('Đã xóa ca');
+                          loadAll();
+                        }}
+                        className="text-rose-600 hover:underline"
+                      >
+                        Xóa ca
+                      </button>
+                    </div>
                   </div>
                   {s.registrations?.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
