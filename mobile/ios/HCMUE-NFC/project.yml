@@ -10,8 +10,6 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Sources
-    info:
-      path: Info.plist
     entitlements:
       path: HCMUE-NFC.entitlements
     settings:
@@ -22,5 +20,6 @@ targets:
         CURRENT_PROJECT_VERSION: "138"
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
         CODE_SIGN_STYLE: Automatic

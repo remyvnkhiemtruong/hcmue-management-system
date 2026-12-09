@@ -35,6 +35,19 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             clean build
 
+      - name: Verify built iOS version and NFC configuration
+        working-directory: mobile/ios/HCMUE-NFC
+        run: |
+          expected_version=$(sed -nE 's/.*static let appVersion = "([^"]+)".*/\1/p' Sources/ApiClient.swift)
+          expected_build=$(sed -nE 's/.*CURRENT_PROJECT_VERSION: "([^"]+)".*/\1/p' project.yml)
+          plist="build/Build/Products/Release-iphoneos/HCMUE NFC.app/Info.plist"
+          test -n "$expected_version"
+          test -n "$expected_build"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$expected_version"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$expected_build"
+          test -n "$(plutil -extract NFCReaderUsageDescription raw "$plist")"
+          test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$plist")" = hcmue-nfc
+
       - name: Package unsigned IPA
         working-directory: mobile/ios/HCMUE-NFC
         run: |

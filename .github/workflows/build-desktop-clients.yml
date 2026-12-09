@@ -119,8 +119,16 @@ jobs:
       - name: Package macOS .zip bundles
         working-directory: attendance-desktop
         run: |
+          version=$(sed -nE 's/^APP_VERSION = "([^"]+)".*/\1/p' auto_updater.py)
+          test -n "$version"
           mkdir -p release-macos
           for app in HCMUE-NFC-Portable HCMUE-KhamSucKhoe-Desktop HCMUE-NhapLieu-KSK; do
+            bundle="dist/${app}.app"
+            plist="$bundle/Contents/Info.plist"
+            plutil -replace CFBundleShortVersionString -string "$version" "$plist"
+            plutil -replace CFBundleVersion -string "$version" "$plist"
+            codesign --force --sign - "$bundle"
+            codesign --verify --deep --strict "$bundle"
             ditto -c -k --sequesterRsrc --keepParent "dist/${app}.app" "release-macos/${app}-macOS.zip"
           done
           ls -lh release-macos/*.zip
