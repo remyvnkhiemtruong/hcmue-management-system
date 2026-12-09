@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireAdminOrDevice } from '../../middleware/auth.middleware';
+import { requireAdmin, requirePermission } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
 import { normalizeStudentNo } from '../../utils/normalize';
 
@@ -75,34 +75,7 @@ function serializeHealthRow(r: any) {
   };
 }
 
-const HEALTH_STUDENT_WINDOW_START = new Date('2026-12-10T00:00:00+07:00').getTime();
-const HEALTH_STUDENT_WINDOW_END = new Date('2026-12-11T23:59:59+07:00').getTime();
-
-function isWithinHealthStudentWindow(): boolean {
-  const now = Date.now();
-  return now >= HEALTH_STUDENT_WINDOW_START && now <= HEALTH_STUDENT_WINDOW_END;
-}
-
-function canAccessHealthCheckup(admin: Express.Request['admin']): boolean {
-  if (!admin) return false;
-  if (!admin.isDelegatedStudent) return true; // Admin / Staff accounts always have full access
-  if (!admin.permissions?.canInputHealthCheckup) return false;
-  return isWithinHealthStudentWindow();
-}
-
-function requireHealthAccess(req: any, res: any, next: any) {
-  if (!canAccessHealthCheckup(req.admin)) {
-    const isDelegatedWithPerm = Boolean(req.admin?.isDelegatedStudent && req.admin?.permissions?.canInputHealthCheckup);
-    res.status(403).json({
-      success: false,
-      message: isDelegatedWithPerm
-        ? 'Tính năng Khám sức khỏe chỉ mở cho sinh viên được phân công từ 00:00 ngày 10/12/2026 đến 23:59:59 ngày 11/12/2026'
-        : 'Chỉ quản trị viên hoặc sinh viên được phân công nhập liệu khám sức khỏe mới có quyền truy cập',
-    });
-    return;
-  }
-  next();
-}
+const requireHealthAccess = requirePermission('canInputHealthCheckup');
 
 interface SpecialtyIcdRule {
   chapters?: string[];
@@ -250,7 +223,7 @@ function buildWhere(query: Record<string, any>): Prisma.HealthCheckupWhereInput 
   return where;
 }
 
-router.get('/entry-ranking', async (req, res) => {
+router.get('/entry-ranking', requireAdmin, requireHealthAccess, async (req, res) => {
   const shift = String(req.query.shift || 'ALL').toUpperCase();
   const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const todayVn = `${String(nowVn.getUTCDate()).padStart(2, '0')}/${String(nowVn.getUTCMonth() + 1).padStart(2, '0')}/${nowVn.getUTCFullYear()}`;
@@ -568,14 +541,7 @@ router.get('/filters', requireAdmin, requireHealthAccess, async (req, res) => {
  * Activate (create or reopen) today's Health Checkup Attendance Session (SINGLE_ROUND).
  * Used by HCMUE-KhamSucKhoe-Desktop.exe when the operator clicks "Kích hoạt".
  */
-router.post('/session/activate', requireAdminOrDevice, async (req, res) => {
-  if (req.admin && !canAccessHealthCheckup(req.admin)) {
-    res.status(403).json({
-      success: false,
-      message: 'Chỉ quản trị viên hoặc sinh viên được phân công khám sức khỏe mới có quyền kích hoạt',
-    });
-    return;
-  }
+router.post('/session/activate', requireAdmin, requireHealthAccess, async (req, res) => {
 
   const todayDate = getTodayVnDateOnly();
   const todayVN = formatDateVN(todayDate);
@@ -670,14 +636,7 @@ router.post('/session/activate', requireAdminOrDevice, async (req, res) => {
  * Look up a student's Health Checkup STT + Full Name (and optionally mark examined today).
  * Used by HCMUE-KhamSucKhoe-Desktop.exe right after NFC/QR scan to type "{STT}-{FullName}" + Enter.
  */
-router.post('/check-in-student', requireAdminOrDevice, async (req, res) => {
-  if (req.admin && !canAccessHealthCheckup(req.admin)) {
-    res.status(403).json({
-      success: false,
-      message: 'Không có quyền thực hiện thao tác khám sức khỏe',
-    });
-    return;
-  }
+router.post('/check-in-student', requireAdmin, requireHealthAccess, async (req, res) => {
 
   const rawStudentNo = String(req.body?.studentNo || '').trim();
   const markExamined = req.body?.markExamined !== false;
@@ -873,7 +832,7 @@ router.get('/icd-search', requireAdmin, requireHealthAccess, async (req, res) =>
 /**
  * Admin only: list active volunteer activities for linking health checkup management.
  */
-router.get('/activities', requireAdmin, async (req, res) => {
+router.get('/activities', requireAdmin, requireHealthAccess, async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền chọn hoạt động tình nguyện' });
     return;
@@ -890,7 +849,7 @@ router.get('/activities', requireAdmin, async (req, res) => {
 /**
  * Admin: create a FULL Volunteer Activity for Health Checkup (with Shifts / Ca & AttendanceSession / Điểm danh)
  */
-router.post('/activities/create', requireAdmin, async (req, res) => {
+router.post('/activities/create', requireAdmin, requireHealthAccess, requirePermission('canCreateActivity', 'canManageVolunteer'), async (req, res) => {
   if (req.admin?.isDelegatedStudent) {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền tạo hoạt động tình nguyện' });
     return;

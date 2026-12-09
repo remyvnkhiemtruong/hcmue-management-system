@@ -51,8 +51,9 @@ export function isValidRfidUid(uid: string): boolean {
  * Mask RFID or sensitive identifier for non-admin displays and scan logs
  */
 export function maskIdentifier(value: string | null | undefined): string {
-  if (!value) return '';
-  return value.trim();
+  const text = value?.trim() || '';
+  if (text.length <= 6) return '*'.repeat(text.length);
+  return text.slice(0, 4) + '*'.repeat(text.length - 6) + text.slice(-2);
 }
 
 /**

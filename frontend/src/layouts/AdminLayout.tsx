@@ -53,7 +53,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'SINH VIÊN',
     items: [
-      { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
+      { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'] },
       { label: 'Khám sức khỏe', path: '/admin/health-checkups', icon: Stethoscope, requiredPerms: ['canInputHealthCheckup'] },
       { label: 'Nhập liệu khám sức khỏe', path: '/admin/health-entry', icon: FileText, requiredPerms: ['canInputHealthCheckup'] },
       { label: 'Lịch sử cập nhật thẻ', path: '/admin/rfid-history', icon: History, requiredPerms: ['canManageAttendance'] },
@@ -119,10 +119,6 @@ export default function AdminLayout() {
   const adminPerms = admin?.permissions || {};
   const hasAnyPerm = Object.values(adminPerms).some(Boolean);
   const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
-  const HEALTH_WINDOW_START = new Date('2026-12-10T00:00:00+07:00').getTime();
-  const HEALTH_WINDOW_END = new Date('2026-12-11T23:59:59+07:00').getTime();
-  const isHealthWindowOpen = Date.now() >= HEALTH_WINDOW_START && Date.now() <= HEALTH_WINDOW_END;
-  const healthLockedPaths = ['/admin/students', '/admin/health-checkups', '/admin/health-entry'];
 
   useEffect(() => {
     if (!admin || isSuperAdmin) return;
@@ -134,11 +130,6 @@ export default function AdminLayout() {
     const superOnlyPaths = ['/admin/staff', '/admin/devices', '/admin/logs', '/admin/accounts', '/admin/settings', '/admin/import'];
     if (superOnlyPaths.some((sp) => p === sp || p.startsWith(sp + '/'))) {
       toast.error('Bạn không có quyền truy cập trang này');
-      navigate('/admin/portal', { replace: true });
-      return;
-    }
-    if (!isHealthWindowOpen && healthLockedPaths.some((hp) => p === hp || p.startsWith(hp + '/'))) {
-      toast.error('Tính năng Khám sức khỏe chỉ mở cho sinh viên được phân công từ 00:00 ngày 10/12/2026 đến 23:59:59 ngày 11/12/2026');
       navigate('/admin/portal', { replace: true });
       return;
     }
@@ -171,9 +162,7 @@ export default function AdminLayout() {
       return true;
     }
     if (item.superAdminOnly) return false;
-    if (!isHealthWindowOpen && healthLockedPaths.includes(item.path)) return false;
     if (item.path === '/admin' && isRegularStudent) return false;
-    if (item.path === '/admin/students' && isHealthWindowOpen && Boolean(adminPerms.canInputHealthCheckup)) return true;
     if (!item.requiredPerms || item.requiredPerms.length === 0) return true;
     return item.requiredPerms.some((k) => Boolean(adminPerms[k]));
   };

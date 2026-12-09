@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requirePermission } from '../../middleware/auth.middleware';
 import { ExportService } from '../export/export.service';
 import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { parseQrContent } from '../../services/qr.service';
@@ -102,7 +102,7 @@ router.post('/lookup', async (req, res) => {
   });
 });
 
-router.get('/records', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/records', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
   const search = String(req.query.search || '').trim();
@@ -141,7 +141,7 @@ router.get('/records', requireAdmin, requireRealAdmin, async (req, res) => {
   });
 });
 
-router.get('/statistics', requireAdmin, async (_req, res) => {
+router.get('/statistics', requireAdmin, requirePermission('canManageVolunteer'), async (_req, res) => {
   const [totalDaysAgg, totalRecords, byDepartmentRaw] = await Promise.all([
     prisma.volunteerRecord.aggregate({
       where: { status: 'APPROVED' },
@@ -171,14 +171,14 @@ router.get('/statistics', requireAdmin, async (_req, res) => {
   });
 });
 
-router.get('/export', requireAdmin, requireRealAdmin, async (_req, res) => {
+router.get('/export', requireAdmin, requirePermission('canManageVolunteer'), async (_req, res) => {
   const buffer = await ExportService.exportVolunteerRecords();
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="ket-qua-tinh-nguyen-hcmue.xlsx"');
   res.send(buffer);
 });
 
-router.post('/records', requireAdmin, requireRealAdmin, async (req, res) => {
+router.post('/records', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const { studentNo, activityName, activityDate, volunteerDays } = req.body || {};
   const daysNum = Number(volunteerDays);
   if (!studentNo || !activityName || !Number.isFinite(daysNum) || daysNum <= 0 || daysNum > 365) {
@@ -217,7 +217,7 @@ router.post('/records', requireAdmin, requireRealAdmin, async (req, res) => {
   res.status(201).json({ success: true, data: rec });
 });
 
-router.delete('/records/:id', requireAdmin, requireRealAdmin, async (req, res) => {
+router.delete('/records/:id', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const id = String(req.params.id);
   const rec = await prisma.volunteerRecord.findUnique({ where: { id } });
   if (!rec) {

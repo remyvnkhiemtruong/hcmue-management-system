@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { ActivityStatus, ApprovalStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
+import { getSignedInStudent, requireAdmin, requirePermission } from '../../middleware/auth.middleware';
 import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { recordAuditLog } from '../../services/audit.service';
 import { ScanService } from '../scan/scan.service';
@@ -146,12 +146,17 @@ router.patch('/public/shifts/select-group', async (req, res) => {
     res.status(400).json({ success: false, message: 'Thiếu thông tin ca đăng ký hoặc nhóm công việc' });
     return;
   }
+  const signedIn = await getSignedInStudent(req);
+  if (!signedIn) {
+    res.status(401).json({ success: false, message: 'Đăng nhập tài khoản sinh viên để thay đổi đăng ký của bạn' });
+    return;
+  }
   const norm = normalizeStudentNo(studentNo);
   const reg = await prisma.activityShiftRegistration.findUnique({
     where: { id: registrationId },
     include: { student: { select: { studentNoNormalized: true } } },
   });
-  if (!reg || reg.student.studentNoNormalized !== norm) {
+  if (!reg || reg.studentId !== signedIn.id || reg.student.studentNoNormalized !== norm) {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
     return;
   }
@@ -196,7 +201,7 @@ router.get('/public/:id', async (req, res) => {
 });
 
 /**
- * Public Student Registration via NFC (auto-updates RFID via VinaID!), QR (Camera/USB), or MSSV
+ * Public student registration via NFC, QR, or MSSV.
  */
 router.post('/public/:id/register', async (req, res) => {
   const activityId = String(req.params.id);
@@ -224,9 +229,8 @@ router.post('/public/:id/register', async (req, res) => {
   let scanMessage = '';
 
   if (mode === 'NFC' && uid) {
-    // Always run full NFC scan pipeline to check DB + VinaID and auto-register/replace new UID!
     const scanRes = await ScanService.processNfcScan(String(uid), {
-      canUpdateRfid: true,
+      canUpdateRfid: false,
       isAdmin: false,
       platform: String(platform || 'REGISTER_WEB_NFC'),
     });
@@ -338,7 +342,7 @@ const activitySchema = z.object({
   status: z.nativeEnum(ActivityStatus).default('REGISTRATION_OPEN'),
 });
 
-router.get('/', requireAdmin, async (req, res) => {
+router.get('/', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const search = String(req.query.search || '').trim();
   const status = String(req.query.status || '').trim();
 
@@ -363,7 +367,7 @@ router.get('/', requireAdmin, async (req, res) => {
   res.json({ success: true, data: activities });
 });
 
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', requireAdmin, requirePermission('canManageVolunteer', 'canCreateActivity'), async (req, res) => {
   const parsed = activitySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu hoạt động không hợp lệ', errors: parsed.error.flatten() });
@@ -482,7 +486,7 @@ router.post('/', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, data: activity, createdShiftsCount, createdAttendanceCount });
 });
 
-router.get('/:id', requireAdmin, async (req, res) => {
+router.get('/:id', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const activity = await prisma.activity.findUnique({
     where: { id: String(req.params.id) },
     include: {
@@ -499,7 +503,7 @@ router.get('/:id', requireAdmin, async (req, res) => {
   res.json({ success: true, data: activity });
 });
 
-router.patch('/:id', requireAdmin, async (req, res) => {
+router.patch('/:id', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const parsed = activitySchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu cập nhật không hợp lệ' });
@@ -527,7 +531,7 @@ router.patch('/:id', requireAdmin, async (req, res) => {
   res.json({ success: true, data: updated });
 });
 
-router.delete('/:id', requireAdmin, async (req, res) => {
+router.delete('/:id', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const id = String(req.params.id);
   const force = req.query.force === 'true';
   const activity = await prisma.activity.findUnique({
@@ -562,7 +566,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
 });
 
 // Registrations
-router.get('/:id/registrations', requireAdmin, async (req, res) => {
+router.get('/:id/registrations', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const regs = await prisma.activityRegistration.findMany({
     where: { activityId: String(req.params.id) },
     include: {
@@ -573,7 +577,7 @@ router.get('/:id/registrations', requireAdmin, async (req, res) => {
   res.json({ success: true, data: regs });
 });
 
-router.post('/:id/registrations', requireAdmin, async (req, res) => {
+router.post('/:id/registrations', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const studentNos: string[] = Array.isArray(req.body?.studentNos)
     ? req.body.studentNos
     : req.body?.studentNo
@@ -733,7 +737,7 @@ async function evaluateActivityAttendance(activityId: string, studentId?: string
 }
 
 // Approvals
-router.get('/:id/approvals', requireAdmin, async (req, res) => {
+router.get('/:id/approvals', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const activity = await prisma.activity.findUnique({ where: { id: String(req.params.id) } });
   if (!activity) {
     res.status(404).json({ success: false, message: 'Không tìm thấy hoạt động' });
@@ -930,7 +934,7 @@ async function approveStudentForActivity(
   });
 }
 
-router.post('/:id/approve', requireAdmin, async (req, res) => {
+router.post('/:id/approve', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const { studentId, approvedDays } = req.body;
   if (!studentId) {
     res.status(400).json({ success: false, message: 'Thiếu studentId' });
@@ -955,7 +959,7 @@ router.post('/:id/approve', requireAdmin, async (req, res) => {
   }
 });
 
-router.post('/:id/approve-bulk', requireAdmin, async (req, res) => {
+router.post('/:id/approve-bulk', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const studentIds: string[] = Array.isArray(req.body?.studentIds) ? req.body.studentIds : [];
   let approvedCount = 0;
   let skippedIneligible = 0;
@@ -988,7 +992,7 @@ router.post('/:id/approve-bulk', requireAdmin, async (req, res) => {
   res.json({ success: true, approvedCount, skippedIneligible });
 });
 
-router.post('/:id/reject', requireAdmin, async (req, res) => {
+router.post('/:id/reject', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const { studentId, reason } = req.body;
   if (!studentId) {
     res.status(400).json({ success: false, message: 'Thiếu studentId' });
@@ -1025,12 +1029,12 @@ const shiftRoster = {
   },
 } satisfies Prisma.ActivityShiftFindManyArgs;
 
-router.get('/:id/shifts', requireAdmin, async (req, res) => {
+router.get('/:id/shifts', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const shifts = await prisma.activityShift.findMany({ ...shiftRoster, where: { activityId: String(req.params.id) } });
   res.json({ success: true, data: shifts });
 });
 
-router.get('/:id/shifts/export', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/:id/shifts/export', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const activityId = String(req.params.id);
   const shiftId = typeof req.query.shiftId === 'string' ? req.query.shiftId : undefined;
   const activity = await prisma.activity.findUnique({
@@ -1065,7 +1069,7 @@ router.get('/:id/shifts/export', requireAdmin, requireRealAdmin, async (req, res
   res.attachment('danh-sach-ca-theo-nhom.xlsx').send(Buffer.from(await workbook.xlsx.writeBuffer()));
 });
 
-router.post('/:id/shifts', requireAdmin, async (req, res) => {
+router.post('/:id/shifts', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const activityId = String(req.params.id);
   const items = Array.isArray(req.body?.shifts) ? req.body.shifts : [req.body];
 
@@ -1092,7 +1096,7 @@ router.post('/:id/shifts', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, createdCount: created.length, data: created });
 });
 
-router.patch('/shifts/:shiftId', requireAdmin, async (req, res) => {
+router.patch('/shifts/:shiftId', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const shiftId = String(req.params.shiftId);
   const existing = await prisma.activityShift.findUnique({ where: { id: shiftId } });
   if (!existing) {
@@ -1117,7 +1121,7 @@ router.patch('/shifts/:shiftId', requireAdmin, async (req, res) => {
   res.json({ success: true, data: updated, message: 'Đã cập nhật giờ & thông tin ca trực' });
 });
 
-router.delete('/shifts/:shiftId', requireAdmin, async (req, res) => {
+router.delete('/shifts/:shiftId', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const shiftId = String(req.params.shiftId);
   const existing = await prisma.activityShift.findUnique({ where: { id: shiftId }, select: { id: true, sessionLabel: true, timeRange: true } });
   if (!existing) {
@@ -1166,7 +1170,7 @@ async function assignShiftGroup(shiftId: string, registrationId: string, groupId
   });
 }
 
-router.post('/shifts/:shiftId/groups', requireAdmin, requireRealAdmin, async (req, res) => {
+router.post('/shifts/:shiftId/groups', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const input = groupInput.safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ success: false, message: 'Tên nhóm hoặc chỉ tiêu không hợp lệ' });
@@ -1190,7 +1194,7 @@ router.post('/shifts/:shiftId/groups', requireAdmin, requireRealAdmin, async (re
   res.status(201).json({ success: true, data: group });
 });
 
-router.patch('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin, async (req, res) => {
+router.patch('/shifts/:shiftId/groups/:groupId', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const input = groupInput.partial().safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ success: false, message: 'Tên nhóm hoặc chỉ tiêu không hợp lệ' });
@@ -1211,7 +1215,7 @@ router.patch('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin,
   res.status(result.status).json({ success: result.status === 200, message: result.message });
 });
 
-router.delete('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin, async (req, res) => {
+router.delete('/shifts/:shiftId/groups/:groupId', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const shiftId = String(req.params.shiftId);
   const id = String(req.params.groupId);
   const deleted = await prisma.$transaction(async (tx) => {
@@ -1224,7 +1228,7 @@ router.delete('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin
   });
 });
 
-router.post('/shifts/:shiftId/registrations', requireAdmin, requireRealAdmin, async (req, res) => {
+router.post('/shifts/:shiftId/registrations', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const input = z.object({ studentNo: z.string().trim().min(1).max(50) }).safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ success: false, message: 'Vui lòng nhập MSSV hợp lệ' });
@@ -1269,7 +1273,7 @@ router.post('/shifts/:shiftId/registrations', requireAdmin, requireRealAdmin, as
   res.status(result.status).json({ success: result.status === 201, message: result.message });
 });
 
-router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, requireRealAdmin, async (req, res) => {
+router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const shiftId = String(req.params.shiftId);
   const id = String(req.params.registrationId);
   const removed = await prisma.$transaction(async (tx) => {
@@ -1298,7 +1302,7 @@ router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, re
   res.json({ success: true, message: 'Đã xóa sinh viên khỏi ca' });
 });
 
-router.patch('/shifts/:shiftId/registrations/:registrationId/group', requireAdmin, requireRealAdmin, async (req, res) => {
+router.patch('/shifts/:shiftId/registrations/:registrationId/group', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const input = z.object({ groupId: z.string().min(1).nullable() }).safeParse(req.body);
   if (!input.success) {
     res.status(400).json({ success: false, message: 'Nhóm công việc không hợp lệ' });
@@ -1369,6 +1373,11 @@ router.post('/public/shifts/cancel', async (req, res) => {
     res.status(400).json({ success: false, message: 'Thiếu thông tin ca đăng ký cần hủy' });
     return;
   }
+  const signedIn = await getSignedInStudent(req);
+  if (!signedIn) {
+    res.status(401).json({ success: false, message: 'Đăng nhập tài khoản sinh viên để thay đổi đăng ký của bạn' });
+    return;
+  }
   const norm = normalizeStudentNo(studentNo);
   const reg = await prisma.activityShiftRegistration.findUnique({
     where: { id: registrationId },
@@ -1377,7 +1386,7 @@ router.post('/public/shifts/cancel', async (req, res) => {
       activity: { select: { status: true } },
     },
   });
-  if (!reg || reg.student.studentNoNormalized !== norm) {
+  if (!reg || reg.studentId !== signedIn.id || reg.student.studentNoNormalized !== norm) {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
     return;
   }
@@ -1398,13 +1407,19 @@ router.post('/public/:id/shifts/register', async (req, res) => {
     return;
   }
 
+  const activity = await prisma.activity.findUnique({ where: { id: activityId }, select: { status: true } });
+  if (activity?.status !== 'REGISTRATION_OPEN') {
+    res.status(409).json({ success: false, message: 'Hoạt động hiện đã đóng đăng ký ca' });
+    return;
+  }
+
   let studentId: string | null = null;
   let studentInfo: any = null;
   let rfidUpdated = false;
 
   if (mode === 'NFC' && uid) {
     const scanRes = await ScanService.processNfcScan(String(uid), {
-      canUpdateRfid: true,
+      canUpdateRfid: false,
       isAdmin: false,
       platform: String(platform || 'SHIFT_REG_NFC'),
     });

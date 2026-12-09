@@ -1,9 +1,10 @@
+import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSessionSecret, hasAnyDelegatedPermission, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
+import { getSessionSecret, studentSelfPermissions, requireAccount, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
 import { normalizeStudentNo } from '../../utils/normalize';
 
@@ -134,19 +135,12 @@ router.post('/login', async (req, res) => {
       path: '/',
     });
 
-    const rawStPerms = (student.permissions as Record<string, boolean>) || {};
-    const { canManageRooms: _omitRm, ...safeStPerms } = rawStPerms;
-    const isDelegated = hasAnyDelegatedPermission(safeStPerms);
-    const onlyHealthInput =
-      Boolean(safeStPerms.canInputHealthCheckup) &&
-      !safeStPerms.canManageAttendance &&
-      !safeStPerms.canManageVolunteer &&
-      !safeStPerms.canCreateActivity;
+    const safeStPerms = studentSelfPermissions(student.permissions);
     res.json({
       success: true,
       accountType: 'STUDENT',
       role: 'SINH_VIEN',
-      redirectTo: onlyHealthInput ? '/admin/health-checkups' : isDelegated ? '/admin' : '/admin/portal',
+      redirectTo: '/admin/portal',
       student: {
         id: student.id,
         studentNo: student.studentNo,
@@ -163,7 +157,7 @@ router.post('/login', async (req, res) => {
   res.status(401).json({ success: false, message: 'Tên đăng nhập hoặc mật khẩu không đúng' });
 });
 
-router.post('/logout', requireAdmin, async (req, res) => {
+router.post('/logout', requireAccount, async (req, res) => {
   const isProd = process.env.NODE_ENV === 'production';
   res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
   await recordAuditLog({
@@ -175,7 +169,7 @@ router.post('/logout', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã đăng xuất' });
 });
 
-router.get('/me', requireAdmin, async (req, res) => {
+router.get('/me', requireAccount, async (req, res) => {
   res.json({
     success: true,
     admin: req.admin,
@@ -191,7 +185,7 @@ const updateProfileSchema = z.object({
   phone: z.string().max(30).nullable().optional(),
 });
 
-router.patch('/profile', requireAdmin, async (req, res) => {
+router.patch('/profile', requireAccount, async (req, res) => {
   const parsed = updateProfileSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
@@ -277,7 +271,7 @@ router.patch('/profile', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã cập nhật thông tin tài khoản', admin: updated });
 });
 
-router.post('/change-password', requireAdmin, async (req, res) => {
+router.post('/change-password', requireAccount, async (req, res) => {
   const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Mật khẩu không hợp lệ' });
@@ -547,10 +541,19 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
 router.patch('/student-accounts/:id/permissions', requireAdmin, requireSuperAdmin, async (req, res) => {
   const id = String(req.params.id);
   const existing = await prisma.student.findUnique({ where: { id }, select: { permissions: true } });
-  const existingLocked = Boolean((existing?.permissions as Record<string, boolean> | null)?.isLocked);
-  const rawPermissions = (req.body?.permissions || {}) as Record<string, boolean>;
-  const { canManageRooms: _blocked, ...permissions } = rawPermissions;
-  const mergedPermissions = existingLocked ? { ...permissions, isLocked: true } : permissions;
+  if (!existing) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+    return;
+  }
+  const input = z.object({ canBookRoom: z.boolean().optional() }).strict().safeParse(req.body?.permissions);
+  if (!input.success) {
+    res.status(400).json({ success: false, message: 'Tài khoản sinh viên chỉ có thể được cấp quyền tự đăng ký mượn phòng' });
+    return;
+  }
+  const { canBookRoom: _old, canInputHealthCheckup: _health, canCreateActivity: _activity,
+    canManageAttendance: _attendance, canManageVolunteer: _volunteer, canManageRooms: _rooms,
+    ...current } = (existing.permissions || {}) as Record<string, Prisma.InputJsonValue>;
+  const mergedPermissions = { ...current, ...studentSelfPermissions(input.data) };
   const updated = await prisma.student.update({
     where: { id },
     data: { permissions: mergedPermissions },

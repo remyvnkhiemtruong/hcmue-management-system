@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crown, Flame, RefreshCw, Sparkles, Trophy, Zap } from 'lucide-react';
 import { api } from '../services/api';
+import { BoardCelebration, chooseBoardScene, type BoardScene } from '../components/BoardCelebration';
 
 const FUNNY_TITLES = [
   '👑 CHIẾN THẦN GÕ PHÍM — TỐC ĐỘ ÁNH SÁNG',
@@ -11,20 +12,6 @@ const FUNNY_TITLES = [
   '💪 CHIẾN BINH THẦM LẶNG',
 ];
 
-const BURST_EMOJIS = ['👑', '🔥', '⚡', '🚀', '💥', '🎉', '⌨️', '🏆', '💯', '😎', '🌟', '🎊'];
-
-const PARTICLES = Array.from({ length: 24 }, (_, i) => {
-  const angle = (i / 24) * Math.PI * 2;
-  const dist = 140 + (i % 4) * 55;
-  return {
-    id: i,
-    emoji: BURST_EMOJIS[i % BURST_EMOJIS.length],
-    tx: `${Math.round(Math.cos(angle) * dist)}px`,
-    ty: `${Math.round(Math.sin(angle) * dist)}px`,
-    delay: `${(i % 4) * 0.07}s`,
-  };
-});
-
 function getCurrentShift(): 'MORNING' | 'AFTERNOON' {
   const now = new Date();
   const mins = now.getHours() * 60 + now.getMinutes();
@@ -34,13 +21,17 @@ function getCurrentShift(): 'MORNING' | 'AFTERNOON' {
 export default function HealthRankingBoardPage() {
   const [shift, setShift] = useState<'ALL' | 'MORNING' | 'AFTERNOON'>(() => getCurrentShift());
   const [data, setData] = useState<any>(null);
+  const [loadError, setLoadError] = useState('');
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('vi-VN'));
-  const [hype, setHype] = useState<{ title: string; name: string; sub: string } | null>(null);
+  const [hype, setHype] = useState<{ title: string; name: string; sub: string; scene: BoardScene } | null>(null);
   const prevRankRef = useRef<Map<string, { rank: number; count: number }> | null>(null);
+  const previousScene = useRef<BoardScene | undefined>(undefined);
   const timerRef = useRef<number | null>(null);
 
   const triggerHype = (title: string, name: string, sub: string) => {
-    setHype({ title, name, sub });
+    const scene = chooseBoardScene(previousScene.current);
+    previousScene.current = scene;
+    setHype({ title, name, sub, scene });
     if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => setHype(null), 4000);
   };
@@ -49,6 +40,7 @@ export default function HealthRankingBoardPage() {
     try {
       const res = await api.get(`/health-checkups/entry-ranking?shift=${targetShift}`);
       setData(res);
+      setLoadError('');
       const list: any[] = res?.ranking || [];
       const nextMap = new Map<string, { rank: number; count: number }>();
       list.forEach((item, idx) => nextMap.set(item.name, { rank: idx + 1, count: item.count }));
@@ -78,8 +70,11 @@ export default function HealthRankingBoardPage() {
         }
       }
       prevRankRef.current = nextMap;
-    } catch {
-      // ignore poll error
+    } catch (error) {
+      setData(null);
+      setHype(null);
+      prevRankRef.current = null;
+      setLoadError(error instanceof Error ? error.message : 'Không thể tải bảng xếp hạng');
     }
   };
 
@@ -99,7 +94,8 @@ export default function HealthRankingBoardPage() {
       const top = prevRankRef.current
         ? Array.from(prevRankRef.current.entries()).find(([, v]) => v.rank === 1)
         : null;
-      const leaderName = top ? top[0] : 'Chưa có ai khai hỏa';
+      if (!top) return;
+      const leaderName = top[0];
       const leaderCount = top ? top[1].count : 0;
       const headline = minuteLines[hypeIdx++ % minuteLines.length];
       triggerHype(
@@ -114,6 +110,7 @@ export default function HealthRankingBoardPage() {
       clearInterval(poll);
       clearInterval(tick);
       clearInterval(autoBurst);
+      if (timerRef.current) window.clearTimeout(timerRef.current);
     };
   }, [shift]);
 
@@ -123,43 +120,15 @@ export default function HealthRankingBoardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col relative overflow-hidden">
-      <style>{`
-        @keyframes hcmue-emoji-burst {
-          0% { transform: translate(0, 0) scale(0.4) rotate(0deg); opacity: 1; }
-          75% { opacity: 1; }
-          100% { transform: translate(var(--tx), var(--ty)) scale(1.4) rotate(360deg); opacity: 0; }
-        }
-        @keyframes hcmue-bounce-in {
-          0% { transform: scale(0.6) rotate(-3deg); opacity: 0; }
-          20% { transform: scale(1.06) rotate(2deg); opacity: 1; }
-          40% { transform: scale(0.98) rotate(-1deg); }
-          100% { transform: scale(1) rotate(0deg); opacity: 1; }
-        }
-      `}</style>
-
+      {loadError && <p role="alert" className="order-last px-4 py-3 text-center text-sm text-rose-800">{loadError}</p>}
       {/* Hype Explosion Overlay */}
       {hype && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
           <div
             className="relative bg-gradient-to-br from-amber-50 via-white to-rose-50 rounded-3xl border-4 border-amber-400 shadow-2xl px-10 py-8 max-w-2xl w-full text-center"
-            style={{ animation: 'hcmue-bounce-in 0.45s ease-out forwards' }}
           >
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              {PARTICLES.map((p) => (
-                <span
-                  key={p.id}
-                  style={{
-                    position: 'absolute',
-                    fontSize: '28px',
-                    ['--tx' as any]: p.tx,
-                    ['--ty' as any]: p.ty,
-                    animation: `hcmue-emoji-burst 1.3s ease-out ${p.delay} infinite`,
-                  }}
-                >
-                  {p.emoji}
-                </span>
-              ))}
-            </div>
+            <BoardCelebration key={hype.scene.icon} scene={hype.scene} />
+            <p className="relative mb-3 text-base font-bold text-indigo-700">{hype.scene.icon} {hype.scene.line}</p>
             <div className="relative text-xl sm:text-2xl font-black text-rose-600 tracking-wide">
               {hype.title}
             </div>
@@ -191,7 +160,7 @@ export default function HealthRankingBoardPage() {
               triggerHype(
                 '👑 BIẾN CĂNG! SOÁN NGÔI TOP 1! 👑',
                 ranking[0]?.name || 'Chiến thần nhập liệu',
-                `Gõ cháy bàn phím với ${ranking[0]?.count || 99} hồ sơ — Không ai cản nổi!`
+                `Gõ cháy bàn phím với ${ranking[0]?.count || 0} hồ sơ — Không ai cản nổi!`
               )
             }
             className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-xs"

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Prisma, SessionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireAdminOrDevice } from '../../middleware/auth.middleware';
+import { requireAdmin, requireAdminOrDevice, requirePermissionOrDevice, requirePermission } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
 import { emitToAdmin, emitToSession } from '../../sockets/socket.service';
 import { ExportService } from '../export/export.service';
@@ -26,7 +26,7 @@ function normalizeSessionMode(sessionType: string | null | undefined, roundsCoun
   return 'CHECK_IN_OUT';
 }
 
-router.get('/sessions', requireAdminOrDevice, async (req, res) => {
+router.get('/sessions', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const search = String(req.query.search || '').trim();
   const status = String(req.query.status || '').trim();
   const includeArchived = req.query.includeArchived === 'true';
@@ -47,7 +47,7 @@ router.get('/sessions', requireAdminOrDevice, async (req, res) => {
   res.json({ success: true, data: sessions });
 });
 
-router.post('/sessions', requireAdmin, async (req, res) => {
+router.post('/sessions', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   if (String(req.body?.sessionType || '').toUpperCase() === 'MULTI_ROUND') {
     res.status(400).json({
       success: false,
@@ -112,7 +112,7 @@ router.post('/sessions', requireAdmin, async (req, res) => {
   res.status(201).json({ success: true, data: session });
 });
 
-router.get('/sessions/:id', requireAdminOrDevice, async (req, res) => {
+router.get('/sessions/:id', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const session = await prisma.attendanceSession.findUnique({
     where: { id: String(req.params.id) },
     include: {
@@ -128,7 +128,7 @@ router.get('/sessions/:id', requireAdminOrDevice, async (req, res) => {
   res.json({ success: true, data: session });
 });
 
-router.patch('/sessions/:id', requireAdmin, async (req, res) => {
+router.patch('/sessions/:id', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const { name, description, location, requireRegistration } = req.body;
   const session = await prisma.attendanceSession.update({
     where: { id: String(req.params.id) },
@@ -149,7 +149,7 @@ router.patch('/sessions/:id', requireAdmin, async (req, res) => {
   res.json({ success: true, data: session });
 });
 
-router.delete('/sessions/:id', requireAdmin, async (req, res) => {
+router.delete('/sessions/:id', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const session = await prisma.attendanceSession.findUnique({
     where: { id: String(req.params.id) },
     include: { _count: { select: { attendanceRecords: true } } },
@@ -188,7 +188,7 @@ router.delete('/sessions/:id', requireAdmin, async (req, res) => {
 });
 
 for (const action of ['open', 'pause', 'close', 'reopen'] as const) {
-  router.post(`/sessions/:id/${action}`, requireAdmin, async (req, res) => {
+  router.post(`/sessions/:id/${action}`, requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
     const statusMap: Record<typeof action, SessionStatus> = {
       open: 'OPEN',
       pause: 'PAUSED',
@@ -212,7 +212,7 @@ for (const action of ['open', 'pause', 'close', 'reopen'] as const) {
   });
 }
 
-router.get('/sessions/:id/records', requireAdminOrDevice, async (req, res) => {
+router.get('/sessions/:id/records', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
   const search = String(req.query.search || '').trim();
@@ -254,7 +254,7 @@ router.get('/sessions/:id/records', requireAdminOrDevice, async (req, res) => {
   });
 });
 
-router.delete('/records/:recordId', requireAdmin, async (req, res) => {
+router.delete('/records/:recordId', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const record = await prisma.attendanceRecord.findUnique({ where: { id: String(req.params.recordId) } });
   if (!record) {
     res.status(404).json({ success: false, message: 'Không tìm thấy bản ghi điểm danh' });
@@ -271,7 +271,7 @@ router.delete('/records/:recordId', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã xóa bản ghi điểm danh' });
 });
 
-router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
+router.get('/sessions/:id/summary', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const sessionId = String(req.params.id);
   const search = String(req.query.search || '').trim().toLowerCase();
 
@@ -439,7 +439,7 @@ router.get('/sessions/:id/summary', requireAdminOrDevice, async (req, res) => {
   });
 });
 
-router.post('/sessions/:id/approve-completed', requireAdmin, async (req, res) => {
+router.post('/sessions/:id/approve-completed', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const sessionId = String(req.params.id);
   const session = await prisma.attendanceSession.findUnique({
     where: { id: sessionId },
@@ -590,7 +590,7 @@ function encodeRFC5987(str: string): string {
   return encodeURIComponent(str).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 }
 
-router.get('/sessions/:id/export', requireAdmin, async (req, res) => {
+router.get('/sessions/:id/export', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const sessionId = String(req.params.id);
   const [session, buffer] = await Promise.all([
     prisma.attendanceSession.findUnique({ where: { id: sessionId }, select: { name: true } }),
@@ -609,7 +609,7 @@ router.get('/sessions/:id/export', requireAdmin, async (req, res) => {
   res.send(buffer);
 });
 
-router.get('/sessions/:id/rounds', requireAdminOrDevice, async (req, res) => {
+router.get('/sessions/:id/rounds', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const rounds = await prisma.attendanceRound.findMany({
     where: { sessionId: String(req.params.id) },
     orderBy: { roundNumber: 'asc' },
@@ -618,14 +618,14 @@ router.get('/sessions/:id/rounds', requireAdminOrDevice, async (req, res) => {
   res.json({ success: true, data: rounds });
 });
 
-router.post('/sessions/:id/rounds', requireAdmin, async (_req, res) => {
+router.post('/sessions/:id/rounds', requireAdmin, requirePermission('canManageAttendance'), async (_req, res) => {
   res.status(400).json({
     success: false,
     message: 'Chế độ điểm danh nhiều lượt đã bị loại bỏ. Hệ thống chỉ hỗ trợ chế độ 1 lượt hoặc Đầu ca & Cuối ca.',
   });
 });
 
-router.post('/rounds/:id/open', requireAdmin, async (req, res) => {
+router.post('/rounds/:id/open', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const round = await prisma.attendanceRound.update({
     where: { id: String(req.params.id) },
     data: { status: 'OPEN', startTime: new Date() },
@@ -633,7 +633,7 @@ router.post('/rounds/:id/open', requireAdmin, async (req, res) => {
   res.json({ success: true, data: round });
 });
 
-router.post('/rounds/:id/close', requireAdmin, async (req, res) => {
+router.post('/rounds/:id/close', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const round = await prisma.attendanceRound.update({
     where: { id: String(req.params.id) },
     data: { status: 'CLOSED', endTime: new Date() },

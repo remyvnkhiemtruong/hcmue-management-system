@@ -1,8 +1,16 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAccount, requireAdmin } from '../../middleware/auth.middleware';
 
 const router = Router();
+
+function requireRoomAccess(req: Request, res: Response, next: NextFunction): void {
+  if (req.admin?.isDelegatedStudent && req.admin.permissions?.canBookRoom !== true) {
+    res.status(403).json({ success: false, message: 'Tài khoản không có quyền đăng ký mượn phòng' });
+    return;
+  }
+  next();
+}
 
 function requireRoomManager(req: Request, res: Response, next: NextFunction): void {
   const admin = req.admin;
@@ -44,7 +52,7 @@ async function ensureInitialCatalog() {
   });
 }
 
-router.get('/catalog', requireAdmin, async (_req, res) => {
+router.get('/catalog', requireAccount, requireRoomAccess, async (_req, res) => {
   await ensureInitialCatalog();
   const campuses = await prisma.campus.findMany({
     orderBy: { name: 'asc' },
@@ -86,7 +94,7 @@ router.delete('/catalog/:id', requireAdmin, requireRoomManager, async (req, res)
   res.json({ success: true, message: 'Đã xóa phòng' });
 });
 
-router.get('/', requireAdmin, async (req, res) => {
+router.get('/', requireAccount, requireRoomAccess, async (req, res) => {
   const campus = String(req.query.campus || '').trim();
   const unitName = String(req.query.unitName || '').trim();
   const fromDate = String(req.query.fromDate || '').trim();
@@ -110,7 +118,7 @@ router.get('/', requireAdmin, async (req, res) => {
     where: {
       ...(campus ? { campus } : {}),
       ...(unitName ? { unitName: { contains: unitName, mode: 'insensitive' } } : {}),
-      ...(studentNo ? { studentNo: { contains: studentNo, mode: 'insensitive' } } : {}),
+      ...(req.admin?.isDelegatedStudent ? { studentNo: req.admin.username } : studentNo ? { studentNo: { contains: studentNo, mode: 'insensitive' } } : {}),
       ...(Object.keys(dateFilter).length > 0 ? { bookingDate: dateFilter } : {}),
     },
     orderBy: [{ bookingDate: 'asc' }, { startTime: 'asc' }],
@@ -120,7 +128,7 @@ router.get('/', requireAdmin, async (req, res) => {
   res.json({ success: true, data: bookings });
 });
 
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', requireAccount, requireRoomAccess, async (req, res) => {
   const { campus, roomName, bookingDate, startTime, endTime, unitName, requester, studentNo, purpose } = req.body || {};
   if (!campus || !roomName || !bookingDate || !startTime || !endTime || !requester || !purpose) {
     res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ thông tin đăng ký mượn phòng' });
@@ -135,8 +143,8 @@ router.post('/', requireAdmin, async (req, res) => {
       startTime: String(startTime).trim(),
       endTime: String(endTime).trim(),
       unitName: unitName ? String(unitName).trim() : null,
-      requester: String(requester).trim(),
-      studentNo: studentNo ? String(studentNo).trim() : null,
+      requester: req.admin?.isDelegatedStudent ? req.admin.fullName : String(requester).trim(),
+      studentNo: req.admin?.isDelegatedStudent ? req.admin.username : studentNo ? String(studentNo).trim() : null,
       purpose: String(purpose).trim(),
       status: 'PENDING',
     },

@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
-import jwt from 'jsonwebtoken';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSessionSecret, requireAdmin, requireRealAdmin, SESSION_COOKIE_NAME } from '../../middleware/auth.middleware';
+import { getSignedInStudent, requireAdmin, requirePermission, requireRealAdmin, SESSION_COOKIE_NAME, verifyAdminToken } from '../../middleware/auth.middleware';
 import {
   isValidRfidUid,
   normalizeRfidUid,
@@ -19,28 +18,16 @@ const router = Router();
 const PHOTO_DIR = process.env.STUDENT_PHOTO_DIR || '/opt/hcmue-management/student-photos';
 
 router.get('/photo/:studentNo', async (req, res) => {
-  const adminToken = req.cookies?.[SESSION_COOKIE_NAME];
-  const studentToken = req.cookies?.['hcmue_student_session'];
   const normalized = normalizeStudentNo(String(req.params.studentNo));
-  let authorized = false;
-
-  if (adminToken) {
-    try {
-      const p = jwt.verify(adminToken, getSessionSecret()) as { role?: string; username?: string };
-      if (p.role === 'ADMIN') authorized = true;
-      else if (p.role === 'DELEGATED_STUDENT' && normalizeStudentNo(p.username || '') === normalized) authorized = true;
-    } catch {
-      // ignore
-    }
-  }
-  if (!authorized && studentToken) {
-    try {
-      const p = jwt.verify(studentToken, getSessionSecret()) as { role?: string; studentNo?: string };
-      if (p.role === 'STUDENT' && normalizeStudentNo(p.studentNo || '') === normalized) authorized = true;
-    } catch {
-      // ignore
-    }
-  }
+  const adminToken = req.cookies?.[SESSION_COOKIE_NAME];
+  const claims = adminToken ? verifyAdminToken(adminToken) : null;
+  const admin = claims?.role === 'ADMIN'
+    ? await prisma.admin.findUnique({ where: { id: claims.sub }, select: { role: true, isActive: true, permissions: true } })
+    : null;
+  const permissions = (admin?.permissions || {}) as Record<string, boolean>;
+  const staffCanView = admin?.isActive && admin.role !== 'SINH_VIEN' &&
+    (['ADMIN', 'QUAN_TRI', 'SUPER_ADMIN'].includes(admin.role) || permissions.canManageAttendance || permissions.canInputHealthCheckup || permissions.canManageVolunteer);
+  const authorized = staffCanView || (await getSignedInStudent(req))?.studentNoNormalized === normalized;
   if (!authorized) {
     res.status(401).json({ success: false, message: 'Không có quyền xem ảnh thẻ' });
     return;
@@ -59,12 +46,12 @@ router.get('/photo/:studentNo', async (req, res) => {
     const cleanCard = student.cardNumber.replace(/[^0-9]/g, '');
     if (cleanCard) candidates.push(cleanCard);
   }
-  candidates.push(student.studentNoNormalized);
+  if (/^[A-Z0-9_-]+$/.test(student.studentNoNormalized)) candidates.push(student.studentNoNormalized);
   for (const base of candidates) {
     for (const ext of ['.png', '.jpg', '.jpeg']) {
       const fp = path.join(PHOTO_DIR, `${base}${ext}`);
       if (fs.existsSync(fp)) {
-        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.setHeader('Cache-Control', 'private, no-store');
         res.sendFile(fp);
         return;
       }
@@ -73,7 +60,7 @@ router.get('/photo/:studentNo', async (req, res) => {
   res.status(404).end();
 });
 
-router.get('/', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'), async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
   const search = String(req.query.search || '').trim();
@@ -177,7 +164,7 @@ const createStudentSchema = z.object({
   rfid: z.string().nullable().optional(),
 });
 
-router.post('/', requireAdmin, requireRealAdmin, async (req, res) => {
+router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const parsed = createStudentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
@@ -281,7 +268,7 @@ router.get('/filters', requireAdmin, async (req, res) => {
   });
 });
 
-router.get('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/:studentNo', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'), async (req, res) => {
   const normalized = normalizeStudentNo(String(req.params.studentNo));
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalized },
@@ -337,7 +324,7 @@ const updateStudentSchema = z.object({
   cardIssuedDate: z.string().nullable().optional(),
 });
 
-router.patch('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => {
+router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const parsed = updateStudentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu không hợp lệ' });
@@ -382,7 +369,7 @@ router.patch('/:studentNo', requireAdmin, requireRealAdmin, async (req, res) => 
   res.json({ success: true, data: updated });
 });
 
-router.patch('/:studentNo/rfid', requireAdmin, requireRealAdmin, async (req, res) => {
+router.patch('/:studentNo/rfid', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const rawUid = String(req.body?.rfid || '');
   const reason = String(req.body?.reason || 'Admin cập nhật thủ công');
   const uid = normalizeRfidUid(rawUid);
@@ -452,7 +439,7 @@ router.patch('/:studentNo/rfid', requireAdmin, requireRealAdmin, async (req, res
   res.json({ success: true, message: 'Cập nhật RFID thành công', rfid: uid });
 });
 
-router.delete('/:studentNo/rfid', requireAdmin, requireRealAdmin, async (req, res) => {
+router.delete('/:studentNo/rfid', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const reason = String(req.body?.reason || 'Admin gỡ liên kết RFID');
   const normalized = normalizeStudentNo(String(req.params.studentNo));
   const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });

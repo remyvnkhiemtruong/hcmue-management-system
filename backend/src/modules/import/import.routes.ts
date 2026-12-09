@@ -4,17 +4,17 @@ import path from 'path';
 import fs from 'fs';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireSuperAdmin } from '../../middleware/auth.middleware';
 import { ImportService } from './import.service';
 
 const router = Router();
-router.use(requireAdmin, requireRealAdmin);
+router.use(requireAdmin, requireSuperAdmin);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 30 * 1024 * 1024 },
 });
 
-router.get('/template', requireAdmin, async (req, res) => {
+router.get('/template', async (req, res) => {
   const type = String(req.query.type || 'VOLUNTEER').toUpperCase();
   const wb = new ExcelJS.Workbook();
 
@@ -72,7 +72,7 @@ router.get('/template', requireAdmin, async (req, res) => {
   res.send(buf);
 });
 
-router.get('/history', requireAdmin, async (_req, res) => {
+router.get('/history', async (_req, res) => {
   const logs = await prisma.importLog.findMany({
     orderBy: { createdAt: 'desc' },
     take: 50,
@@ -81,7 +81,7 @@ router.get('/history', requireAdmin, async (_req, res) => {
   res.json({ success: true, data: logs });
 });
 
-router.post('/excel', requireAdmin, upload.single('file'), async (req, res) => {
+router.post('/excel', upload.single('file'), async (req, res) => {
   const type = String(req.body?.type || 'RFID'); // RFID | VOLUNTEER
   const dryRun = req.body?.dryRun === 'true' || req.body?.dryRun === true;
 
@@ -110,7 +110,7 @@ router.post('/excel', requireAdmin, upload.single('file'), async (req, res) => {
   }
 });
 
-router.post('/local-seed', requireAdmin, async (req, res) => {
+router.post('/local-seed', async (req, res) => {
   const dataDir = path.resolve(process.cwd(), 'data');
   const rfidPath = path.join(dataDir, 'HCMUE - RFID.xlsx');
   const volPath = path.join(dataDir, 'Thông tin tình nguyện.xlsx');
@@ -132,7 +132,7 @@ router.post('/local-seed', requireAdmin, async (req, res) => {
   res.json({ success: true, results });
 });
 
-router.post('/google-sheets', requireAdmin, async (req, res) => {
+router.post('/google-sheets', async (req, res) => {
   if (!process.env.GOOGLE_APPLICATION_CREDENTIALS) {
     res.status(400).json({
       success: false,

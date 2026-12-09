@@ -18,9 +18,9 @@ export interface AuthAdmin {
   isDelegatedStudent?: boolean;
 }
 
-export function hasAnyDelegatedPermission(perms: unknown): boolean {
-  if (!perms || typeof perms !== 'object') return false;
-  return Object.values(perms as Record<string, unknown>).some((v) => v === true);
+export function studentSelfPermissions(perms: unknown): Record<string, boolean> {
+  const values = perms && typeof perms === 'object' ? perms as Record<string, unknown> : {};
+  return values.canBookRoom === true ? { canBookRoom: true } : {};
 }
 
 export interface AuthDevice {
@@ -46,6 +46,7 @@ export const SESSION_COOKIE_NAME = 'hcmue_session';
 export function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 16) {
+    if (process.env.NODE_ENV === 'production') throw new Error('SESSION_SECRET must be configured');
     return 'dev-insecure-session-secret-change-in-production';
   }
   return secret;
@@ -70,7 +71,30 @@ export function verifyAdminToken(token: string): { sub: string; username: string
   }
 }
 
-export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function getSignedInStudent(req: Request) {
+  const studentToken = req.cookies?.hcmue_student_session;
+  const delegatedToken = req.cookies?.[SESSION_COOKIE_NAME];
+  let id: string | undefined;
+  try {
+    if (studentToken) {
+      const payload = jwt.verify(studentToken, getSessionSecret()) as { sub?: string; role?: string };
+      if (payload.role === 'STUDENT') id = payload.sub;
+    } else if (delegatedToken) {
+      const payload = verifyAdminToken(delegatedToken);
+      if (payload?.role === 'DELEGATED_STUDENT') id = payload.sub;
+    }
+  } catch {
+    return null;
+  }
+  if (!id) return null;
+  const student = await prisma.student.findUnique({
+    where: { id }, select: { id: true, studentNoNormalized: true, permissions: true },
+  });
+  if (!student || (student.permissions as Record<string, unknown> | null)?.isLocked === true) return null;
+  return student;
+}
+
+export async function requireAccount(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token =
     req.cookies?.[SESSION_COOKIE_NAME] ||
     (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined);
@@ -110,7 +134,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
       res.status(401).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa' });
       return;
     }
-    const { canManageRooms: _blockedRoomMgr, isLocked: _omitLocked, ...safeStudentPerms } = rawStudentPerms;
+    const safeStudentPerms = studentSelfPermissions(rawStudentPerms);
     req.admin = {
       id: student.id,
       username: student.studentNo,
@@ -168,8 +192,36 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   next();
 }
 
+export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await requireAccount(req, res, () => requireRealAdmin(req, res, next));
+}
+
+function isSuperAdmin(admin: AuthAdmin): boolean {
+  return admin.username === 'admin' || ['ADMIN', 'SUPER_ADMIN', 'QUAN_TRI'].includes(admin.role.toUpperCase());
+}
+
+export function requirePermission(...keys: string[]) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const admin = req.admin;
+    if (admin && !admin.isDelegatedStudent && admin.role !== 'SINH_VIEN' &&
+        (isSuperAdmin(admin) || keys.some((key) => admin.permissions?.[key] === true))) {
+      next();
+      return;
+    }
+    res.status(403).json({ success: false, message: 'Tài khoản không có quyền thực hiện thao tác này' });
+  };
+}
+
+export function requirePermissionOrDevice(...keys: string[]) {
+  const checkAdmin = requirePermission(...keys);
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.device) return next();
+    checkAdmin(req, res, next);
+  };
+}
+
 export function requireRealAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (!req.admin || req.admin.isDelegatedStudent) {
+  if (!req.admin || req.admin.isDelegatedStudent || req.admin.role.toUpperCase() === 'SINH_VIEN') {
     res.status(403).json({ success: false, message: 'Chỉ quản trị viên mới có quyền thực hiện thao tác này' });
     return;
   }
@@ -182,8 +234,7 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
     res.status(401).json({ success: false, message: 'Chưa đăng nhập quản trị viên' });
     return;
   }
-  const role = (admin.role || '').toUpperCase();
-  if (admin.username !== 'admin' && role !== 'ADMIN' && role !== 'SUPER_ADMIN' && role !== 'QUAN_TRI') {
+  if (admin.isDelegatedStudent || !isSuperAdmin(admin)) {
     res.status(403).json({ success: false, message: 'Chỉ Quản trị viên cấp cao mới có quyền thực hiện thao tác này' });
     return;
   }

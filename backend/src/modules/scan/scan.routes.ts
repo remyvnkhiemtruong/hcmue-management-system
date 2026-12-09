@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAdminOrDevice } from '../../middleware/auth.middleware';
+import { requireAdminOrDevice, requirePermissionOrDevice } from '../../middleware/auth.middleware';
 import { ScanResultPayload, ScanService } from './scan.service';
 
 const router = Router();
@@ -62,7 +62,7 @@ const studentNoSchema = z.object({
   requestId: z.string().optional(),
 });
 
-router.post('/nfc', requireAdminOrDevice, async (req, res) => {
+router.post('/nfc', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const parsed = nfcSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu UID không hợp lệ', errors: parsed.error.flatten() });
@@ -87,7 +87,7 @@ router.post('/nfc', requireAdminOrDevice, async (req, res) => {
   }
 });
 
-router.post('/qr', requireAdminOrDevice, async (req, res) => {
+router.post('/qr', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const parsed = qrSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu QR không hợp lệ', errors: parsed.error.flatten() });
@@ -112,7 +112,7 @@ router.post('/qr', requireAdminOrDevice, async (req, res) => {
   }
 });
 
-router.post('/student-no', requireAdminOrDevice, async (req, res) => {
+router.post('/student-no', requireAdminOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
   const parsed = studentNoSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'MSSV không hợp lệ', errors: parsed.error.flatten() });

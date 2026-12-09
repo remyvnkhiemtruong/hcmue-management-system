@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 ﻿import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -133,34 +135,57 @@ export function createApp() {
   app.use('/api/health-checkups', healthCheckupsRoutes);
   app.get('/api/app-version', (_req, res) => {
     const baseUrl = (process.env.APP_URL || 'https://tinhnguyen.tmkhiem.id.vn').replace(/\/+$/, '');
-    res.json({
-      success: true,
-      latestVersion: '1.3.10',
-      releaseDate: '2026-12-08',
-      releaseNotes:
-        'Phiên bản v1.3.10: Thống nhất toàn bộ 5 nền tảng (Windows, macOS, Ubuntu, Android, iOS) — Bảo mật API & khóa khung giờ KSK 10-11/12/2026 cho SV phân công, WinUSB & USB-COM chặn link 100%, dán STT-Tên qua Clipboard Ctrl+V, đồng bộ ảnh thẻ 3x4 (37,955 ảnh) và sửa xóa Ca tình nguyện.',
-      downloads: {
-        windows: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable.exe?v=1.3.10`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop.exe?v=1.3.10`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK.exe?v=1.3.10`,
-          python_installer: `${baseUrl}/downloads/HCMUE-Desktop-Python-Setup.exe?v=1.3.10`,
-          rust_installer: `${baseUrl}/downloads/HCMUE-Desktop-Rust-Setup.exe?v=1.3.10`,
-        },
-        macos: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-macOS.zip?v=1.3.10`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip?v=1.3.10`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-macOS.zip?v=1.3.10`,
-        },
-        linux: {
-          nfc: `${baseUrl}/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz?v=1.3.10`,
-          health: `${baseUrl}/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz?v=1.3.10`,
-          health_entry: `${baseUrl}/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz?v=1.3.10`,
-        },
-        android: `${baseUrl}/downloads/HCMUE-DiemDanh-Android.apk?v=1.3.10`,
-        ios: `${baseUrl}/downloads/HCMUE-DiemDanh-iOS.ipa?v=1.3.10`,
+    const fileNames = {
+      windows: {
+        nfc: 'HCMUE-NFC-Portable.exe',
+        health: 'HCMUE-KhamSucKhoe-Desktop.exe',
+        health_entry: 'HCMUE-NhapLieu-KSK.exe',
+        python_installer: 'HCMUE-Desktop-Python-Setup.exe',
+        rust_installer: 'HCMUE-Desktop-Rust-Setup.exe',
+        suite_installer: 'HCMUE-Desktop-Suite-Setup.exe',
       },
-    });
+      macos: {
+        nfc: 'HCMUE-NFC-Portable-macOS.zip',
+        health: 'HCMUE-KhamSucKhoe-Desktop-macOS.zip',
+        health_entry: 'HCMUE-NhapLieu-KSK-macOS.zip',
+      },
+      linux: {
+        nfc: 'HCMUE-NFC-Portable-Ubuntu.tar.gz',
+        health: 'HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz',
+        health_entry: 'HCMUE-NhapLieu-KSK-Ubuntu.tar.gz',
+      },
+      android: 'HCMUE-DiemDanh-Android.apk',
+      ios: 'HCMUE-DiemDanh-iOS.ipa',
+    };
+    const releases = resolve(process.env.HCMUE_RELEASE_DIR || '../downloads/releases');
+    const allFiles = Object.values(fileNames).flatMap((entry) => typeof entry === 'string' ? [entry] : Object.values(entry));
+    let version = '1.3.10';
+    let releaseDate = '2026-12-08';
+    let releaseNotes = 'Phiên bản 1.3.10 cho Windows, macOS, Ubuntu, Android và iOS.';
+    let directory = 'downloads';
+    try {
+      const release = JSON.parse(readFileSync(join(releases, 'current.json'), 'utf8'));
+      if (typeof release.version === 'string' && /^\d+\.\d+\.\d+$/.test(release.version) &&
+          typeof release.releaseDate === 'string' && typeof release.releaseNotes === 'string' &&
+          allFiles.every((name) => {
+            const file = statSync(join(releases, release.version, name));
+            return file.isFile() && file.size > 0;
+          })) {
+        version = release.version;
+        directory = `downloads/releases/${version}`;
+        releaseDate = release.releaseDate;
+        releaseNotes = release.releaseNotes;
+      }
+    } catch {
+      // Keep announcing the previous release until the complete package set is available.
+    }
+    const download = (name: string) => `${baseUrl}/${directory}/${name}?v=${version}`;
+    const downloads = Object.fromEntries(Object.entries(fileNames).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? download(value) : Object.fromEntries(Object.entries(value).map(([kind, name]) => [kind, download(name)])),
+    ]));
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, latestVersion: version, releaseDate, releaseNotes, downloads });
   });
 
   app.use('/api', systemRoutes);

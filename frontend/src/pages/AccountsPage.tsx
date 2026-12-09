@@ -510,10 +510,6 @@ export default function AccountsPage() {
             <div className="space-y-2.5">
               {[
                 { key: 'canBookRoom', label: 'Đăng ký mượn phòng' },
-                { key: 'canManageAttendance', label: 'Điểm danh hoạt động' },
-                { key: 'canCreateActivity', label: 'Tạo hoạt động tình nguyện' },
-                { key: 'canManageVolunteer', label: 'Nhập/sửa ngày tình nguyện' },
-                { key: 'canInputHealthCheckup', label: 'Nhập liệu khám sức khỏe (tình nguyện viên)' },
               ].map((p) => (
                 <label key={p.key} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer hover:bg-slate-50">
                   <input
@@ -531,7 +527,7 @@ export default function AccountsPage() {
               </button>
               <button
                 onClick={async () => {
-                  await api.patch(`/auth/student-accounts/${editingStudent.id}/permissions`, { permissions: studentPerms });
+                  await api.patch(`/auth/student-accounts/${editingStudent.id}/permissions`, { permissions: { canBookRoom: studentPerms.canBookRoom === true } });
                   toast.success(`Đã lưu phân quyền cho ${editingStudent.fullName}`);
                   setEditingStudent(null);
                   loadStudentAccounts();
