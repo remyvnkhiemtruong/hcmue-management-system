@@ -34,6 +34,10 @@ export default function ActivityDetailPage() {
 
   // Shifts
   const [shifts, setShifts] = useState<any[]>([]);
+  const [groups, setGroups] = useState<any[]>([]);
+  const [groupName, setGroupName] = useState('');
+  const [groupDesc, setGroupDesc] = useState('');
+  const [groupMaxPerShift, setGroupMaxPerShift] = useState('5');
   const [shiftDate, setShiftDate] = useState('');
   const [sessionLabel, setSessionLabel] = useState('Sáng');
   const [timeRange, setTimeRange] = useState('07:30 - 11:30');
@@ -47,9 +51,10 @@ export default function ActivityDetailPage() {
   const loadAll = async () => {
     if (!id) return;
     try {
-      const [actRes, shRes, regRes, appRes] = await Promise.all([
+      const [actRes, shRes, grpRes, regRes, appRes] = await Promise.all([
         api.get(`/activities/${id}`),
         api.get(`/activities/${id}/shifts`),
+        api.get(`/activities/${id}/groups`).catch(() => ({ data: [] })),
         api.get(`/activities/${id}/registrations`),
         api.get(`/activities/${id}/approvals`),
       ]);
@@ -77,6 +82,7 @@ export default function ActivityDetailPage() {
           String(a.timeRange || '').localeCompare(String(b.timeRange || ''))
       );
       setShifts(sortedShifts);
+      setGroups(grpRes.data || []);
       setRegistrations(regRes.data || []);
       setApprovals(appRes.data || []);
     } catch {
@@ -265,7 +271,94 @@ export default function ActivityDetailPage() {
         )}
 
         {tab === 'SHIFTS' && (
-          <div className="space-y-4">
+          <div className="space-y-5">
+            {/* Phân nhóm công việc (tùy chọn) */}
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-3 text-xs">
+              <div className="font-bold text-slate-800 dark:text-slate-200">
+                Phân nhóm công việc ({groups.length} nhóm) — Giới hạn SV mỗi nhóm trong từng ca
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!groupName.trim()) return;
+                  try {
+                    await api.post(`/activities/${id}/groups`, {
+                      name: groupName.trim(),
+                      description: groupDesc.trim() || null,
+                      maxPerShift: groupMaxPerShift ? Number(groupMaxPerShift) : null,
+                    });
+                    setGroupName('');
+                    setGroupDesc('');
+                    toast.success('Đã thêm nhóm công việc');
+                    loadAll();
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Không thể thêm nhóm');
+                  }
+                }}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+              >
+                <input
+                  required
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  placeholder="Tên nhóm (VD: Nhóm Tiếp nhận, Nhóm Nhập liệu...)"
+                  className="sm:col-span-4 px-3 py-2 rounded-lg border bg-white dark:bg-slate-900"
+                />
+                <input
+                  value={groupDesc}
+                  onChange={(e) => setGroupDesc(e.target.value)}
+                  placeholder="Mô tả công việc (tùy chọn)"
+                  className="sm:col-span-4 px-3 py-2 rounded-lg border bg-white dark:bg-slate-900"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={groupMaxPerShift}
+                  onChange={(e) => setGroupMaxPerShift(e.target.value)}
+                  placeholder="Giới hạn SV/nhóm/ca"
+                  className="sm:col-span-2 px-3 py-2 rounded-lg border bg-white dark:bg-slate-900"
+                />
+                <button type="submit" className="sm:col-span-2 px-3 py-2 rounded-lg bg-[#1e3a5f] text-white font-semibold flex items-center justify-center gap-1">
+                  <Plus className="w-3.5 h-3.5" /> Thêm nhóm
+                </button>
+              </form>
+              {groups.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {groups.map((g: any) => (
+                    <div key={g.id} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                      <span className="font-semibold text-[#1e3a5f] dark:text-sky-400">{g.name}</span>
+                      <span className="text-slate-500">({g.maxPerShift ? `Tối đa ${g.maxPerShift} SV/ca` : 'Không giới hạn'})</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextMax = window.prompt(`Sửa giới hạn SV/ca cho "${g.name}" (để trống = không giới hạn):`, g.maxPerShift ? String(g.maxPerShift) : '');
+                          if (nextMax === null) return;
+                          await api.patch(`/activities/groups/${g.id}`, { maxPerShift: nextMax.trim() ? Number(nextMax.trim()) : null });
+                          toast.success('Đã cập nhật giới hạn nhóm');
+                          loadAll();
+                        }}
+                        className="text-sky-600 hover:underline font-medium"
+                      >
+                        Sửa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Xóa nhóm "${g.name}"?`)) return;
+                          await api.delete(`/activities/groups/${g.id}`);
+                          toast.success('Đã xóa nhóm');
+                          loadAll();
+                        }}
+                        className="text-rose-600 hover:underline"
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <form onSubmit={handleAddShift} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
               <input type="date" required value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} className="px-3 py-2 rounded-xl border" />
               <select

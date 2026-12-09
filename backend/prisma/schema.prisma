@@ -203,6 +203,7 @@ model Activity {
   updatedAt                DateTime       @updatedAt @map("updated_at")
 
   registrations      ActivityRegistration[]
+  groups             ActivityGroup[]
   shifts             ActivityShift[]
   shiftRegistrations ActivityShiftRegistration[]
   sessions           AttendanceSession[]
@@ -250,20 +251,38 @@ model ActivityShift {
   @@map("activity_shifts")
 }
 
+model ActivityGroup {
+  id          String   @id @default(cuid())
+  activityId  String   @map("activity_id")
+  name        String
+  description String?
+  maxPerShift Int?     @map("max_per_shift")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  activity      Activity                    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  registrations ActivityShiftRegistration[]
+
+  @@index([activityId])
+  @@map("activity_groups")
+}
+
 model ActivityShiftRegistration {
   id           String   @id @default(cuid())
   shiftId      String   @map("shift_id")
   activityId   String   @map("activity_id")
   studentId    String   @map("student_id")
+  groupId      String?  @map("group_id")
   registeredAt DateTime @default(now()) @map("registered_at")
 
-  shift    ActivityShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
-  activity Activity      @relation(fields: [activityId], references: [id], onDelete: Cascade)
-  student  Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  shift    ActivityShift  @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  activity Activity       @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student  Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  group    ActivityGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
 
   @@unique([shiftId, studentId])
   @@index([activityId])
   @@index([studentId])
+  @@index([groupId])
   @@map("activity_shift_registrations")
 }
 
