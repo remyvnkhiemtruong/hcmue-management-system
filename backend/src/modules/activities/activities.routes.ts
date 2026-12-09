@@ -1,8 +1,9 @@
+import ExcelJS from 'exceljs';
 import { Router } from 'express';
 import { ActivityStatus, ApprovalStatus, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
 import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { recordAuditLog } from '../../services/audit.service';
 import { ScanService } from '../scan/scan.service';
@@ -89,14 +90,15 @@ router.post('/public/my-registrations', async (req, res) => {
     prisma.activityShiftRegistration.findMany({
       where: { studentId: student.id },
       include: {
-        shift: true,
+        shift: {
+          include: { groups: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true, maxPerShift: true } } },
+        },
         group: { select: { id: true, name: true } },
         activity: {
           select: {
             id: true,
             name: true,
             volunteerDays: true,
-            groups: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true, maxPerShift: true } },
           },
         },
       },
@@ -124,7 +126,7 @@ router.post('/public/my-registrations', async (req, res) => {
       shiftId: sr.shiftId,
       groupId: sr.groupId,
       groupName: sr.group?.name || null,
-      availableGroups: sr.activity.groups || [],
+      availableGroups: sr.shift.groups,
       registeredAt: sr.registeredAt,
       activityName: sr.activity.name,
       volunteerDaysPerShift: Number(sr.activity.volunteerDays),
@@ -153,22 +155,8 @@ router.patch('/public/shifts/select-group', async (req, res) => {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
     return;
   }
-  const grp = await prisma.activityGroup.findFirst({ where: { id: groupId, activityId: reg.activityId } });
-  if (!grp) {
-    res.status(404).json({ success: false, message: 'Nhóm công việc không tồn tại' });
-    return;
-  }
-  if (grp.maxPerShift) {
-    const cnt = await prisma.activityShiftRegistration.count({
-      where: { shiftId: reg.shiftId, groupId: grp.id, NOT: { id: reg.id } },
-    });
-    if (cnt >= grp.maxPerShift) {
-      res.status(400).json({ success: false, message: `Nhóm "${grp.name}" trong ca này đã đủ ${grp.maxPerShift} sinh viên` });
-      return;
-    }
-  }
-  await prisma.activityShiftRegistration.update({ where: { id: reg.id }, data: { groupId: grp.id } });
-  res.json({ success: true, message: `Đã chọn nhóm "${grp.name}" thành công` });
+  const result = await assignShiftGroup(reg.shiftId, reg.id, groupId);
+  res.status(result.status).json({ success: result.status === 200, message: result.message });
 });
 
 /**
@@ -1025,21 +1013,56 @@ router.post('/:id/reject', requireAdmin, async (req, res) => {
 // ACTIVITY SHIFTS (LỊCH CA TÌNH NGUYỆN)
 // ========================
 
-router.get('/:id/shifts', requireAdmin, async (req, res) => {
-  const shifts = await prisma.activityShift.findMany({
-    where: { activityId: String(req.params.id) },
-    orderBy: [{ shiftDate: 'asc' }, { sessionLabel: 'asc' }],
-    include: {
-      registrations: {
-        include: {
-          student: { select: { id: true, studentNo: true, fullName: true, department: true, cohort: true } },
-        },
-        orderBy: { registeredAt: 'asc' },
-      },
-      _count: { select: { registrations: true } },
+const shiftRoster = {
+  orderBy: [{ shiftDate: 'asc' }, { timeRange: 'asc' }],
+  include: {
+    groups: { orderBy: { createdAt: 'asc' } },
+    registrations: {
+      include: { student: { select: { id: true, studentNo: true, fullName: true, department: true, cohort: true } } },
+      orderBy: [{ student: { fullName: 'asc' } }, { student: { studentNo: 'asc' } }],
     },
-  });
+    _count: { select: { registrations: true } },
+  },
+} satisfies Prisma.ActivityShiftFindManyArgs;
+
+router.get('/:id/shifts', requireAdmin, async (req, res) => {
+  const shifts = await prisma.activityShift.findMany({ ...shiftRoster, where: { activityId: String(req.params.id) } });
   res.json({ success: true, data: shifts });
+});
+
+router.get('/:id/shifts/export', requireAdmin, requireRealAdmin, async (req, res) => {
+  const activityId = String(req.params.id);
+  const shiftId = typeof req.query.shiftId === 'string' ? req.query.shiftId : undefined;
+  const activity = await prisma.activity.findUnique({
+    where: { id: activityId },
+    select: { name: true, shifts: { ...shiftRoster, where: { id: shiftId } } },
+  });
+  if (!activity || (shiftId && !activity.shifts.length)) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy hoạt động hoặc ca trực' });
+    return;
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Danh sách theo nhóm', { views: [{ state: 'frozen', ySplit: 1 }] });
+  sheet.columns = [
+    { header: 'Ngày', width: 14 }, { header: 'Ca', width: 15 }, { header: 'Khung giờ', width: 19 },
+    { header: 'Nhóm công việc', width: 44 }, { header: 'STT', width: 8 },
+    { header: 'MSSV', width: 18 }, { header: 'Họ tên', width: 32 },
+    { header: 'Đơn vị', width: 28 }, { header: 'Khóa', width: 14 },
+  ];
+  sheet.getRow(1).font = { bold: true };
+  for (const shift of activity.shifts) {
+    const groups = [...shift.groups, { id: null, name: 'Chưa phân nhóm' }];
+    for (const group of groups) {
+      const members = shift.registrations.filter((registration) => registration.groupId === group.id);
+      const shiftDetails = [new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(shift.shiftDate), shift.sessionLabel, shift.timeRange, group.name];
+      members.forEach(({ student }, index) => {
+        sheet.addRow([...shiftDetails, index + 1, student.studentNo, student.fullName, student.department, student.cohort]);
+      });
+    }
+  }
+  sheet.autoFilter = { from: 'A1', to: 'I1' };
+  res.attachment('danh-sach-ca-theo-nhom.xlsx').send(Buffer.from(await workbook.xlsx.writeBuffer()));
 });
 
 router.post('/:id/shifts', requireAdmin, async (req, res) => {
@@ -1115,59 +1138,100 @@ router.delete('/shifts/:shiftId', requireAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã xóa ca trực thành công' });
 });
 
-router.get('/:id/groups', requireAdmin, async (req, res) => {
-  const groups = await prisma.activityGroup.findMany({
-    where: { activityId: String(req.params.id) },
-    orderBy: { createdAt: 'asc' },
-    include: { _count: { select: { registrations: true } } },
-  });
-  res.json({ success: true, data: groups });
+const groupInput = z.object({
+  name: z.string().trim().min(1, 'Vui lòng nhập tên nhóm công việc').max(200),
+  description: z.string().trim().max(1000).nullable().optional(),
+  maxPerShift: z.number().int().positive().max(2147483647).nullable().optional(),
 });
 
-router.post('/:id/groups', requireAdmin, async (req, res) => {
-  const activityId = String(req.params.id);
-  const name = String(req.body?.name || '').trim();
-  const description = req.body?.description ? String(req.body.description).trim() : null;
-  const maxPerShift = req.body?.maxPerShift ? Number(req.body.maxPerShift) : null;
-  if (!name) {
-    res.status(400).json({ success: false, message: 'Vui lòng nhập tên nhóm công việc' });
+function lockShift(tx: Prisma.TransactionClient, shiftId: string) {
+  return tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM activity_shifts WHERE id = ${shiftId} FOR UPDATE`;
+}
+
+async function assignShiftGroup(shiftId: string, registrationId: string, groupId: string | null) {
+  return prisma.$transaction(async (tx) => {
+    await lockShift(tx, shiftId);
+    const registration = await tx.activityShiftRegistration.findFirst({ where: { id: registrationId, shiftId } });
+    if (!registration) return { status: 404, message: 'Không tìm thấy đăng ký trong ca này' };
+    if (groupId !== null) {
+      const group = await tx.activityGroup.findFirst({ where: { id: groupId, shiftId } });
+      if (!group) return { status: 404, message: 'Nhóm công việc không thuộc ca này' };
+      if (group.maxPerShift !== null && groupId !== registration.groupId) {
+        const count = await tx.activityShiftRegistration.count({ where: { shiftId, groupId } });
+        if (count >= group.maxPerShift) return { status: 409, message: `Nhóm "${group.name}" đã đủ sinh viên` };
+      }
+    }
+    await tx.activityShiftRegistration.update({ where: { id: registrationId }, data: { groupId } });
+    return { status: 200, message: 'Đã cập nhật nhóm công việc' };
+  });
+}
+
+router.post('/shifts/:shiftId/groups', requireAdmin, requireRealAdmin, async (req, res) => {
+  const input = groupInput.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ success: false, message: 'Tên nhóm hoặc chỉ tiêu không hợp lệ' });
     return;
   }
-  const group = await prisma.activityGroup.create({
-    data: {
-      activityId,
-      name,
-      description,
-      maxPerShift: maxPerShift && Number.isFinite(maxPerShift) && maxPerShift > 0 ? maxPerShift : null,
-    },
+  const shiftId = String(req.params.shiftId);
+  const group = await prisma.$transaction(async (tx) => {
+    await lockShift(tx, shiftId);
+    const shift = await tx.activityShift.findUnique({ where: { id: shiftId }, select: { activityId: true } });
+    if (!shift) return null;
+    return tx.activityGroup.create({ data: { ...input.data, shiftId, activityId: shift.activityId } });
   });
-  await recordAuditLog({
-    adminId: req.admin!.id,
-    action: 'GROUP_CREATE',
-    targetType: 'ACTIVITY_GROUP',
-    targetId: group.id,
-    newValue: { name: group.name, maxPerShift: group.maxPerShift },
-  }).catch(() => {});
-  res.status(201).json({ success: true, data: group, message: `Đã thêm nhóm "${name}"` });
-});
-
-router.patch('/groups/:groupId', requireAdmin, async (req, res) => {
-  const groupId = String(req.params.groupId);
-  const data: Record<string, any> = {};
-  if (req.body?.name !== undefined) data.name = String(req.body.name).trim();
-  if (req.body?.description !== undefined) data.description = String(req.body.description).trim() || null;
-  if (req.body?.maxPerShift !== undefined) {
-    const m = req.body.maxPerShift === '' || req.body.maxPerShift === null ? null : Number(req.body.maxPerShift);
-    data.maxPerShift = m && Number.isFinite(m) && m > 0 ? m : null;
+  if (!group) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy ca trực' });
+    return;
   }
-  const updated = await prisma.activityGroup.update({ where: { id: groupId }, data });
-  res.json({ success: true, data: updated, message: 'Đã cập nhật nhóm công việc' });
+  await recordAuditLog({
+    adminId: req.admin!.id, action: 'GROUP_CREATE', targetType: 'ACTIVITY_GROUP', targetId: group.id,
+    newValue: { shiftId, name: group.name, maxPerShift: group.maxPerShift },
+  }).catch(() => {});
+  res.status(201).json({ success: true, data: group });
 });
 
-router.delete('/groups/:groupId', requireAdmin, async (req, res) => {
-  const groupId = String(req.params.groupId);
-  await prisma.activityGroup.delete({ where: { id: groupId } });
-  res.json({ success: true, message: 'Đã xóa nhóm công việc' });
+router.patch('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin, async (req, res) => {
+  const input = groupInput.partial().safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ success: false, message: 'Tên nhóm hoặc chỉ tiêu không hợp lệ' });
+    return;
+  }
+  const shiftId = String(req.params.shiftId);
+  const id = String(req.params.groupId);
+  const result = await prisma.$transaction(async (tx) => {
+    await lockShift(tx, shiftId);
+    const group = await tx.activityGroup.findFirst({ where: { id, shiftId }, include: { _count: { select: { registrations: true } } } });
+    if (!group) return { status: 404, message: 'Không tìm thấy nhóm trong ca này' };
+    if (input.data.maxPerShift != null && input.data.maxPerShift < group._count.registrations) {
+      return { status: 409, message: 'Chỉ tiêu thấp hơn số sinh viên đã vào nhóm' };
+    }
+    await tx.activityGroup.update({ where: { id }, data: input.data });
+    return { status: 200, message: 'Đã cập nhật nhóm công việc' };
+  });
+  res.status(result.status).json({ success: result.status === 200, message: result.message });
+});
+
+router.delete('/shifts/:shiftId/groups/:groupId', requireAdmin, requireRealAdmin, async (req, res) => {
+  const shiftId = String(req.params.shiftId);
+  const id = String(req.params.groupId);
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockShift(tx, shiftId);
+    return tx.activityGroup.deleteMany({ where: { id, shiftId } });
+  });
+  res.status(deleted.count ? 200 : 404).json({
+    success: Boolean(deleted.count),
+    message: deleted.count ? 'Đã xóa nhóm công việc' : 'Không tìm thấy nhóm trong ca này',
+  });
+});
+
+router.patch('/shifts/:shiftId/registrations/:registrationId/group', requireAdmin, requireRealAdmin, async (req, res) => {
+  const input = z.object({ groupId: z.string().min(1).nullable() }).safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ success: false, message: 'Nhóm công việc không hợp lệ' });
+    return;
+  }
+  const result = await assignShiftGroup(String(req.params.shiftId), String(req.params.registrationId), input.data.groupId);
+  res.status(result.status).json({ success: result.status === 200, message: result.message });
 });
 
 router.get('/public/:id/shifts', async (req, res) => {
@@ -1187,26 +1251,22 @@ router.get('/public/:id/shifts', async (req, res) => {
     return;
   }
 
-  const [shifts, groups] = await Promise.all([
-    prisma.activityShift.findMany({
-      where: { activityId: activity.id },
-      orderBy: [{ shiftDate: 'asc' }, { sessionLabel: 'asc' }],
-      include: {
-        _count: { select: { registrations: true } },
-        registrations: { select: { groupId: true } },
+  const shifts = await prisma.activityShift.findMany({
+    where: { activityId: activity.id },
+    orderBy: [{ shiftDate: 'asc' }, { sessionLabel: 'asc' }],
+    include: {
+      _count: { select: { registrations: true } },
+      registrations: { select: { groupId: true } },
+      groups: {
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true, description: true, maxPerShift: true },
       },
-    }),
-    prisma.activityGroup.findMany({
-      where: { activityId: activity.id },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, name: true, description: true, maxPerShift: true },
-    }),
-  ]);
+    },
+  });
 
   res.json({
     success: true,
     activity: { ...activity, volunteerDays: Number(activity.volunteerDays) },
-    groups,
     shifts: shifts.map((s) => {
       const groupCounts: Record<string, number> = {};
       for (const r of s.registrations) {
@@ -1222,6 +1282,7 @@ router.get('/public/:id/shifts', async (req, res) => {
         capacity: s.capacity,
         registeredCount: s._count.registrations,
         groupCounts,
+        groups: s.groups,
       };
     }),
   });
@@ -1313,52 +1374,53 @@ router.post('/public/:id/shifts/register', async (req, res) => {
     return;
   }
 
-  // Also ensure student is in ActivityRegistration
-  await prisma.activityRegistration.upsert({
-    where: { activityId_studentId: { activityId, studentId } },
-    update: {},
-    create: { activityId, studentId, status: 'REGISTERED' },
-  });
-
   const registeredShifts: string[] = [];
   const skippedShifts: string[] = [];
+  const resolvedStudentId = studentId;
 
-  const activityGroups = await prisma.activityGroup.findMany({ where: { activityId } });
-  const groupById = new Map(activityGroups.map((g) => [g.id, g]));
-
-  for (const sid of shiftIds) {
-    const shift = await prisma.activityShift.findFirst({
-      where: { id: String(sid), activityId },
-      include: { _count: { select: { registrations: true } } },
-    });
-    if (!shift) continue;
-    if (shift.capacity && shift._count.registrations >= shift.capacity) {
-      skippedShifts.push(`${shift.dayOfWeek} (${shift.sessionLabel}) - Đã đủ chỉ tiêu ca`);
-      continue;
-    }
-    const chosenGroupId = (shiftGroups && shiftGroups[String(sid)]) || groupId || null;
-    if (activityGroups.length > 0 && !chosenGroupId) {
-      skippedShifts.push(`${shift.dayOfWeek} (${shift.sessionLabel}) - Chưa chọn nhóm công việc`);
-      continue;
-    }
-    const chosenGroup = chosenGroupId ? groupById.get(String(chosenGroupId)) : null;
-    if (chosenGroup && chosenGroup.maxPerShift) {
-      const grpCount = await prisma.activityShiftRegistration.count({
-        where: { shiftId: shift.id, groupId: chosenGroup.id },
+  for (const shiftId of new Set<string>(shiftIds.map(String))) {
+    await prisma.$transaction(async (tx) => {
+      await lockShift(tx, shiftId);
+      const shift = await tx.activityShift.findFirst({
+        where: { id: shiftId, activityId },
+        include: { groups: true, _count: { select: { registrations: true } } },
       });
-      if (grpCount >= chosenGroup.maxPerShift) {
-        skippedShifts.push(`${shift.dayOfWeek} (${shift.sessionLabel}) - Nhóm "${chosenGroup.name}" đã đủ ${chosenGroup.maxPerShift} SV`);
-        continue;
+      if (!shift) return;
+      const label = `${shift.dayOfWeek} (${shift.sessionLabel})`;
+      const existing = await tx.activityShiftRegistration.findUnique({
+        where: { shiftId_studentId: { shiftId, studentId: resolvedStudentId } },
+      });
+      if (existing) {
+        skippedShifts.push(`${label} - Đã đăng ký trước đó`);
+        return;
       }
-    }
-    try {
-      await prisma.activityShiftRegistration.create({
-        data: { shiftId: shift.id, activityId, studentId, groupId: chosenGroup ? chosenGroup.id : null },
+      if (shift.capacity && shift._count.registrations >= shift.capacity) {
+        skippedShifts.push(`${label} - Đã đủ chỉ tiêu ca`);
+        return;
+      }
+      const chosenGroupId = shiftGroups?.[shiftId] || groupId;
+      const chosenGroup = shift.groups.find((group) => group.id === chosenGroupId);
+      if (!chosenGroup && (chosenGroupId || shift.groups.length)) {
+        skippedShifts.push(`${label} - Vui lòng chọn nhóm thuộc ca này`);
+        return;
+      }
+      if (chosenGroup?.maxPerShift != null) {
+        const count = await tx.activityShiftRegistration.count({ where: { shiftId, groupId: chosenGroup.id } });
+        if (count >= chosenGroup.maxPerShift) {
+          skippedShifts.push(`${label} - Nhóm "${chosenGroup.name}" đã đủ ${chosenGroup.maxPerShift} SV`);
+          return;
+        }
+      }
+      await tx.activityRegistration.upsert({
+        where: { activityId_studentId: { activityId, studentId: resolvedStudentId } },
+        update: {},
+        create: { activityId, studentId: resolvedStudentId, status: 'REGISTERED' },
+      });
+      await tx.activityShiftRegistration.create({
+        data: { shiftId, activityId, studentId: resolvedStudentId, groupId: chosenGroup?.id },
       });
       registeredShifts.push(`${shift.dayOfWeek} - ${shift.sessionLabel}${chosenGroup ? ` (${chosenGroup.name})` : ''}`);
-    } catch {
-      skippedShifts.push(`${shift.dayOfWeek} (${shift.sessionLabel}) - Đã đăng ký trước đó`);
-    }
+    });
   }
 
   res.status(201).json({

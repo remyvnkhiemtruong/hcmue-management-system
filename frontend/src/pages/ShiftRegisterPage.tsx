@@ -20,8 +20,7 @@ export default function ShiftRegisterPage() {
   const { id } = useParams<{ id: string }>();
   const [activity, setActivity] = useState<any>(null);
   const [shifts, setShifts] = useState<any[]>([]);
-  const [groups, setGroups] = useState<any[]>([]);
-  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  const [shiftGroups, setShiftGroups] = useState<Record<string, string>>({});
   const [selectedShifts, setSelectedShifts] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -33,6 +32,7 @@ export default function ShiftRegisterPage() {
   const [result, setResult] = useState<any>(null);
   const [loggedInUser, setLoggedInUser] = useState<{ code: string; fullName: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const nfcSubmit = useRef<(value: string) => void>(() => {});
 
   useEffect(() => {
     api
@@ -60,9 +60,6 @@ export default function ShiftRegisterPage() {
       const res = await api.get(`/activities/public/${id}/shifts`);
       setActivity(res.activity);
       setShifts(res.shifts || []);
-      const grps = res.groups || [];
-      setGroups(grps);
-      if (grps.length > 0 && !selectedGroupId) setSelectedGroupId(grps[0].id);
     } catch {
       setActivity(null);
     } finally {
@@ -85,8 +82,9 @@ export default function ShiftRegisterPage() {
       toast.error('Vui lòng chọn ít nhất 1 ca tình nguyện ở bảng lịch phía trên');
       return;
     }
-    if (groups.length > 0 && !selectedGroupId) {
-      toast.error('Vui lòng chọn nhóm công việc trước khi đăng ký');
+    if (shifts.some((shift) => selectedShifts.includes(shift.id) && shift.groups?.length &&
+      !shift.groups.some((group: { id: string }) => group.id === shiftGroups[shift.id]))) {
+      toast.error('Vui lòng chọn nhóm công việc cho từng ca đã chọn');
       return;
     }
     const trimmed = val.trim();
@@ -95,7 +93,7 @@ export default function ShiftRegisterPage() {
     try {
       const payload = {
         shiftIds: selectedShifts,
-        ...(selectedGroupId ? { groupId: selectedGroupId } : {}),
+        shiftGroups: Object.fromEntries(selectedShifts.filter((id) => shiftGroups[id]).map((id) => [id, shiftGroups[id]])),
         mode: regMode,
         ...(regMode === 'NFC' ? { uid: trimmed } : regMode === 'QR' ? { qr: trimmed } : { studentNo: trimmed }),
       };
@@ -115,6 +113,10 @@ export default function ShiftRegisterPage() {
     }
   };
 
+  useEffect(() => {
+    nfcSubmit.current = (value) => { void submitShiftReg('NFC', value); };
+  });
+
   const startPhoneNfc = async () => {
     if (!('NDEFReader' in window)) {
       toast.info('Trên máy tính: cắm đầu đọc thẻ ACR1252U. Trên Android: mở bằng trình duyệt Chrome để chạm thẻ NFC.');
@@ -128,7 +130,7 @@ export default function ShiftRegisterPage() {
       setNfcOn(true);
       toast.success('Đã bật NFC! Chọn ca rồi chạm thẻ sinh viên.');
       ndef.onreading = (ev: any) => {
-        if (ev.serialNumber) submitShiftReg('NFC', normalizeWebNfcUid(ev.serialNumber));
+        if (ev.serialNumber) nfcSubmit.current(normalizeWebNfcUid(ev.serialNumber));
       };
     } catch (err: any) {
       toast.error(err?.message || 'Không thể bật NFC');
@@ -177,7 +179,7 @@ export default function ShiftRegisterPage() {
           </div>
           <h1 className="text-xl font-bold">{activity.name}</h1>
           <p className="text-xs text-sky-100">
-            Bước 1: Chọn các ca (Sáng / Chiều) phù hợp lịch của bạn • Bước 2: Nhập MSSV, quét QR hoặc chạm thẻ NFC để xác nhận
+            Bước 1: Chọn ca và nhóm công việc của từng ca • Bước 2: Nhập MSSV, quét QR hoặc chạm thẻ NFC để xác nhận
           </p>
         </div>
 
@@ -192,42 +194,6 @@ export default function ShiftRegisterPage() {
             </span>
           </div>
 
-          {groups.length > 0 && (
-            <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-950/20 space-y-2.5">
-              <div className="text-xs font-bold text-[#1e3a5f] dark:text-sky-300">
-                Bước 1: Chọn nhóm công việc bạn muốn tham gia
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {groups.map((g: any) => {
-                  const active = selectedGroupId === g.id;
-                  return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedGroupId(g.id);
-                        setSelectedShifts([]);
-                      }}
-                      className={`text-left p-3 rounded-xl border-2 transition ${
-                        active
-                          ? 'border-[#1e3a5f] bg-white dark:bg-slate-900 shadow-xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white">{g.name}</span>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          {g.maxPerShift ? `Tối đa ${g.maxPerShift} SV/ca` : 'Không giới hạn'}
-                        </span>
-                      </div>
-                      {g.description && <div className="text-[11px] text-slate-500 mt-1">{g.description}</div>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {shifts.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-400">
               Ban tổ chức chưa cấu hình lịch ca cho đợt tình nguyện này.
@@ -241,19 +207,15 @@ export default function ShiftRegisterPage() {
                   </div>
                   <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {dayShifts.map((s) => {
-                      const activeGrp = groups.find((g: any) => g.id === selectedGroupId);
-                      const grpCount = activeGrp ? (s.groupCounts?.[activeGrp.id] || 0) : 0;
-                      const grpFull = Boolean(activeGrp?.maxPerShift && grpCount >= activeGrp.maxPerShift);
-                      const shiftFull = Boolean(s.capacity && s.registeredCount >= s.capacity);
-                      const full = shiftFull || grpFull;
+                      const full = Boolean(s.capacity && s.registeredCount >= s.capacity);
                       const checked = selectedShifts.includes(s.id);
                       return (
+                        <div key={s.id} className="space-y-2">
                         <button
-                          key={s.id}
                           type="button"
                           disabled={Boolean(full)}
                           onClick={() => toggleShift(s.id)}
-                          className={`text-left p-3.5 rounded-xl border-2 transition ${
+                          className={`w-full text-left p-3.5 rounded-xl border-2 transition ${
                             full
                               ? 'opacity-50 bg-slate-100 border-slate-200 cursor-not-allowed'
                               : checked
@@ -289,6 +251,20 @@ export default function ShiftRegisterPage() {
                             </span>
                           </div>
                         </button>
+                          {checked && s.groups?.length > 0 && (
+                            <label className="block text-xs font-medium">
+                              Nhóm công việc
+                              <select value={shiftGroups[s.id] || ''} onChange={(e) => setShiftGroups({ ...shiftGroups, [s.id]: e.target.value })} className="mt-1 w-full rounded-lg border bg-white px-2 py-2 dark:bg-slate-900">
+                                <option value="">Chọn nhóm cho ca này</option>
+                                {s.groups.map((group: { id: string; name: string; maxPerShift: number | null }) => {
+                                  const count = s.groupCounts?.[group.id] || 0;
+                                  const groupFull = group.maxPerShift !== null && count >= group.maxPerShift;
+                                  return <option key={group.id} value={group.id} disabled={groupFull}>{group.name} ({count}/{group.maxPerShift ?? '∞'}){groupFull ? ' — Hết chỗ' : ''}</option>;
+                                })}
+                              </select>
+                            </label>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

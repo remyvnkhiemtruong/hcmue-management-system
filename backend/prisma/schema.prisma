@@ -245,6 +245,7 @@ model ActivityShift {
   createdAt    DateTime @default(now()) @map("created_at")
 
   activity      Activity                    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  groups        ActivityGroup[]
   registrations ActivityShiftRegistration[]
 
   @@index([activityId, shiftDate])
@@ -254,15 +255,18 @@ model ActivityShift {
 model ActivityGroup {
   id          String   @id @default(cuid())
   activityId  String   @map("activity_id")
+  shiftId     String?  @map("shift_id")
   name        String
   description String?
   maxPerShift Int?     @map("max_per_shift")
   createdAt   DateTime @default(now()) @map("created_at")
 
   activity      Activity                    @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  shift         ActivityShift?              @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   registrations ActivityShiftRegistration[]
 
   @@index([activityId])
+  @@index([shiftId])
   @@map("activity_groups")
 }
 

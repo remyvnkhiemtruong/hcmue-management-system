@@ -1,0 +1,119 @@
+import { useState, type FormEvent } from 'react';
+import { Download, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '../services/api';
+
+type Group = { id: string; name: string; description: string | null; maxPerShift: number | null };
+type Registration = { id: string; groupId: string | null; student: { studentNo: string; fullName: string } };
+type Shift = { id: string; activityId: string; groups: Group[]; registrations: Registration[] };
+
+export async function exportShiftRoster(activityId: string, shiftId?: string) {
+  try {
+    const query = shiftId ? `?shiftId=${encodeURIComponent(shiftId)}` : '';
+    const blob = await api.get<Blob>(`/activities/${activityId}/shifts/export${query}`);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = shiftId ? 'danh-sach-nhom-trong-ca.xlsx' : 'danh-sach-ca-theo-nhom.xlsx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : 'Không thể xuất danh sách');
+  }
+}
+
+export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: () => Promise<void> }) {
+  const [draft, setDraft] = useState<{ id?: string; name: string; description: string; limit: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const endpoint = `/activities/shifts/${shift.id}`;
+  const groups = shift.groups;
+  const sections = [...groups, { id: null, name: 'Chưa phân nhóm', description: null, maxPerShift: null }];
+
+  const save = async (operation: () => Promise<unknown>, closeForm = false) => {
+    setBusy(true);
+    try {
+      await operation();
+      if (closeForm) setDraft(null);
+      await onChange();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không thể cập nhật nhóm');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!draft) return;
+    const data = { name: draft.name, description: draft.description || null, maxPerShift: draft.limit ? Number(draft.limit) : null };
+    void save(() => draft.id ? api.patch(`${endpoint}/groups/${draft.id}`, data) : api.post(`${endpoint}/groups`, data), true);
+  };
+
+  const field = 'min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900';
+
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Nhóm công việc ({groups.length})</h3>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400" onClick={() => exportShiftRoster(shift.activityId, shift.id)}>
+            <Download className="size-3.5" /> Excel ca này
+          </button>
+          <button type="button" disabled={busy} onClick={() => setDraft({ name: '', description: '', limit: '' })} className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400">
+            <Plus className="size-3.5" /> Thêm nhóm
+          </button>
+        </div>
+      </div>
+      {draft && (
+        <form onSubmit={submit} className="grid items-end gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[2fr_2fr_1fr_auto_auto] dark:bg-slate-800/50">
+          <label className="grid gap-1">Tên nhóm<input required maxLength={200} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={field} /></label>
+          <label className="grid gap-1">Mô tả<input maxLength={1000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={field} /></label>
+          <label className="grid gap-1">Chỉ tiêu<input type="number" min="1" max="2147483647" placeholder="Không giới hạn" value={draft.limit} onChange={(e) => setDraft({ ...draft, limit: e.target.value })} className={field} /></label>
+          <button type="submit" disabled={busy} className="rounded-lg bg-[#1e3a5f] px-3 py-2 font-semibold text-white">Lưu nhóm</button>
+          <button type="button" disabled={busy} onClick={() => setDraft(null)} className="px-2 py-2">Hủy</button>
+        </form>
+      )}
+      {sections.map((group) => {
+        const members = shift.registrations.filter((member) => member.groupId === group.id);
+        if (!group.id && !members.length) return null;
+        return (
+          <section key={group.id ?? 'unassigned'} className="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-semibold">{group.name} <span className="font-normal text-slate-500">· {members.length}{group.maxPerShift === null ? '' : `/${group.maxPerShift}`} SV</span></h4>
+              {group.id !== null && (
+                <div className="flex gap-3">
+                  <button type="button" disabled={busy} onClick={() => setDraft({ id: group.id!, name: group.name, description: group.description ?? '', limit: group.maxPerShift?.toString() ?? '' })} className="text-sky-700 dark:text-sky-400">Sửa</button>
+                  <button type="button" disabled={busy} onClick={() => {
+                    if (window.confirm(`Xóa nhóm "${group.name}"? Thành viên sẽ chuyển về Chưa phân nhóm.`)) {
+                      void save(() => api.delete(`${endpoint}/groups/${group.id}`));
+                    }
+                  }} className="text-rose-600 dark:text-rose-400">Xóa</button>
+                </div>
+              )}
+            </div>
+            {group.description && <p className="mt-1 text-slate-500">{group.description}</p>}
+            {members.length > 0 ? (
+              <ul className="mt-2 grid gap-1.5 lg:grid-cols-2">
+                {members.map(({ id, student }) => (
+                  <li key={id} className="flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-white px-2 py-1 dark:bg-slate-900">
+                    <span>{student.fullName} <span className="text-slate-500">({student.studentNo})</span></span>
+                    {groups.length > 0 && (
+                      <select aria-label={`Nhóm của ${student.fullName}`} className={`${field} max-w-44`} value={group.id ?? ''} disabled={busy}
+                        onChange={(e) => {
+                          const groupId = e.target.value || null;
+                          void save(() => api.patch(`${endpoint}/registrations/${id}/group`, { groupId }));
+                        }}>
+                        <option value="">Chưa phân nhóm</option>
+                        {groups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-1 text-slate-500">Chưa có sinh viên</p>}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
