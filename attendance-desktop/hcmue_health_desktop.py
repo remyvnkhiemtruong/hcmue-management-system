@@ -671,7 +671,7 @@ class HealthScanWorker(QThread):
     2. Calls /api/health-checkups/check-in-student to get STT-FullName & mark examined today.
     """
 
-    finished = pyqtSignal(dict)
+    result_ready = pyqtSignal(dict)
 
     def __init__(
         self,
@@ -683,6 +683,8 @@ class HealthScanWorker(QThread):
         session_id: Optional[str],
         round_id: Optional[str],
         mark_examined: bool,
+        round_type: str,
+        source: str,
     ):
         super().__init__()
         self.http_session = http_session
@@ -693,6 +695,8 @@ class HealthScanWorker(QThread):
         self.session_id = session_id
         self.round_id = round_id
         self.mark_examined = mark_examined
+        self.round_type = round_type
+        self.source = source
 
     def run(self):
         try:
@@ -723,8 +727,10 @@ class HealthScanWorker(QThread):
             student_no = student.get("studentNo")
             full_name = student.get("fullName") or ""
 
-            if not student_no:
-                self.finished.emit({
+            attendance = scan_data.get("attendance") or {}
+            attendance_status = attendance.get("status")
+            if not res.ok or not scan_data.get("success") or not student_no or attendance_status not in ("RECORDED", "DUPLICATE"):
+                self.result_ready.emit({
                     "ok": False,
                     "mode": self.mode,
                     "message": scan_data.get("message") or f"Không tìm thấy sinh viên ({self.mode})",
@@ -736,10 +742,17 @@ class HealthScanWorker(QThread):
             hc_res = self.http_session.post(
                 f"{self.server_url}/api/health-checkups/check-in-student",
                 headers=self.headers,
-                json={"studentNo": student_no, "markExamined": self.mark_examined},
+                json={"studentNo": student_no, "sessionId": self.session_id, "markExamined": self.mark_examined},
                 timeout=10,
             )
             hc_json = hc_res.json() if hc_res.content else {}
+            if not hc_res.ok or not hc_json.get("success"):
+                self.result_ready.emit({
+                    "ok": False,
+                    "mode": self.mode,
+                    "message": hc_json.get("message") or f"Không thể tải hồ sơ khám (HTTP {hc_res.status_code})",
+                })
+                return
             hc_data = hc_json.get("data") or {}
             keyboard_text = hc_data.get("keyboardText") or full_name
 
@@ -754,18 +767,20 @@ class HealthScanWorker(QThread):
             else:
                 rfid_note = "Đã điểm danh & ghi nhận khám"
 
-            self.finished.emit({
+            self.result_ready.emit({
                 "ok": True,
                 "mode": self.mode,
                 "studentNo": student_no,
                 "fullName": hc_data.get("fullName") or full_name,
                 "stt": hc_data.get("stt"),
                 "keyboardText": keyboard_text,
+                "roundType": self.round_type,
+                "source": self.source,
                 "rfidStatus": st,
                 "rfidNote": rfid_note,
             })
         except Exception as e:
-            self.finished.emit({
+            self.result_ready.emit({
                 "ok": False,
                 "mode": self.mode,
                 "message": f"Lỗi kết nối: {e}",
@@ -906,7 +921,7 @@ class HealthDesktopWindow(QMainWindow):
         self.http_session = http_session
         self.active = False
         self.session_id: Optional[str] = None
-        self.round_id: Optional[str] = None
+        self.rounds_by_type: dict[str, str] = {}
         self.session_name: str = ""
         self.workers: list[HealthScanWorker] = []
         self.scan_count = 0
@@ -1175,9 +1190,12 @@ class HealthDesktopWindow(QMainWindow):
                 QMessageBox.critical(self, "Không thể kích hoạt", data.get("message") or f"HTTP {res.status_code}")
                 return
             sess = data.get("session") or {}
-            rnd = data.get("round") or {}
-            self.session_id = sess.get("id")
-            self.round_id = rnd.get("id")
+            rounds = {r.get("roundType"): r["id"] for r in sess.get("rounds", []) if r.get("id")}
+            if not sess.get("id") or not all(rounds.get(kind) for kind in ("CHECK_IN", "CHECK_OUT")):
+                QMessageBox.critical(self, "Không thể kích hoạt", "Buổi khám chưa có đủ lượt vào và lượt ra.")
+                return
+            self.session_id = sess["id"]
+            self.rounds_by_type = rounds
             self.session_name = sess.get("name") or "Khám sức khỏe sinh viên"
         except Exception as e:
             QMessageBox.critical(self, "Lỗi kết nối máy chủ", str(e))
@@ -1288,8 +1306,7 @@ class HealthDesktopWindow(QMainWindow):
     def _on_nfc_uid(self, uid: str, _reader: str):
         if not self.active:
             return
-        self._last_scan_source = "NFC"
-        self._dispatch_scan("NFC", uid)
+        self._dispatch_scan("NFC", uid, "NFC")
 
     def _on_qr_scanned(self, qr_text: str, source: str):
         if not self.active:
@@ -1300,10 +1317,14 @@ class HealthDesktopWindow(QMainWindow):
             return
         self._last_dispatched_qr = qr_text
         self._last_dispatched_ts = now
-        self._last_scan_source = source
-        self._dispatch_scan("QR", qr_text)
+        self._dispatch_scan("QR", qr_text, source)
 
-    def _dispatch_scan(self, mode: str, value: str):
+    def _dispatch_scan(self, mode: str, value: str, source: str):
+        round_type = self.zone_combo.currentData()
+        round_id = self.rounds_by_type.get(round_type)
+        if not self.session_id or not round_id:
+            QMessageBox.warning(self, "Chưa có lượt điểm danh", "Vui lòng kích hoạt lại buổi tiếp nhận.")
+            return
         w = HealthScanWorker(
             self.http_session,
             self.auth_info["server_url"],
@@ -1311,10 +1332,14 @@ class HealthDesktopWindow(QMainWindow):
             mode,
             value,
             self.session_id,
-            self.round_id,
-            self.chk_mark_examined.isChecked(),
+            round_id,
+            round_type == "CHECK_OUT" and self.chk_mark_examined.isChecked(),
+            round_type,
+            source,
         )
-        w.finished.connect(self._on_scan_finished)
+        w.result_ready.connect(self._on_scan_finished)
+        w.finished.connect(lambda: self.workers.remove(w) if w in self.workers else None)
+        w.finished.connect(w.deleteLater)
         self.workers.append(w)
         w.start()
 
@@ -1322,10 +1347,10 @@ class HealthDesktopWindow(QMainWindow):
         now_str = datetime.now().strftime("%H:%M:%S")
         if res.get("ok"):
             kb_text = res["keyboardText"]
-            is_checkout = self.zone_combo.currentData() == "CHECK_OUT"
-            if not is_checkout:
+            is_checkout = res.get("roundType") == "CHECK_OUT"
+            if not is_checkout and self.active:
                 # Erase the 1-2 trigger characters ('ht') that passed before burst detection kicked in
-                src = getattr(self, "_last_scan_source", "")
+                src = res.get("source", "")
                 if src.startswith("KAW_HOOK:") and IS_WINDOWS:
                     try:
                         leaked = min(int(src.split(":", 1)[1]), 4)
@@ -1349,7 +1374,8 @@ class HealthDesktopWindow(QMainWindow):
             self.scan_count += 1
 
             self.res_card.setStyleSheet("#resCard { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #059669; border-radius: 12px; }")
-            self.lbl_res_title.setText(f"Đã gõ: {kb_text}  [Enter]   (Tổng: {self.scan_count})")
+            status_text = "Đã ghi nhận lượt ra" if is_checkout else "Đã ghi nhận lượt vào"
+            self.lbl_res_title.setText(f"{status_text}: {kb_text}   (Tổng: {self.scan_count})")
             self.lbl_res_sub.setText(f"MSSV: {res['studentNo']}  •  Nguồn: {res['mode']}  •  {res['rfidNote']}")
 
             self.table.insertRow(0)
@@ -1376,6 +1402,10 @@ class HealthDesktopWindow(QMainWindow):
                 self.table.setItem(0, col, it)
 
     def closeEvent(self, event):
+        if any(worker.isRunning() for worker in self.workers):
+            QMessageBox.information(self, "Đang xử lý", "Vui lòng đợi lượt quét đang xử lý hoàn tất.")
+            event.ignore()
+            return
         self.active = False
         if getattr(self, "hid_hook", None):
             self.hid_hook.stop()

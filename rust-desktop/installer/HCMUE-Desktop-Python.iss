@@ -2,7 +2,7 @@
 ; © Copyright 2026 by Truong Minh Khiem
 
 #define MyAppName "HCMUE Desktop Suite (Python)"
-#define MyAppVersion "1.3.11"
+#define MyAppVersion "1.3.12"
 #define MyAppPublisher "Truong Minh Khiem — HCMUE"
 #define MyAppURL "https://tinhnguyen.tmkhiem.id.vn"
 

@@ -11,6 +11,7 @@ Features:
 © Copyright 2026 by Truong Minh Khiem
 """
 import json
+import math
 import os
 import sys
 from datetime import datetime
@@ -810,31 +811,39 @@ class HealthEntryWindow(QMainWindow):
             return
 
         def num(ed: QLineEdit):
-            t = ed.text().strip().replace(",", ".")
-            if not t:
+            text = ed.text().strip().replace(",", ".")
+            if not text:
                 return None
-            try:
-                return float(t)
-            except ValueError:
-                return None
+            value = float(text)
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(text)
+            return value
 
-        diags = {}
+        fields = {
+            "heightCm": self.ed_height, "weightKg": self.ed_weight, "respiratoryRate": self.ed_resp,
+            "pulse": self.ed_pulse, "bpSystolic": self.ed_bp_sys, "bpDiastolic": self.ed_bp_dia,
+        }
+        try:
+            measurements = {key: num(field) for key, field in fields.items()}
+        except ValueError:
+            QMessageBox.warning(self, "Số đo không hợp lệ", "Hãy nhập số dương cho các ô số đo hoặc để trống.")
+            return
+
+        diags = dict(self.current_record.get("diagnoses") or {})
         for k, ed in self.spec_inputs.items():
             v = ed.text().strip()
             if v:
                 diags[k] = v
+            else:
+                diags.pop(k, None)
 
         exam_date_iso = self.date_exam.date().toString("yyyy-MM-dd") if (self.chk_has_date.isChecked() or self.chk_examined.isChecked()) else None
         payload = {
             "activityId": (self.activity_combo.currentData() or None) if (self.auth_info.get("isAdmin") and self.activity_combo is not None) else None,
             "isExamined": self.chk_examined.isChecked(),
             "examDate": exam_date_iso,
-            "heightCm": num(self.ed_height),
-            "weightKg": num(self.ed_weight),
-            "respiratoryRate": num(self.ed_resp),
-            "pulse": num(self.ed_pulse),
-            "bpSystolic": num(self.ed_bp_sys),
-            "bpDiastolic": num(self.ed_bp_dia),
+            **measurements,
+            "expectedUpdatedAt": self.current_record.get("updatedAt"),
             "visionUncorrectedRight": self.ed_v_ur.text().strip() or None,
             "visionUncorrectedLeft": self.ed_v_ul.text().strip() or None,
             "visionCorrectedRight": self.ed_v_cr.text().strip() or None,
@@ -856,6 +865,8 @@ class HealthEntryWindow(QMainWindow):
             self._load_session_stats()
 
             cur_idx = self.student_list.currentRow()
+            if data.get("data"):
+                self.current_record = data["data"]
             # Update in-memory row
             if 0 <= cur_idx < len(self.rows) and data.get("data"):
                 self.rows[cur_idx] = data["data"]

@@ -11,8 +11,8 @@ android {
         applicationId = "vn.edu.hcmue.attendance"
         minSdk = 24
         targetSdk = 34
-        versionCode = 139
-        versionName = "1.3.11"
+        versionCode = 140
+        versionName = "1.3.12"
     }
 
     signingConfigs {
