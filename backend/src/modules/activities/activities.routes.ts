@@ -90,7 +90,15 @@ router.post('/public/my-registrations', async (req, res) => {
       where: { studentId: student.id },
       include: {
         shift: true,
-        activity: { select: { id: true, name: true, volunteerDays: true } },
+        group: { select: { id: true, name: true } },
+        activity: {
+          select: {
+            id: true,
+            name: true,
+            volunteerDays: true,
+            groups: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true, maxPerShift: true } },
+          },
+        },
       },
       orderBy: { registeredAt: 'desc' },
     }),
@@ -112,6 +120,11 @@ router.post('/public/my-registrations', async (req, res) => {
     })),
     shiftRegistrations: shiftRegs.map((sr) => ({
       id: sr.id,
+      activityId: sr.activity.id,
+      shiftId: sr.shiftId,
+      groupId: sr.groupId,
+      groupName: sr.group?.name || null,
+      availableGroups: sr.activity.groups || [],
       registeredAt: sr.registeredAt,
       activityName: sr.activity.name,
       volunteerDaysPerShift: Number(sr.activity.volunteerDays),
@@ -121,6 +134,41 @@ router.post('/public/my-registrations', async (req, res) => {
       timeRange: sr.shift.timeRange,
     })),
   });
+});
+
+router.patch('/public/shifts/select-group', async (req, res) => {
+  const registrationId = String(req.body?.registrationId || '').trim();
+  const studentNo = String(req.body?.studentNo || '').trim();
+  const groupId = String(req.body?.groupId || '').trim();
+  if (!registrationId || !studentNo || !groupId) {
+    res.status(400).json({ success: false, message: 'Thiếu thông tin ca đăng ký hoặc nhóm công việc' });
+    return;
+  }
+  const norm = normalizeStudentNo(studentNo);
+  const reg = await prisma.activityShiftRegistration.findUnique({
+    where: { id: registrationId },
+    include: { student: { select: { studentNoNormalized: true } } },
+  });
+  if (!reg || reg.student.studentNoNormalized !== norm) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
+    return;
+  }
+  const grp = await prisma.activityGroup.findFirst({ where: { id: groupId, activityId: reg.activityId } });
+  if (!grp) {
+    res.status(404).json({ success: false, message: 'Nhóm công việc không tồn tại' });
+    return;
+  }
+  if (grp.maxPerShift) {
+    const cnt = await prisma.activityShiftRegistration.count({
+      where: { shiftId: reg.shiftId, groupId: grp.id, NOT: { id: reg.id } },
+    });
+    if (cnt >= grp.maxPerShift) {
+      res.status(400).json({ success: false, message: `Nhóm "${grp.name}" trong ca này đã đủ ${grp.maxPerShift} sinh viên` });
+      return;
+    }
+  }
+  await prisma.activityShiftRegistration.update({ where: { id: reg.id }, data: { groupId: grp.id } });
+  res.json({ success: true, message: `Đã chọn nhóm "${grp.name}" thành công` });
 });
 
 /**
