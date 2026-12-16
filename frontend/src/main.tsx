@@ -3,6 +3,12 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
+try {
+  document.documentElement.classList.toggle('dark', localStorage.getItem('hcmue_theme') === 'dark');
+} catch {
+  // ignore storage errors
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

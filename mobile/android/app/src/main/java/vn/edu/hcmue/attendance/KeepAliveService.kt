@@ -26,11 +26,11 @@ class KeepAliveService : Service() {
 
         fun start(context: Context) {
             try {
-                val intent = Intent(context, KeepAliveService::class.java)
+                val intent = Intent(context.applicationContext, KeepAliveService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
+                    context.applicationContext.startForegroundService(intent)
                 } else {
-                    context.startService(intent)
+                    context.applicationContext.startService(intent)
                 }
             } catch (_: Exception) {
                 // Ignore ForegroundServiceStartNotAllowedException on restricted background starts
@@ -38,16 +38,24 @@ class KeepAliveService : Service() {
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, KeepAliveService::class.java))
+            try {
+                context.applicationContext.stopService(Intent(context.applicationContext, KeepAliveService::class.java))
+            } catch (_: Exception) {
+            }
         }
     }
 
     private var scheduler: ScheduledExecutorService? = null
-    private val httpClient by lazy {
-        OkHttpClient.Builder()
+    private var httpClient: OkHttpClient? = null
+
+    private fun getClient(): OkHttpClient {
+        val existing = httpClient
+        if (existing != null) return existing
+        return OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .build()
+            .also { httpClient = it }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -65,30 +73,40 @@ class KeepAliveService : Service() {
         }
 
         val notif = buildNotification("Đang giữ kết nối máy chủ HCMUE")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (_: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startHeartbeatLoop()
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun startHeartbeatLoop() {
         if (scheduler != null && !scheduler!!.isShutdown) return
         scheduler = Executors.newSingleThreadScheduledExecutor()
-        scheduler?.scheduleAtFixedRate({
+        scheduler?.scheduleWithFixedDelay({
             try {
                 val prefs = getSharedPreferences("hcmue_attendance", Context.MODE_PRIVATE)
-                val base = (prefs.getString("server_url", "https://tinhnguyen.tmkhiem.id.vn")
-                    ?: "https://tinhnguyen.tmkhiem.id.vn").trimEnd('/')
+                val base = (prefs.getString("server_url", ApiClient.DEFAULT_SERVER)
+                    ?: ApiClient.DEFAULT_SERVER).trimEnd('/')
                 val deviceToken = prefs.getString("device_token", null)
                 val rb = Request.Builder().url("$base/api/health").get()
                 if (!deviceToken.isNullOrBlank()) {
                     rb.header("x-device-token", deviceToken)
                 }
-                httpClient.newCall(rb.build()).execute().use { /* keep connection alive */ }
+                getClient().newCall(rb.build()).execute().use { /* keep connection alive */ }
             } catch (_: Exception) {
                 // Ignore transient offline errors; retry on next tick
             }
@@ -120,18 +138,34 @@ class KeepAliveService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = Intent(this, KeepAliveService::class.java).apply { action = ACTION_STOP }
+        val stopPi = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("HCMUE — Điểm danh NFC")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
             .setContentIntent(pi)
+            .addAction(0, "Dừng", stopPi)
             .build()
     }
 
     override fun onDestroy() {
         scheduler?.shutdownNow()
         scheduler = null
+        httpClient?.let { c ->
+            try {
+                c.dispatcher.executorService.shutdown()
+                c.connectionPool.evictAll()
+            } catch (_: Exception) {
+            }
+        }
+        httpClient = null
         super.onDestroy()
     }
 }

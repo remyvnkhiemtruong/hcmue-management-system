@@ -4,7 +4,7 @@ import path from 'path';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSignedInStudent, requireAdmin, requirePermission, requireRealAdmin, SESSION_COOKIE_NAME, verifyAdminToken } from '../../middleware/auth.middleware';
+import { getSignedInStudent, requireAdmin, requirePermission, SESSION_COOKIE_NAME, verifyAdminToken } from '../../middleware/auth.middleware';
 import {
   isValidRfidUid,
   normalizeRfidUid,
@@ -12,6 +12,7 @@ import {
   normalizeVietnamese,
   parseDobToVN,
 } from '../../utils/normalize';
+import { parsePagination } from '../../utils/pagination';
 import { recordAuditLog } from '../../services/audit.service';
 
 const router = Router();
@@ -26,8 +27,14 @@ router.get('/photo/:studentNo', async (req, res) => {
     ? await prisma.admin.findUnique({ where: { id: claims.sub }, select: { role: true, isActive: true, permissions: true } })
     : null;
   const permissions = (admin?.permissions || {}) as Record<string, boolean>;
-  const staffCanView = admin?.isActive && admin.role !== 'SINH_VIEN' &&
-    (['ADMIN', 'QUAN_TRI', 'SUPER_ADMIN'].includes(admin.role) || permissions.canManageAttendance || permissions.canManageVolunteer);
+  const adminRoleUpper = (admin?.role || '').toUpperCase();
+  const staffCanView = Boolean(
+    admin?.isActive &&
+      adminRoleUpper !== 'SINH_VIEN' &&
+      (['ADMIN', 'QUAN_TRI', 'SUPER_ADMIN'].includes(adminRoleUpper) ||
+        permissions.canManageAttendance ||
+        permissions.canManageVolunteer)
+  );
   const authorized = staffCanView || (await getSignedInStudent(req))?.studentNoNormalized === normalized;
   if (!authorized) {
     res.status(401).json({ success: false, message: 'Không có quyền xem ảnh thẻ' });
@@ -62,15 +69,13 @@ router.get('/photo/:studentNo', async (req, res) => {
 });
 
 router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+  const { page, limit, skip } = parsePagination(req.query, { page: 1, limit: 20, maxLimit: 100 });
   const search = String(req.query.search || '').trim();
   const department = String(req.query.department || '').trim();
   const cohort = String(req.query.cohort || '').trim();
   const gender = String(req.query.gender || '').trim();
   const ethnicity = String(req.query.ethnicity || '').trim();
   const hasRfid = String(req.query.hasRfid || '').trim();
-  const personType = String(req.query.personType || '').trim();
   const sortBy = String(req.query.sortBy || 'stt');
   const sortOrder = String(req.query.sortOrder || 'asc') === 'desc' ? 'desc' : 'asc';
 
@@ -109,7 +114,7 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
     prisma.student.count({ where }),
     prisma.student.findMany({
       where,
-      skip: (page - 1) * limit,
+      skip,
       take: limit,
       orderBy: allowedSort[sortBy] || { stt: 'asc' },
       include: {
@@ -152,7 +157,7 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
 });
 
 const createStudentSchema = z.object({
-  studentNo: z.string().min(2, 'Vui lòng nhập MSSV / Mã cán bộ').max(40),
+  studentNo: z.string().min(2, 'Vui lòng nhập MSSV').max(40),
   fullName: z.string().min(1, 'Vui lòng nhập họ và tên').max(150),
   department: z.string().nullable().optional(),
   position: z.string().nullable().optional(),
@@ -234,7 +239,8 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
     newValue: { studentNo: created.studentNo, fullName: created.fullName, department: created.department, cohort: created.cohort },
   });
 
-  res.status(201).json({ success: true, message: 'Đã thêm hồ sơ mới thành công', data: created });
+  const { passwordHash: _passwordHash, ...safeCreated } = created;
+  res.status(201).json({ success: true, message: 'Đã thêm hồ sơ mới thành công', data: safeCreated });
 });
 
 router.get('/filters', requireAdmin, requirePermission('canManageVolunteer', 'canManageAttendance'), async (req, res) => {
@@ -259,7 +265,7 @@ router.get('/filters', requireAdmin, requirePermission('canManageVolunteer', 'ca
       orderBy: { gender: 'asc' },
     }),
     prisma.student.findMany({
-      where: { ethnicity: { not: null } },
+      where: { ...baseWhere, ethnicity: { not: null } },
       distinct: ['ethnicity'],
       select: { ethnicity: true },
       orderBy: { ethnicity: 'asc' },
@@ -305,10 +311,11 @@ router.get('/:studentNo', requireAdmin, requirePermission('canManageAttendance',
     }),
   ]);
 
+  const { passwordHash: _passwordHash, ...safeStudent } = student;
   res.json({
     success: true,
     data: {
-      ...student,
+      ...safeStudent,
       totalVolunteerDays: Number(volunteerSum._sum.volunteerDays || 0),
       pendingApprovals,
     },
@@ -378,7 +385,8 @@ router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance
     newValue: parsed.data,
   });
 
-  res.json({ success: true, data: updated });
+  const { passwordHash: _passwordHash, ...safeUpdated } = updated;
+  res.json({ success: true, data: safeUpdated });
 });
 
 router.patch('/:studentNo/rfid', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
@@ -493,7 +501,7 @@ router.delete('/:studentNo/rfid', requireAdmin, requirePermission('canManageAtte
   res.json({ success: true, message: 'Đã gỡ liên kết RFID' });
 });
 
-router.get('/:studentNo/volunteer', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/:studentNo/volunteer', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });
@@ -508,7 +516,7 @@ router.get('/:studentNo/volunteer', requireAdmin, requireRealAdmin, async (req, 
   res.json({ success: true, data: records });
 });
 
-router.get('/:studentNo/attendance', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/:studentNo/attendance', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });
@@ -527,7 +535,7 @@ router.get('/:studentNo/attendance', requireAdmin, requireRealAdmin, async (req,
   res.json({ success: true, data: records });
 });
 
-router.get('/:studentNo/rfid-history', requireAdmin, requireRealAdmin, async (req, res) => {
+router.get('/:studentNo/rfid-history', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });

@@ -98,12 +98,23 @@ async function recordAttendanceIfApplicable(
     session.sessionType === 'FREE' ||
     session.rounds.length <= 1;
 
-  // Pick target round: in SINGLE_ROUND mode always use the single round; in CHECK_IN_OUT use explicit roundId or first OPEN round
-  let round = isSingleSession
-    ? session.rounds[0]
-    : ctx.roundId
+  // Pick target round: if roundId is explicitly supplied, require it to exist in session.rounds
+  let round = ctx.roundId
     ? session.rounds.find((r) => r.id === ctx.roundId)
+    : isSingleSession
+    ? session.rounds[0]
     : session.rounds.find((r) => r.status === 'OPEN') || session.rounds[0];
+
+  if (ctx.roundId && !round) {
+    return {
+      status: 'ROUND_NOT_FOUND',
+      sessionId: session.id,
+      roundId: ctx.roundId,
+      roundNumber: 0,
+      roundName: '',
+      message: 'Không tìm thấy lượt điểm danh',
+    };
+  }
 
   if (!round) {
     round = await prisma.attendanceRound.create({
@@ -333,7 +344,7 @@ export class ScanService {
       const existingLog = await prisma.scanLog.findUnique({ where: { requestId: ctx.requestId } });
       if (existingLog) {
         return {
-          success: existingLog.status !== 'NOT_FOUND' && existingLog.status !== 'RFID_CONFLICT',
+          success: ['SUCCESS', 'RFID_REGISTERED', 'RFID_REPLACED'].includes(existingLog.status),
           status: existingLog.status,
           message: existingLog.message || 'Yêu cầu đã được xử lý trước đó',
           source: existingLog.source,

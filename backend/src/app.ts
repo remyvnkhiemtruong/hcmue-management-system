@@ -1,11 +1,13 @@
+import 'express-async-errors';
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-﻿import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import swaggerUi from 'swagger-ui-express';
+import { Prisma } from '@prisma/client';
 
 import authRoutes from './modules/auth/auth.routes';
 import studentsRoutes from './modules/students/students.routes';
@@ -19,7 +21,8 @@ import importRoutes from './modules/import/import.routes';
 import systemRoutes from './modules/system/system.routes';
 import roomsRoutes from './modules/rooms/rooms.routes';
 import { ExportService } from './modules/export/export.service';
-import { requireAdmin, requireRealAdmin } from './middleware/auth.middleware';
+import { requireAdmin, requirePermission } from './middleware/auth.middleware';
+import { createCorsOriginValidator } from './utils/cors';
 
 export function createApp() {
   const app = express();
@@ -31,32 +34,9 @@ export function createApp() {
     })
   );
 
-  const defaultOrigins = [
-    'http://localhost:5173',
-    'http://localhost:3001',
-    'https://tinhnguyen.tmkhiem.id.vn',
-    'https://tinhnguyen.tmkhiem.id.vn:8443',
-    'https://160.191.242.238:8443',
-  ];
-  const corsOrigins = Array.from(
-    new Set([
-      ...defaultOrigins,
-      ...(process.env.CORS_ORIGIN || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ])
-  );
-
   app.use(
     cors({
-      origin: (origin, cb) => {
-        if (!origin || corsOrigins.includes('*') || corsOrigins.includes(origin)) {
-          cb(null, true);
-        } else {
-          cb(null, false);
-        }
-      },
+      origin: createCorsOriginValidator(),
       credentials: true,
     })
   );
@@ -80,6 +60,14 @@ export function createApp() {
     standardHeaders: true,
     legacyHeaders: false,
     message: { success: false, message: 'Bạn tra cứu quá nhanh, vui lòng thử lại sau ít phút' },
+  });
+
+  const devicePairLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, message: 'Quá nhiều yêu cầu ghép nối thiết bị, vui lòng thử lại sau 15 phút' },
   });
 
   // OpenAPI documentation (protected in production)
@@ -113,10 +101,11 @@ export function createApp() {
   // Mount routes (only rate-limit failed login attempts, not /me or session checks)
   app.use('/api/auth/login', loginLimiter);
   app.use('/api/auth/student/login', loginLimiter);
-  app.use('/api/students/public', publicLookupLimiter);
+  app.use('/api/volunteer/lookup', publicLookupLimiter);
   app.use('/api/activities/public/my-registrations', publicLookupLimiter);
+  app.use('/api/devices/pair', devicePairLimiter);
   app.use('/api/auth', authRoutes);
-  app.get('/api/students/export', requireAdmin, requireRealAdmin, async (_req, res) => {
+  app.get('/api/students/export', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (_req, res) => {
     const buffer = await ExportService.exportStudents();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="danh-sach-sinh-vien-hcmue.xlsx"');
@@ -147,39 +136,74 @@ export function createApp() {
     };
     const releases = resolve(process.env.HCMUE_RELEASE_DIR || '../downloads/releases');
     const allFiles = Object.values(fileNames).flatMap((entry) => typeof entry === 'string' ? [entry] : Object.values(entry));
-    let version = '2.1.0';
+    const fallbackVersion = '2.2.0';
+    let version = fallbackVersion;
     let releaseDate = '2026-12-17';
-    let releaseNotes = 'Phiên bản 2.1.0 — Ứng dụng Desktop Native (PyQt6) & Android Native (Kotlin) đầy đủ toàn bộ tính năng bản web.';
-    let directory = 'downloads';
+    let releaseNotes = 'Phiên bản 2.2.0 — Ứng dụng Desktop Native (PyQt6) & Android Native (Kotlin) đầy đủ toàn bộ tính năng bản web.';
+    let verifiedReleaseVersion: string | null = null;
+
+    const hasReleaseFile = (releaseVersion: string, name: string): boolean => {
+      try {
+        const file = statSync(join(releases, releaseVersion, name));
+        return file.isFile() && file.size > 0;
+      } catch {
+        return false;
+      }
+    };
+
     try {
       const release = JSON.parse(readFileSync(join(releases, 'current.json'), 'utf8'));
-      if (typeof release.version === 'string' && /^\d+\.\d+\.\d+$/.test(release.version) &&
-          typeof release.releaseDate === 'string' && typeof release.releaseNotes === 'string' &&
-          allFiles.every((name) => {
-            const file = statSync(join(releases, release.version, name));
-            return file.isFile() && file.size > 0;
-          })) {
+      if (
+        typeof release.version === 'string' &&
+        /^\d+\.\d+\.\d+$/.test(release.version) &&
+        typeof release.releaseDate === 'string' &&
+        typeof release.releaseNotes === 'string' &&
+        allFiles.some((name) => hasReleaseFile(release.version, name))
+      ) {
         version = release.version;
-        directory = `downloads/releases/${version}`;
+        verifiedReleaseVersion = release.version;
         releaseDate = release.releaseDate;
         releaseNotes = release.releaseNotes;
       }
     } catch {
-      // Keep announcing the previous release until the complete package set is available.
+      // Keep announcing the fallback release until at least one package for the new release is available.
     }
-    const download = (name: string) => `${baseUrl}/${directory}/${name}?v=${version}`;
-    const downloads = Object.fromEntries(Object.entries(fileNames).map(([key, value]) => [
-      key,
-      typeof value === 'string' ? download(value) : Object.fromEntries(Object.entries(value).map(([kind, name]) => [kind, download(name)])),
-    ]));
+
+    const download = (name: string) => {
+      if (verifiedReleaseVersion && hasReleaseFile(verifiedReleaseVersion, name)) {
+        return `${baseUrl}/downloads/releases/${verifiedReleaseVersion}/${name}?v=${verifiedReleaseVersion}`;
+      }
+      return `${baseUrl}/downloads/${name}?v=${fallbackVersion}`;
+    };
+
+    const downloads = Object.fromEntries(
+      Object.entries(fileNames).map(([key, value]) => [
+        key,
+        typeof value === 'string'
+          ? download(value)
+          : Object.fromEntries(Object.entries(value).map(([kind, name]) => [kind, download(name)])),
+      ])
+    );
     res.set('Cache-Control', 'no-store');
     res.json({ success: true, latestVersion: version, releaseDate, releaseNotes, downloads });
   });
 
   app.use('/api', systemRoutes);
 
-  app.use((err: Error & { code?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: Error & { code?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     console.error('[Express Error]', err);
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({ success: false, message: 'Tệp tải lên vượt quá giới hạn dung lượng cho phép' });
+      return;
+    }
+    if (err instanceof Prisma.PrismaClientValidationError) {
+      res.status(400).json({ success: false, message: 'Dữ liệu truy vấn không hợp lệ' });
+      return;
+    }
     if (err.code === 'P2025') {
       res.status(404).json({ success: false, message: 'Không tìm thấy dữ liệu yêu cầu' });
       return;
@@ -190,6 +214,10 @@ export function createApp() {
     }
     if (err.code === 'P2003') {
       res.status(400).json({ success: false, message: 'Dữ liệu liên kết không hợp lệ' });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ success: false, message: 'Dữ liệu JSON không hợp lệ' });
       return;
     }
     res.status(500).json({ success: false, message: 'Lỗi máy chủ nội bộ' });

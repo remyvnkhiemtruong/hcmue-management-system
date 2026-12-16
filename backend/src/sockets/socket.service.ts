@@ -3,6 +3,7 @@ import { Server as SocketIOServer, Socket } from 'socket.io';
 import { verifyAdminToken, SESSION_COOKIE_NAME } from '../middleware/auth.middleware';
 import { prisma } from '../utils/prisma';
 import { sha256 } from '../utils/normalize';
+import { createCorsOriginValidator } from '../utils/cors';
 
 let io: SocketIOServer | null = null;
 
@@ -11,16 +12,22 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
   if (!cookieHeader) return out;
   for (const part of cookieHeader.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k) out[k] = decodeURIComponent(v.join('='));
+    if (k) {
+      const rawVal = v.join('=');
+      try {
+        out[k] = decodeURIComponent(rawVal);
+      } catch {
+        out[k] = rawVal;
+      }
+    }
   }
   return out;
 }
 
 export function initSocketServer(httpServer: HttpServer): SocketIOServer {
-  const corsOrigin = process.env.CORS_ORIGIN || '*';
   io = new SocketIOServer(httpServer, {
     cors: {
-      origin: corsOrigin.split(',').map((s) => s.trim()),
+      origin: createCorsOriginValidator(),
       credentials: true,
     },
     path: '/socket.io',
@@ -36,10 +43,33 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
 
       if (adminToken) {
         const payload = verifyAdminToken(adminToken);
-        if (payload) {
-          socket.data.role = 'ADMIN';
-          socket.data.adminId = payload.sub;
-          return next();
+        // Never allow DELEGATED_STUDENT or any non-ADMIN JWT to authenticate as ADMIN
+        if (payload && payload.role === 'ADMIN') {
+          const admin = await prisma.admin.findUnique({
+            where: { id: payload.sub },
+            select: {
+              id: true,
+              username: true,
+              role: true,
+              isActive: true,
+              permissions: true,
+            },
+          });
+          if (admin && admin.isActive && admin.role.toUpperCase() !== 'SINH_VIEN') {
+            const roleUpper = admin.role.toUpperCase();
+            const isSuperAdmin =
+              admin.username === 'admin' || ['ADMIN', 'SUPER_ADMIN', 'QUAN_TRI'].includes(roleUpper);
+            const perms = (
+              admin.permissions && typeof admin.permissions === 'object' ? admin.permissions : {}
+            ) as Record<string, unknown>;
+            const canManageAttendance = isSuperAdmin || perms.canManageAttendance === true;
+
+            socket.data.role = 'ADMIN';
+            socket.data.adminId = admin.id;
+            socket.data.isSuperAdmin = isSuperAdmin;
+            socket.data.canManageAttendance = canManageAttendance;
+            return next();
+          }
         }
       }
 
@@ -62,14 +92,16 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   });
 
   io.on('connection', async (socket: Socket) => {
-    if (socket.data.role === 'ADMIN') {
+    if (socket.data.role === 'ADMIN' && (socket.data.isSuperAdmin || socket.data.canManageAttendance)) {
       socket.join('admin');
     } else if (socket.data.role === 'DEVICE' && socket.data.deviceId) {
       socket.join(`device:${socket.data.deviceId}`);
-      await prisma.device.update({
-        where: { id: socket.data.deviceId },
-        data: { lastSeen: new Date() },
-      }).catch(() => {});
+      await prisma.device
+        .update({
+          where: { id: socket.data.deviceId },
+          data: { lastSeen: new Date() },
+        })
+        .catch(() => {});
       io?.to('admin').emit('device:online', {
         deviceId: socket.data.deviceId,
         name: socket.data.deviceName,
@@ -78,6 +110,10 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     }
 
     socket.on('join:session', (sessionId: string) => {
+      const canJoinSession =
+        socket.data.role === 'DEVICE' ||
+        (socket.data.role === 'ADMIN' && Boolean(socket.data.isSuperAdmin || socket.data.canManageAttendance));
+      if (!canJoinSession) return;
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length < 64) {
         socket.join(`session:${sessionId}`);
       }

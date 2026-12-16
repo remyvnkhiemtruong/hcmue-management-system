@@ -12,6 +12,7 @@ build/
 *.tsbuildinfo
 *.exe
 *.spec
+!attendance-desktop/HCMUE-NFC-Portable.spec
 
 # Environment & Secrets
 .env

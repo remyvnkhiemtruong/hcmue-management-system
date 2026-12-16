@@ -65,10 +65,11 @@ export async function syncDueAttendanceSessions(): Promise<number> {
     },
   });
 
+  const vnDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
   let createdCount = 0;
 
   for (const shift of shifts) {
-    const shiftDateKey = shift.shiftDate.toISOString().slice(0, 10);
+    const shiftDateKey = vnDateFormatter.format(shift.shiftDate);
     if (shiftDateKey !== vn.dateKey) continue;
 
     const openHour = getShiftOpenHour(shift.sessionLabel);

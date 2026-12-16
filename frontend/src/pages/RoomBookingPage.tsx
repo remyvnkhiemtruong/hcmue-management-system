@@ -147,14 +147,33 @@ const UNIT_GROUPS: Array<{ label: string; items: string[] }> = [
 const DEFAULT_UNIT = UNIT_GROUPS[0].items[0];
 
 const INPUT_CLS =
-  'w-full px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs outline-none focus:border-[#1e3a5f] transition';
+  'w-full px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400 transition';
+
+function getTodayVN(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const g = (t: string) => parts.find((p) => p.type === t)?.value || '';
+  return `${g('year')}-${g('month')}-${g('day')}`;
+}
 
 export default function RoomBookingPage() {
   const [tab, setTab] = useState<'BOOK' | 'LOOKUP' | 'MINE' | 'MANAGE'>('BOOK');
   const [bookings, setBookings] = useState<any[]>([]);
+  const [myBookings, setMyBookings] = useState<any[]>([]);
+  const [hasSearchedMine, setHasSearchedMine] = useState(false);
   const [campuses, setCampuses] = useState<CampusItem[]>([]);
   const [canManageRooms, setCanManageRooms] = useState(false);
   const [loadingBookings, setLoadingBookings] = useState(false);
+  const [loadingMine, setLoadingMine] = useState(false);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const [addingCampus, setAddingCampus] = useState(false);
+  const [addingRoom, setAddingRoom] = useState(false);
+  const [deletingCampusId, setDeletingCampusId] = useState<string | null>(null);
+  const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
 
   // Manage campus & room
   const [newCampusName, setNewCampusName] = useState('');
@@ -164,7 +183,7 @@ export default function RoomBookingPage() {
   const [newRoomCap, setNewRoomCap] = useState('50');
 
   // Book form
-  const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [bookingDate, setBookingDate] = useState(() => getTodayVN());
   const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0]);
   const [selectedCampusId, setSelectedCampusId] = useState('');
   const [attendeeCount, setAttendeeCount] = useState('30');
@@ -177,11 +196,12 @@ export default function RoomBookingPage() {
   const [submitting, setSubmitting] = useState(false);
 
   // Lookup filters
-  const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fromDate, setFromDate] = useState(() => getTodayVN());
   const [toDate, setToDate] = useState('');
   const [filterCampus, setFilterCampus] = useState('');
   const [filterUnit, setFilterUnit] = useState('');
   const [myMssv, setMyMssv] = useState('');
+  const [autoStudentNo, setAutoStudentNo] = useState('');
 
   const selectedCampus = useMemo(
     () => campuses.find((c) => c.id === selectedCampusId) || campuses[0] || null,
@@ -200,12 +220,12 @@ export default function RoomBookingPage() {
       if (!eligibleRooms.some((r) => r.name === roomName)) {
         setRoomName(eligibleRooms[0].name);
       }
-    } else if ((selectedCampus?.rooms?.length || 0) > 0) {
+    } else {
       setRoomName('');
     }
-  }, [selectedCampus?.id, attendeeCount, eligibleRooms.length]);
+  }, [selectedCampus?.id, attendeeCount, eligibleRooms]);
 
-  const loadBookings = async (override?: Record<string, string>) => {
+  const loadBookings = async () => {
     setLoadingBookings(true);
     try {
       const qs = new URLSearchParams({
@@ -213,7 +233,6 @@ export default function RoomBookingPage() {
         ...(toDate ? { toDate } : {}),
         ...(filterCampus ? { campus: filterCampus } : {}),
         ...(filterUnit ? { unitName: filterUnit } : {}),
-        ...override,
       });
       const res = await api.get(`/rooms?${qs}`);
       setBookings(res.data || []);
@@ -222,6 +241,30 @@ export default function RoomBookingPage() {
     } finally {
       setLoadingBookings(false);
     }
+  };
+
+  const fetchMyBookingsByCode = async (code: string) => {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      toast.error('Vui lòng nhập MSSV hoặc Mã cán bộ để tra cứu');
+      return;
+    }
+    setLoadingMine(true);
+    setHasSearchedMine(true);
+    try {
+      const qs = new URLSearchParams({ studentNo: trimmed });
+      const res = await api.get(`/rooms?${qs}`);
+      setMyBookings(res.data || []);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không tải được lịch mượn phòng của bạn');
+    } finally {
+      setLoadingMine(false);
+    }
+  };
+
+  const loadMyBookings = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    await fetchMyBookingsByCode(myMssv);
   };
 
   const loadCatalog = async () => {
@@ -242,16 +285,30 @@ export default function RoomBookingPage() {
     loadCatalog();
     loadBookings();
     api
-      .get<{ admin?: { username?: string; role?: string; isDelegatedStudent?: boolean; permissions?: Record<string, boolean> | null } }>('/auth/me')
+      .get<{ admin?: { username?: string; staffCode?: string | null; role?: string; isDelegatedStudent?: boolean; permissions?: Record<string, boolean> | null } }>('/auth/me')
       .then((res) => {
         const a = res?.admin;
         const role = (a?.role || '').toUpperCase();
         const isStudent = Boolean(a?.isDelegatedStudent) || role === 'SINH_VIEN';
         const isSuper = !isStudent && (a?.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'QUAN_TRI');
         setCanManageRooms(!isStudent && Boolean(isSuper || a?.permissions?.canManageRooms));
+        if (isStudent) {
+          const ownMssv = String(a?.staffCode || a?.username || '').trim();
+          if (ownMssv) {
+            setAutoStudentNo(ownMssv);
+            setMyMssv((prev) => prev || ownMssv);
+            setStudentNo((prev) => prev || ownMssv);
+          }
+        }
       })
       .catch(() => setCanManageRooms(false));
   }, []);
+
+  useEffect(() => {
+    if (tab === 'MINE' && autoStudentNo && !hasSearchedMine) {
+      void fetchMyBookingsByCode(autoStudentNo);
+    }
+  }, [tab, autoStudentNo, hasSearchedMine]);
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,52 +346,70 @@ export default function RoomBookingPage() {
   };
 
   const handleUpdateStatus = async (id: string, status: 'APPROVED' | 'REJECTED') => {
+    if (busyBookingId) return;
+    setBusyBookingId(id);
     try {
       await api.patch(`/rooms/${id}/status`, { status });
       toast.success(status === 'APPROVED' ? 'Đã duyệt lịch mượn phòng' : 'Đã từ chối lịch mượn phòng');
-      loadBookings();
+      await loadBookings();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi cập nhật trạng thái');
+    } finally {
+      setBusyBookingId(null);
     }
   };
 
   const handleDeleteBooking = async (id: string) => {
+    if (busyBookingId) return;
     if (!window.confirm('Xóa lịch đăng ký mượn phòng này?')) return;
+    setBusyBookingId(id);
     try {
       await api.delete(`/rooms/${id}`);
       toast.success('Đã xóa lịch mượn phòng');
-      loadBookings();
+      await loadBookings();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi xóa lịch');
+    } finally {
+      setBusyBookingId(null);
     }
   };
 
   const handleAddCampus = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addingCampus) return;
+    setAddingCampus(true);
     try {
       await api.post('/rooms/campuses', { name: newCampusName.trim(), address: newCampusAddr.trim() || null });
       toast.success('Đã thêm cơ sở mới');
       setNewCampusName('');
       setNewCampusAddr('');
-      loadCatalog();
+      await loadCatalog();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi thêm cơ sở');
+    } finally {
+      setAddingCampus(false);
     }
   };
 
   const handleDeleteCampus = async (c: CampusItem) => {
+    if (deletingCampusId) return;
     if (!window.confirm(`Xóa "${c.name}" và toàn bộ phòng trực thuộc?`)) return;
+    setDeletingCampusId(c.id);
     try {
       await api.delete(`/rooms/campuses/${c.id}`);
       toast.success('Đã xóa cơ sở');
-      loadCatalog();
+      await loadCatalog();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi xóa cơ sở');
+    } finally {
+      setDeletingCampusId(null);
     }
   };
 
   const handleAddRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addingRoom) return;
+    setAddingRoom(true);
     try {
       await api.post('/rooms/catalog', {
         campusId: newRoomCampusId,
@@ -343,19 +418,26 @@ export default function RoomBookingPage() {
       });
       toast.success('Đã thêm phòng mới');
       setNewRoomName('');
-      loadCatalog();
+      await loadCatalog();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi thêm phòng');
+    } finally {
+      setAddingRoom(false);
     }
   };
 
   const handleDeleteRoom = async (room: RoomItem) => {
+    if (deletingRoomId) return;
+    if (!window.confirm(`Xác nhận xóa phòng "${room.name}"?`)) return;
+    setDeletingRoomId(room.id);
     try {
       await api.delete(`/rooms/catalog/${room.id}`);
       toast.success(`Đã xóa phòng ${room.name}`);
-      loadCatalog();
+      await loadCatalog();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi xóa phòng');
+    } finally {
+      setDeletingRoomId(null);
     }
   };
 
@@ -607,13 +689,13 @@ export default function RoomBookingPage() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {loadingBookings ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                    <td colSpan={canManageRooms ? 6 : 5} className="py-8 text-center text-slate-400">
                       Đang tải dữ liệu...
                     </td>
                   </tr>
                 ) : bookings.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                    <td colSpan={canManageRooms ? 6 : 5} className="py-8 text-center text-slate-400">
                       Chưa có lịch đăng ký mượn phòng nào.
                     </td>
                   </tr>
@@ -645,8 +727,10 @@ export default function RoomBookingPage() {
                           <div className="inline-flex items-center gap-1">
                             {b.status !== 'APPROVED' && (
                               <button
+                                type="button"
+                                disabled={busyBookingId === b.id}
                                 onClick={() => handleUpdateStatus(b.id, 'APPROVED')}
-                                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+                                className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 disabled:opacity-40"
                                 title="Duyệt"
                               >
                                 <CheckCircle2 className="w-4 h-4" />
@@ -654,16 +738,20 @@ export default function RoomBookingPage() {
                             )}
                             {b.status !== 'REJECTED' && (
                               <button
+                                type="button"
+                                disabled={busyBookingId === b.id}
                                 onClick={() => handleUpdateStatus(b.id, 'REJECTED')}
-                                className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50"
+                                className="p-1.5 rounded-lg text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 disabled:opacity-40"
                                 title="Từ chối"
                               >
                                 <XCircle className="w-4 h-4" />
                               </button>
                             )}
                             <button
+                              type="button"
+                              disabled={busyBookingId === b.id}
                               onClick={() => handleDeleteBooking(b.id)}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                              className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-40"
                               title="Xóa"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -683,7 +771,7 @@ export default function RoomBookingPage() {
       {/* TAB 3: MINE */}
       {tab === 'MINE' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-xs">
-          <div className="flex flex-wrap gap-2">
+          <form onSubmit={loadMyBookings} className="flex flex-wrap gap-2">
             <input
               value={myMssv}
               onChange={(e) => setMyMssv(e.target.value)}
@@ -691,24 +779,28 @@ export default function RoomBookingPage() {
               className={`${INPUT_CLS} max-w-sm`}
             />
             <button
-              type="button"
-              onClick={() => loadBookings({ studentNo: myMssv.trim(), fromDate: '', toDate: '', campus: '', unitName: '' })}
-              className="px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold"
+              type="submit"
+              disabled={loadingMine}
+              className="px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50"
             >
-              Tra cứu
+              {loadingMine ? 'Đang tra cứu...' : 'Tra cứu'}
             </button>
-          </div>
+          </form>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {bookings.length === 0 ? (
+            {loadingMine ? (
+              <div className="py-6 text-center text-slate-400">Đang tải danh sách đăng ký...</div>
+            ) : !hasSearchedMine ? (
+              <div className="py-6 text-center text-slate-400">Nhập MSSV hoặc Mã cán bộ rồi bấm Tra cứu để xem lịch đăng ký của bạn.</div>
+            ) : myBookings.length === 0 ? (
               <div className="py-6 text-center text-slate-400">Không có đăng ký nào khớp.</div>
             ) : (
-              bookings.map((b) => (
+              myBookings.map((b) => (
                 <div key={b.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-slate-900 dark:text-white">
                       {b.roomName} — {b.campus}
                     </div>
-                    <div className="text-slate-500 mt-0.5">
+                    <div className="text-slate-500 dark:text-slate-400 mt-0.5">
                       {formatDateVN(b.bookingDate)} ({b.startTime} - {b.endTime}) • {b.purpose}
                     </div>
                   </div>
@@ -749,9 +841,10 @@ export default function RoomBookingPage() {
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold"
+                disabled={addingCampus}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50"
               >
-                <Plus className="w-3.5 h-3.5" /> Thêm cơ sở
+                <Plus className="w-3.5 h-3.5" /> {addingCampus ? 'Đang thêm...' : 'Thêm cơ sở'}
               </button>
             </form>
 
@@ -794,10 +887,10 @@ export default function RoomBookingPage() {
               </div>
               <button
                 type="submit"
-                disabled={campuses.length === 0}
+                disabled={campuses.length === 0 || addingRoom}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold disabled:opacity-50"
               >
-                <Plus className="w-3.5 h-3.5" /> Thêm phòng
+                <Plus className="w-3.5 h-3.5" /> {addingRoom ? 'Đang thêm...' : 'Thêm phòng'}
               </button>
             </form>
           </div>
@@ -816,8 +909,10 @@ export default function RoomBookingPage() {
                       {c.address && <div className="text-[11px] text-slate-500 mt-0.5">{c.address}</div>}
                     </div>
                     <button
+                      type="button"
+                      disabled={deletingCampusId === c.id}
                       onClick={() => handleDeleteCampus(c)}
-                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 shrink-0"
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 shrink-0 disabled:opacity-40"
                       title="Xóa cơ sở"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -834,8 +929,10 @@ export default function RoomBookingPage() {
                         >
                           {r.name} ({r.capacity})
                           <button
+                            type="button"
+                            disabled={deletingRoomId === r.id}
                             onClick={() => handleDeleteRoom(r)}
-                            className="text-slate-400 hover:text-rose-600"
+                            className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-40"
                             title="Xóa phòng"
                           >
                             ×

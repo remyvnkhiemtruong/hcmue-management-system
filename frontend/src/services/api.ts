@@ -33,7 +33,15 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
     return (await res.blob()) as unknown as T;
   }
 
-  const data = await res.json();
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    throw new ApiError(
+      res.ok ? 'Phản hồi máy chủ không hợp lệ' : `Lỗi máy chủ (${res.status})`,
+      res.status
+    );
+  }
   if (!res.ok) {
     throw new ApiError(data?.message || `Lỗi máy chủ (${res.status})`, res.status, data);
   }

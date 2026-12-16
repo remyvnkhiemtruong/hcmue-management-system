@@ -45,7 +45,7 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
                 className={
                   pathname === item.path
                     ? 'text-[#1e3a5f] dark:text-sky-400 font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f]'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] dark:hover:text-sky-400'
                 }
               >
                 {item.label}
@@ -58,7 +58,7 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
         <div className="space-y-1 border-b border-slate-200 dark:border-slate-800 pb-4">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{title}</h1>
-          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
         {children}
       </main>

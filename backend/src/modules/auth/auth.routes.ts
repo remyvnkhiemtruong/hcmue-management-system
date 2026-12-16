@@ -8,6 +8,7 @@ import { prisma } from '../../utils/prisma';
 import { getSessionSecret, studentSelfPermissions, STUDENT_PERMISSION_KEYS, requireAccount, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
 import { normalizeStudentNo } from '../../utils/normalize';
+import { parsePagination } from '../../utils/pagination';
 
 const router = Router();
 const STUDENT_COOKIE_NAME = 'hcmue_student_session';
@@ -19,7 +20,7 @@ const loginSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự'),
+  newPassword: z.string().trim().min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự'),
 });
 
 router.post('/login', async (req, res) => {
@@ -78,6 +79,8 @@ router.post('/login', async (req, res) => {
         id: admin.id,
         username: admin.username,
         role: admin.role,
+        permissions: (admin.permissions as Record<string, boolean> | null) || null,
+        department: admin.department,
         fullName: admin.fullName,
         mustChangePassword: admin.mustChangePassword,
       },
@@ -94,12 +97,9 @@ router.post('/login', async (req, res) => {
       return;
     }
     const rawPw = password.trim();
-    const staffUname = String((student.permissions as Record<string, unknown> | null)?.staffUsername || '').toLowerCase();
     const valid = student.passwordHash
       ? await bcrypt.compare(rawPw, student.passwordHash)
-      : rawPw === student.studentNoNormalized ||
-        rawPw === student.studentNo ||
-        (Boolean(staffUname) && rawPw.toLowerCase() === staffUname);
+      : rawPw === student.studentNoNormalized || rawPw === student.studentNo;
 
     if (!valid) {
       res.status(401).json({ success: false, message: 'Tên đăng nhập hoặc mật khẩu không đúng' });
@@ -109,7 +109,7 @@ router.post('/login', async (req, res) => {
     const token = jwt.sign(
       { sub: student.id, studentNo: student.studentNo, role: 'STUDENT' },
       getSessionSecret(),
-      { expiresIn: '24h' }
+      { algorithm: 'HS256', expiresIn: '24h' }
     );
     const delegatedToken = signAdminToken({ id: student.id, username: student.studentNo, role: 'DELEGATED_STUDENT' });
     res.cookie(SESSION_COOKIE_NAME, delegatedToken, {
@@ -152,7 +152,9 @@ router.post('/login', async (req, res) => {
 
 router.post('/logout', requireAccount, async (req, res) => {
   const isProd = process.env.NODE_ENV === 'production';
-  res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
+  const cookieOpts = { httpOnly: true, secure: isProd, sameSite: 'lax' as const, path: '/' };
+  res.clearCookie(SESSION_COOKIE_NAME, cookieOpts);
+  res.clearCookie(STUDENT_COOKIE_NAME, cookieOpts);
   await recordAuditLog({
     adminId: req.admin!.id,
     action: 'ADMIN_LOGOUT',
@@ -178,22 +180,22 @@ const updateProfileSchema = z.object({
   phone: z.string().max(30).nullable().optional(),
 });
 
-router.patch('/profile', requireAccount, async (req, res) => {
-  const parsed = updateProfileSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
-    return;
-  }
+const updateStudentProfileSchema = z.object({
+  phone: z.string().max(30).nullable().optional(),
+});
 
-  const d = parsed.data;
+router.patch('/profile', requireAccount, async (req, res) => {
   if (req.admin!.isDelegatedStudent) {
+    const parsedStudent = updateStudentProfileSchema.safeParse(req.body);
+    if (!parsedStudent.success) {
+      res.status(400).json({ success: false, message: parsedStudent.error.errors[0]?.message || 'Số điện thoại không hợp lệ' });
+      return;
+    }
+    const nextPhone = parsedStudent.data.phone !== undefined ? parsedStudent.data.phone?.trim() || null : undefined;
     const updatedStudent = await prisma.student.update({
       where: { id: req.admin!.id },
       data: {
-        fullName: d.fullName.trim(),
-        position: d.position?.trim() || null,
-        department: d.department?.trim() || null,
-        phone: d.phone?.trim() || null,
+        ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
       },
       select: {
         id: true,
@@ -207,8 +209,14 @@ router.patch('/profile', requireAccount, async (req, res) => {
         passwordHash: true,
       },
     });
-    const { canManageRooms: _omitProfileRm, ...safeProfilePerms } =
-      ((updatedStudent.permissions as Record<string, boolean>) || {});
+    const safeProfilePerms = studentSelfPermissions(updatedStudent.permissions);
+    await recordAuditLog({
+      adminId: req.admin!.id,
+      action: 'STUDENT_PROFILE_UPDATE',
+      targetType: 'STUDENT',
+      targetId: updatedStudent.id,
+      newValue: { phone: updatedStudent.phone },
+    });
     res.json({
       success: true,
       message: 'Đã cập nhật thông tin tài khoản',
@@ -230,6 +238,13 @@ router.patch('/profile', requireAccount, async (req, res) => {
     return;
   }
 
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
+    return;
+  }
+
+  const d = parsed.data;
   const updated = await prisma.admin.update({
     where: { id: req.admin!.id },
     data: {
@@ -243,6 +258,8 @@ router.patch('/profile', requireAccount, async (req, res) => {
     select: {
       id: true,
       username: true,
+      role: true,
+      permissions: true,
       fullName: true,
       staffCode: true,
       position: true,
@@ -279,6 +296,10 @@ router.post('/change-password', requireAccount, async (req, res) => {
     }
     const curPw = parsed.data.currentPassword.trim();
     const newPw = parsed.data.newPassword.trim();
+    if (newPw.length < 8) {
+      res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 8 ký tự' });
+      return;
+    }
     const valid = student.passwordHash
       ? await bcrypt.compare(curPw, student.passwordHash)
       : curPw === student.studentNoNormalized || curPw === student.studentNo;
@@ -354,7 +375,7 @@ router.get('/admins', requireAdmin, requireSuperAdmin, async (_req, res) => {
 
 const createAdminSchema = z.object({
   username: z.string().min(3, 'Tên đăng nhập tối thiểu 3 ký tự').max(50),
-  password: z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự'),
+  password: z.string().trim().min(6, 'Mật khẩu tối thiểu 6 ký tự'),
   role: z.string().default('PHONG_CHUC_NANG'),
   permissions: z.record(z.boolean()).optional(),
   fullName: z.string().min(1, 'Vui lòng nhập họ và tên'),
@@ -410,13 +431,31 @@ router.post('/admins', requireAdmin, requireSuperAdmin, async (req, res) => {
   res.status(201).json({ success: true, message: 'Đã tạo tài khoản Admin mới', data: created });
 });
 
+const updateAdminAccountSchema = z.object({
+  isActive: z.boolean().optional(),
+  newPassword: z.preprocess(
+    (val) => (val === '' || val === null ? undefined : val),
+    z.string().trim().min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự').optional()
+  ),
+});
+
 router.patch('/admins/:id', requireAdmin, requireSuperAdmin, async (req, res) => {
   const id = String(req.params.id);
-  const { isActive, newPassword } = req.body || {};
+  const parsed = updateAdminAccountSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Dữ liệu không hợp lệ' });
+    return;
+  }
+  const { isActive, newPassword } = parsed.data;
 
   const target = await prisma.admin.findUnique({ where: { id }, select: { username: true } });
   if (!target) {
     res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản Admin' });
+    return;
+  }
+
+  if (target.username === 'admin' && req.admin!.username !== 'admin') {
+    res.status(403).json({ success: false, message: 'Chỉ tài khoản Admin gốc mới được phép chỉnh sửa tài khoản này' });
     return;
   }
 
@@ -431,9 +470,9 @@ router.patch('/admins/:id', requireAdmin, requireSuperAdmin, async (req, res) =>
   }
 
   const data: Record<string, unknown> = {};
-  if (isActive !== undefined) data.isActive = Boolean(isActive);
-  if (newPassword && String(newPassword).length >= 6) {
-    data.passwordHash = await bcrypt.hash(String(newPassword), 12);
+  if (isActive !== undefined) data.isActive = isActive;
+  if (newPassword !== undefined) {
+    data.passwordHash = await bcrypt.hash(newPassword, 12);
     data.mustChangePassword = true;
   }
 
@@ -474,8 +513,7 @@ router.delete('/admins/:id', requireAdmin, requireSuperAdmin, async (req, res) =
 });
 
 router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res) => {
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+  const { page, limit, skip } = parsePagination(req.query, { page: 1, limit: 25, maxLimit: 100 });
   const search = String(req.query.search || '').trim();
   const personType = 'SINH_VIEN';
 
@@ -492,7 +530,7 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
     prisma.student.count({ where }),
     prisma.student.findMany({
       where,
-      skip: (page - 1) * limit,
+      skip,
       take: limit,
       orderBy: [{ stt: 'asc' }, { studentNo: 'asc' }],
       select: {
@@ -543,10 +581,13 @@ router.patch('/student-accounts/:id/permissions', requireAdmin, requireSuperAdmi
     res.status(400).json({ success: false, message: 'Có quyền không hợp lệ cho tài khoản sinh viên' });
     return;
   }
-  const { canBookRoom: _old, canInputHealthCheckup: _health, canCreateActivity: _activity,
-    canManageAttendance: _attendance, canManageVolunteer: _volunteer, canManageRooms: _rooms,
-    ...current } = (existing.permissions || {}) as Record<string, Prisma.InputJsonValue>;
-  const mergedPermissions = { ...current, ...studentSelfPermissions(input.data) };
+  const existingPerms = (
+    existing.permissions && typeof existing.permissions === 'object' ? existing.permissions : {}
+  ) as Record<string, Prisma.InputJsonValue>;
+  const mergedPermissions: Record<string, Prisma.InputJsonValue> = {
+    ...(existingPerms.isLocked === true ? { isLocked: true } : {}),
+    ...studentSelfPermissions(input.data),
+  };
   const updated = await prisma.student.update({
     where: { id },
     data: { permissions: mergedPermissions },
@@ -593,9 +634,18 @@ router.patch('/student-accounts/:id/lock', requireAdmin, requireSuperAdmin, asyn
 });
 
 router.post('/student-accounts/:id/reset-password', requireAdmin, requireSuperAdmin, async (req, res) => {
-  await prisma.student.update({
-    where: { id: String(req.params.id) },
+  const id = String(req.params.id);
+  const updated = await prisma.student.update({
+    where: { id },
     data: { passwordHash: null },
+    select: { id: true, studentNo: true },
+  });
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: 'STUDENT_PASSWORD_RESET',
+    targetType: 'STUDENT',
+    targetId: updated.id,
+    newValue: { studentNo: updated.studentNo },
   });
   res.json({ success: true, message: 'Đã đặt lại mật khẩu sinh viên về mặc định (MSSV)' });
 });
@@ -618,6 +668,11 @@ router.post('/student/login', async (req, res) => {
     return;
   }
 
+  if ((student.permissions as Record<string, unknown> | null)?.isLocked === true) {
+    res.status(403).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa. Vui lòng liên hệ quản trị viên.' });
+    return;
+  }
+
   const rawPw = String(password).trim();
   let valid = false;
   if (student.passwordHash) {
@@ -633,12 +688,15 @@ router.post('/student/login', async (req, res) => {
   }
 
   const token = jwt.sign({ sub: student.id, studentNo: student.studentNo, role: 'STUDENT' }, getSessionSecret(), {
+    algorithm: 'HS256',
     expiresIn: '24h',
   });
 
+  const isProd = process.env.NODE_ENV === 'production';
+  res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
   res.cookie(STUDENT_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isProd,
     sameSite: 'lax',
     maxAge: 24 * 60 * 60 * 1000,
     path: '/',
@@ -659,7 +717,9 @@ router.post('/student/login', async (req, res) => {
 
 router.post('/student/logout', (_req, res) => {
   const isProd = process.env.NODE_ENV === 'production';
-  res.clearCookie(STUDENT_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
+  const cookieOpts = { httpOnly: true, secure: isProd, sameSite: 'lax' as const, path: '/' };
+  res.clearCookie(SESSION_COOKIE_NAME, cookieOpts);
+  res.clearCookie(STUDENT_COOKIE_NAME, cookieOpts);
   res.json({ success: true });
 });
 
@@ -669,69 +729,78 @@ router.get('/student/me', async (req, res) => {
     res.status(401).json({ success: false, message: 'Chưa đăng nhập sinh viên' });
     return;
   }
+  let payload: { sub: string; role: string };
   try {
-    const payload = jwt.verify(token, getSessionSecret()) as { sub: string; role: string };
-    if (payload.role !== 'STUDENT') throw new Error('Invalid role');
-
-    const student = await prisma.student.findUnique({ where: { id: payload.sub } });
-    if (!student || (student.permissions as Record<string, unknown> | null)?.isLocked === true) {
-      res.status(401).json({ success: false, message: 'Không tìm thấy sinh viên' });
-      return;
-    }
-
-    const volunteerLookupEnabled = await SettingsService.getBool(VOLUNTEER_LOOKUP_SETTING, true);
-    const [volunteerRecords, registrations, shiftRegs] = await Promise.all([
-      volunteerLookupEnabled ? prisma.volunteerRecord.findMany({
-        where: { studentId: student.id, status: 'APPROVED' },
-        orderBy: [{ activityDate: 'desc' }, { createdAt: 'desc' }],
-      }) : Promise.resolve([]),
-      prisma.activityRegistration.findMany({
-        where: { studentId: student.id },
-        include: { activity: { select: { id: true, name: true, activityDate: true, volunteerDays: true, status: true } } },
-        orderBy: { registrationTime: 'desc' },
-      }),
-      prisma.activityShiftRegistration.findMany({
-        where: { studentId: student.id },
-        include: { shift: true, activity: { select: { id: true, name: true, volunteerDays: true, status: true } } },
-        orderBy: { registeredAt: 'desc' },
-      }),
-    ]);
-
-    const totalVolunteerDays = Number(
-      volunteerRecords.reduce((s, r) => s + Number(r.volunteerDays), 0).toFixed(2)
-    );
-
-    res.json({
-      success: true,
-      student: {
-        id: student.id,
-        studentNo: student.studentNo,
-        fullName: student.fullName,
-        department: student.department,
-        cohort: student.cohort,
-        hasRfid: Boolean(student.rfid),
-        hasCustomPassword: Boolean(student.passwordHash),
-      },
-      volunteerLookupEnabled,
-      totalVolunteerDays,
-      volunteerRecords: volunteerRecords.map((r) => ({ ...r, volunteerDays: Number(r.volunteerDays) })),
-      registrations: registrations.map((r) => ({
-        ...r,
-        activity: { ...r.activity, volunteerDays: Number(r.activity.volunteerDays) },
-      })),
-      shiftRegistrations: shiftRegs.map((sr) => ({
-        id: sr.id,
-        activityName: sr.activity.name,
-        canCancel: sr.activity.status === 'REGISTRATION_OPEN',
-        shiftDate: sr.shift.shiftDate,
-        dayOfWeek: sr.shift.dayOfWeek,
-        sessionLabel: sr.shift.sessionLabel,
-        timeRange: sr.shift.timeRange,
-      })),
-    });
+    payload = jwt.verify(token, getSessionSecret(), { algorithms: ['HS256'] }) as { sub: string; role: string };
+    if (payload.role !== 'STUDENT' || !payload.sub) throw new Error('Invalid role');
   } catch {
     res.status(401).json({ success: false, message: 'Phiên đăng nhập sinh viên đã hết hạn' });
+    return;
   }
+
+  const student = await prisma.student.findUnique({ where: { id: payload.sub } });
+  if (!student || (student.permissions as Record<string, unknown> | null)?.isLocked === true) {
+    res.status(401).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    return;
+  }
+
+  const volunteerLookupEnabled = await SettingsService.getBool(VOLUNTEER_LOOKUP_SETTING, true);
+  const [volunteerRecords, registrations, shiftRegs] = await Promise.all([
+    volunteerLookupEnabled
+      ? prisma.volunteerRecord.findMany({
+          where: { studentId: student.id, status: 'APPROVED' },
+          orderBy: [{ activityDate: 'desc' }, { createdAt: 'desc' }],
+        })
+      : Promise.resolve([]),
+    prisma.activityRegistration.findMany({
+      where: { studentId: student.id },
+      include: { activity: { select: { id: true, name: true, activityDate: true, volunteerDays: true, status: true } } },
+      orderBy: { registrationTime: 'desc' },
+    }),
+    prisma.activityShiftRegistration.findMany({
+      where: { studentId: student.id },
+      include: { shift: true, activity: { select: { id: true, name: true, volunteerDays: true, status: true } } },
+      orderBy: { registeredAt: 'desc' },
+    }),
+  ]);
+
+  const totalVolunteerDays = Number(
+    volunteerRecords.reduce((s, r) => s + Number(r.volunteerDays), 0).toFixed(2)
+  );
+
+  res.json({
+    success: true,
+    student: {
+      id: student.id,
+      studentNo: student.studentNo,
+      fullName: student.fullName,
+      department: student.department,
+      cohort: student.cohort,
+      hasRfid: Boolean(student.rfid),
+      hasCustomPassword: Boolean(student.passwordHash),
+    },
+    volunteerLookupEnabled,
+    totalVolunteerDays,
+    volunteerRecords: volunteerRecords.map((r) => ({ ...r, volunteerDays: Number(r.volunteerDays) })),
+    registrations: registrations.map((r) => ({
+      ...r,
+      activity: { ...r.activity, volunteerDays: Number(r.activity.volunteerDays) },
+    })),
+    shiftRegistrations: shiftRegs.map((sr) => ({
+      id: sr.id,
+      activityName: sr.activity.name,
+      canCancel: sr.activity.status === 'REGISTRATION_OPEN',
+      shiftDate: sr.shift.shiftDate,
+      dayOfWeek: sr.shift.dayOfWeek,
+      sessionLabel: sr.shift.sessionLabel,
+      timeRange: sr.shift.timeRange,
+    })),
+  });
+});
+
+const studentChangePasswordSchema = z.object({
+  currentPassword: z.string().trim().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
+  newPassword: z.string().trim().min(6, 'Mật khẩu mới phải có ít nhất 6 ký tự'),
 });
 
 router.post('/student/change-password', async (req, res) => {
@@ -740,49 +809,52 @@ router.post('/student/change-password', async (req, res) => {
     res.status(401).json({ success: false, message: 'Chưa đăng nhập' });
     return;
   }
-  const currentPassword = String(req.body?.currentPassword || '').trim();
-  const newPassword = String(req.body?.newPassword || '').trim();
-  if (!currentPassword) {
-    res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' });
+  const parsed = studentChangePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: parsed.error.errors[0]?.message || 'Mật khẩu không hợp lệ' });
     return;
   }
-  if (newPassword.length < 6) {
-    res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
-    return;
-  }
+  const { currentPassword, newPassword } = parsed.data;
   if (newPassword === currentPassword) {
     res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại' });
     return;
   }
+  let payload: { sub: string; role: string };
   try {
-    const payload = jwt.verify(token, getSessionSecret()) as { sub: string; role: string };
-    if (payload.role !== 'STUDENT') throw new Error('Invalid');
-
-    const student = await prisma.student.findUnique({ where: { id: payload.sub } });
-    if (!student) {
-      res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
-      return;
-    }
-
-    const validCurrent = student.passwordHash
-      ? await bcrypt.compare(currentPassword, student.passwordHash)
-      : currentPassword === student.studentNoNormalized || currentPassword === student.studentNo;
-
-    if (!validCurrent) {
-      res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
-      return;
-    }
-    if (newPassword === student.studentNo || newPassword === student.studentNoNormalized) {
-      res.status(400).json({ success: false, message: 'Mật khẩu mới không được trùng với MSSV' });
-      return;
-    }
-
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-    await prisma.student.update({ where: { id: payload.sub }, data: { passwordHash } });
-    res.json({ success: true, message: 'Đã đổi mật khẩu sinh viên thành công' });
+    payload = jwt.verify(token, getSessionSecret(), { algorithms: ['HS256'] }) as { sub: string; role: string };
+    if (payload.role !== 'STUDENT' || !payload.sub) throw new Error('Invalid');
   } catch {
     res.status(401).json({ success: false, message: 'Phiên đăng nhập không hợp lệ' });
+    return;
   }
+
+  const student = await prisma.student.findUnique({ where: { id: payload.sub } });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+    return;
+  }
+
+  if ((student.permissions as Record<string, unknown> | null)?.isLocked === true) {
+    res.status(403).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa. Vui lòng liên hệ quản trị viên.' });
+    return;
+  }
+
+  const validCurrent = student.passwordHash
+    ? await bcrypt.compare(currentPassword, student.passwordHash)
+    : currentPassword === student.studentNoNormalized || currentPassword === student.studentNo;
+
+  if (!validCurrent) {
+    res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
+    return;
+  }
+  if (newPassword === student.studentNo || newPassword === student.studentNoNormalized) {
+    res.status(400).json({ success: false, message: 'Mật khẩu mới không được trùng với MSSV' });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 12);
+  await prisma.student.update({ where: { id: payload.sub }, data: { passwordHash } });
+  res.json({ success: true, message: 'Đã đổi mật khẩu sinh viên thành công' });
 });
 
 export default router;

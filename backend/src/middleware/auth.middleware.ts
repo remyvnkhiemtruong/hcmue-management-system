@@ -59,13 +59,18 @@ export function getSessionSecret(): string {
 export function signAdminToken(admin: { id: string; username: string; role?: string }): string {
   const tokenRole = admin.role === 'DELEGATED_STUDENT' ? 'DELEGATED_STUDENT' : 'ADMIN';
   return jwt.sign({ sub: admin.id, username: admin.username, role: tokenRole }, getSessionSecret(), {
+    algorithm: 'HS256',
     expiresIn: '12h',
   });
 }
 
 export function verifyAdminToken(token: string): { sub: string; username: string; role: string } | null {
   try {
-    const payload = jwt.verify(token, getSessionSecret()) as { sub: string; username: string; role: string };
+    const payload = jwt.verify(token, getSessionSecret(), { algorithms: ['HS256'] }) as {
+      sub: string;
+      username: string;
+      role: string;
+    };
     if (payload && (payload.role === 'ADMIN' || payload.role === 'DELEGATED_STUDENT') && payload.sub) {
       return payload;
     }
@@ -81,7 +86,10 @@ export async function getSignedInStudent(req: Request) {
   let id: string | undefined;
   try {
     if (studentToken) {
-      const payload = jwt.verify(studentToken, getSessionSecret()) as { sub?: string; role?: string };
+      const payload = jwt.verify(studentToken, getSessionSecret(), { algorithms: ['HS256'] }) as {
+        sub?: string;
+        role?: string;
+      };
       if (payload.role === 'STUDENT') id = payload.sub;
     } else if (delegatedToken) {
       const payload = verifyAdminToken(delegatedToken);

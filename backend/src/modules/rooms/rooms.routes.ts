@@ -1,15 +1,39 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
 import { requireAccount, requireAdmin } from '../../middleware/auth.middleware';
 
 const router = Router();
 
+const bookingStatusSchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+});
+
+function isSuperAdminAccount(admin: NonNullable<Request['admin']>): boolean {
+  const role = (admin.role || '').toUpperCase();
+  return (
+    !admin.isDelegatedStudent &&
+    role !== 'SINH_VIEN' &&
+    (admin.username === 'admin' || role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'QUAN_TRI')
+  );
+}
+
 function requireRoomAccess(req: Request, res: Response, next: NextFunction): void {
-  if (req.admin?.isDelegatedStudent && req.admin.permissions?.canBookRoom !== true) {
-    res.status(403).json({ success: false, message: 'Tài khoản không có quyền đăng ký mượn phòng' });
+  const admin = req.admin;
+  if (!admin) {
+    res.status(401).json({ success: false, message: 'Chưa đăng nhập' });
     return;
   }
-  next();
+  if (isSuperAdminAccount(admin)) {
+    next();
+    return;
+  }
+  const perms = (admin.permissions || {}) as Record<string, boolean>;
+  if (perms.canBookRoom === true || perms.canManageRooms === true) {
+    next();
+    return;
+  }
+  res.status(403).json({ success: false, message: 'Tài khoản không có quyền đăng ký mượn phòng' });
 }
 
 function requireRoomManager(req: Request, res: Response, next: NextFunction): void {
@@ -128,22 +152,57 @@ router.get('/', requireAccount, requireRoomAccess, async (req, res) => {
   res.json({ success: true, data: bookings });
 });
 
+function extractStudentPhone(explicitPhone: unknown, requesterText: unknown, accountPhone?: string | null): string | null {
+  const cleanCandidate = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim().replace(/\s+/g, ' ');
+    if (!trimmed) return null;
+    if (/^[+0-9][0-9\s.-]{7,18}$/.test(trimmed)) return trimmed.slice(0, 20);
+    return null;
+  };
+
+  const fromExplicit = cleanCandidate(explicitPhone);
+  if (fromExplicit) return fromExplicit;
+
+  if (typeof requesterText === 'string') {
+    const match = requesterText.match(/(?:\+?84|0)(?:[\s.-]?\d){8,10}\b/);
+    if (match) return match[0].trim().replace(/\s+/g, ' ').slice(0, 20);
+  }
+
+  return cleanCandidate(accountPhone);
+}
+
 router.post('/', requireAccount, requireRoomAccess, async (req, res) => {
-  const { campus, roomName, bookingDate, startTime, endTime, unitName, requester, studentNo, purpose } = req.body || {};
-  if (!campus || !roomName || !bookingDate || !startTime || !endTime || !requester || !purpose) {
+  const { campus, roomName, bookingDate, startTime, endTime, unitName, requester, studentNo, purpose, phone } = req.body || {};
+  const requesterProvided = req.admin?.isDelegatedStudent ? true : Boolean(requester && String(requester).trim());
+  if (!campus || !roomName || !bookingDate || !startTime || !endTime || !requesterProvided || !purpose) {
     res.status(400).json({ success: false, message: 'Vui lòng nhập đầy đủ thông tin đăng ký mượn phòng' });
     return;
+  }
+
+  const parsedBookingDate = new Date(bookingDate);
+  if (Number.isNaN(parsedBookingDate.getTime())) {
+    res.status(400).json({ success: false, message: 'Ngày mượn phòng không hợp lệ' });
+    return;
+  }
+
+  let resolvedRequester: string;
+  if (req.admin?.isDelegatedStudent) {
+    const contactPhone = extractStudentPhone(phone, requester, req.admin.phone);
+    resolvedRequester = contactPhone ? `${req.admin.fullName} (${contactPhone})` : req.admin.fullName;
+  } else {
+    resolvedRequester = String(requester).trim();
   }
 
   const created = await prisma.roomBooking.create({
     data: {
       campus: String(campus).trim(),
       roomName: String(roomName).trim(),
-      bookingDate: new Date(bookingDate),
+      bookingDate: parsedBookingDate,
       startTime: String(startTime).trim(),
       endTime: String(endTime).trim(),
       unitName: unitName ? String(unitName).trim() : null,
-      requester: req.admin?.isDelegatedStudent ? req.admin.fullName : String(requester).trim(),
+      requester: resolvedRequester,
       studentNo: req.admin?.isDelegatedStudent ? req.admin.username : studentNo ? String(studentNo).trim() : null,
       purpose: String(purpose).trim(),
       status: 'PENDING',
@@ -154,10 +213,14 @@ router.post('/', requireAccount, requireRoomAccess, async (req, res) => {
 });
 
 router.patch('/:id/status', requireAdmin, requireRoomManager, async (req, res) => {
-  const status = String(req.body?.status || 'APPROVED');
+  const parsed = bookingStatusSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: 'Trạng thái duyệt phòng không hợp lệ (PENDING, APPROVED hoặc REJECTED)' });
+    return;
+  }
   const updated = await prisma.roomBooking.update({
     where: { id: String(req.params.id) },
-    data: { status },
+    data: { status: parsed.data.status },
   });
   res.json({ success: true, data: updated });
 });

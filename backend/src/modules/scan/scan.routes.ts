@@ -9,6 +9,7 @@ const requireAttendanceScan = requirePermissionOrDevice('canManageAttendance');
 const BLOCKED_ATTENDANCE_STATUSES = new Set([
   'MISSING_CHECK_IN',
   'ROUND_CLOSED',
+  'ROUND_NOT_FOUND',
   'SESSION_CLOSED',
   'NOT_REGISTERED',
   'SESSION_NOT_FOUND',

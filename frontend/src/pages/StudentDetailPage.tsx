@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useOutletContext } from 'react-router-dom';
 import { ArrowLeft, CalendarCheck, Award, Save } from 'lucide-react';
+import type { AdminOutletContext } from '../layouts/AdminLayout';
 import { api } from '../services/api';
 import { formatDateTimeVN, formatDateVN, vnLabel, dobToDateInput, dateInputToDob } from '../utils/format';
 import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
 
 export default function StudentDetailPage() {
+  const outlet = useOutletContext<AdminOutletContext | null>();
+  const canEditStudents = Boolean(
+    outlet?.isSuperAdmin || outlet?.admin?.permissions?.canManageAttendance
+  );
   const { studentNo } = useParams<{ studentNo: string }>();
   const [student, setStudent] = useState<any>(null);
   const [tab, setTab] = useState<'INFO' | 'RFID' | 'ATTENDANCE' | 'VOLUNTEER'>('INFO');
@@ -18,6 +23,7 @@ export default function StudentDetailPage() {
   const [saving, setSaving] = useState(false);
   const [photoOk, setPhotoOk] = useState(true);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
+  const [dobTouched, setDobTouched] = useState(false);
   const [editForm, setEditForm] = useState({
     dob: '',
     gender: '',
@@ -31,8 +37,16 @@ export default function StudentDetailPage() {
 
   useEffect(() => {
     if (!studentNo) return;
+    let active = true;
     setLoading(true);
     setError(null);
+    setStudent(null);
+    setPhotoOk(true);
+    setShowPhotoModal(false);
+    setDobTouched(false);
+    setRfidHistory([]);
+    setAttendance([]);
+    setVolunteer([]);
     const enc = encodeURIComponent(studentNo);
     Promise.allSettled([
       api.get(`/students/${enc}`),
@@ -40,6 +54,7 @@ export default function StudentDetailPage() {
       api.get(`/students/${enc}/attendance`),
       api.get(`/students/${enc}/volunteer`),
     ]).then(([stRes, rfidRes, attRes, volRes]) => {
+      if (!active) return;
       if (stRes.status === 'fulfilled' && stRes.value?.data) {
         const d = stRes.value.data;
         setStudent(d);
@@ -61,16 +76,27 @@ export default function StudentDetailPage() {
       if (volRes.status === 'fulfilled') setVolunteer(volRes.value?.data || []);
       setLoading(false);
     });
+    return () => {
+      active = false;
+    };
   }, [studentNo]);
 
   const handleSaveInfo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentNo) return;
+    if (!studentNo || !canEditStudents) return;
     setSaving(true);
     try {
-      const { cardNumber: _cn, cardIssuedDate: _cid, qrBarcode: _qr, ...allowedPayload } = editForm;
+      const { cardNumber: _cn, cardIssuedDate: _cid, qrBarcode: _qr, dob, ...rest } = editForm;
+      const allowedPayload: Record<string, any> = { ...rest };
+      const parsedDob = dobToDateInput(dob);
+      if (dobTouched) {
+        allowedPayload.dob = dob;
+      } else if (parsedDob) {
+        allowedPayload.dob = dob;
+      }
       const res = await api.patch(`/students/${encodeURIComponent(studentNo)}`, allowedPayload);
       setStudent((prev: any) => ({ ...prev, ...res.data }));
+      setDobTouched(false);
       toast.success('Đã cập nhật thông tin sinh viên');
     } catch (err: any) {
       toast.error(err?.message || 'Không thể cập nhật thông tin');
@@ -189,33 +215,82 @@ export default function StudentDetailPage() {
             </div>
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Số CCCD</label>
-                <input value={editForm.cccd} onChange={(e) => setEditForm({ ...editForm, cccd: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Số điện thoại</label>
-                <input value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Ngày sinh</label>
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Số CCCD</label>
                 <input
-                  type="date"
-                  value={dobToDateInput(editForm.dob)}
-                  onChange={(e) => setEditForm({ ...editForm, dob: dateInputToDob(e.target.value) })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  value={editForm.cccd}
+                  disabled={!canEditStudents}
+                  onChange={(e) => setEditForm({ ...editForm, cccd: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-mono ${
+                    canEditStudents
+                      ? 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                      : 'bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  }`}
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Giới tính</label>
-                <select value={editForm.gender} onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Số điện thoại</label>
+                <input
+                  value={editForm.phone}
+                  disabled={!canEditStudents}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-mono ${
+                    canEditStudents
+                      ? 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                      : 'bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  }`}
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Ngày sinh</label>
+                <input
+                  type="date"
+                  disabled={!canEditStudents}
+                  value={dobToDateInput(editForm.dob)}
+                  onChange={(e) => {
+                    setDobTouched(true);
+                    setEditForm({ ...editForm, dob: dateInputToDob(e.target.value) });
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 ${
+                    canEditStudents
+                      ? 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                      : 'bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  }`}
+                />
+                {!dobTouched && editForm.dob && !dobToDateInput(editForm.dob) && (
+                  <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                    Giá trị hiện tại không đúng định dạng ngày: {editForm.dob} (giữ nguyên nếu không chọn lại)
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Giới tính</label>
+                <select
+                  value={editForm.gender}
+                  disabled={!canEditStudents}
+                  onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 ${
+                    canEditStudents
+                      ? 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                      : 'bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  }`}
+                >
                   <option value="">— Chọn giới tính —</option>
                   <option value="Nam">Nam</option>
                   <option value="Nữ">Nữ</option>
                 </select>
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Dân tộc</label>
-                <select value={editForm.ethnicity} onChange={(e) => setEditForm({ ...editForm, ethnicity: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Dân tộc</label>
+                <select
+                  value={editForm.ethnicity}
+                  disabled={!canEditStudents}
+                  onChange={(e) => setEditForm({ ...editForm, ethnicity: e.target.value })}
+                  className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 ${
+                    canEditStudents
+                      ? 'bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                      : 'bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  }`}
+                >
                   <option value="">— Chọn dân tộc —</option>
                   {VN_ETHNICITIES.map((eth) => (
                     <option key={eth} value={eth}>{eth}</option>
@@ -226,23 +301,25 @@ export default function StudentDetailPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Mã QR</label>
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Mã QR</label>
                 <input value={editForm.qrBarcode || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Số thẻ</label>
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Số thẻ</label>
                 <input value={editForm.cardNumber || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Ngày cấp thẻ</label>
+                <label className="block text-slate-500 dark:text-slate-400 mb-1 font-semibold">Ngày cấp thẻ</label>
                 <input value={editForm.cardIssuedDate || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
             </div>
-            <div className="flex justify-end">
-              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50">
-                <Save className="w-4 h-4" /> {saving ? 'Đang lưu...' : 'Lưu thông tin cá nhân'}
-              </button>
-            </div>
+            {canEditStudents && (
+              <div className="flex justify-end">
+                <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50">
+                  <Save className="w-4 h-4" /> {saving ? 'Đang lưu...' : 'Lưu thông tin cá nhân'}
+                </button>
+              </div>
+            )}
           </form>
         )}
 

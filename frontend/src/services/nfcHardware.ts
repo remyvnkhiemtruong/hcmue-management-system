@@ -1,6 +1,6 @@
 import { normalizeWebNfcUid } from '../utils/format';
 
-export type NfcSourceKind = 'ACR1252_WEBUSB' | 'ACR1252_BRIDGE' | 'WEB_NFC_ANDROID' | 'IOS_CALLBACK';
+export type NfcSourceKind = 'ACR1252_WEBUSB' | 'ACR1252_BRIDGE' | 'WEB_NFC_ANDROID' | 'URL_CALLBACK';
 export type QrSourceKind = 'KAW_QR_HID' | 'KAW_QR_SERIAL' | 'KAW_QR_BRIDGE';
 
 export interface NfcReaderCallbacks {
@@ -58,25 +58,8 @@ export function looksLikeQrPayload(raw: string): boolean {
 }
 
 /**
- * Build custom URL scheme to trigger the native HCMUE NFC iOS CoreNFC companion app
- * and bounce back to the exact current Safari page with ?nfcUid=<HEX_UID>
- */
-export function buildIosNfcAppUrl(extra?: { sessionId?: string; roundId?: string }): string {
-  const url = new URL(window.location.href);
-  url.searchParams.delete('nfcUid');
-  url.searchParams.delete('uid');
-  if (extra?.sessionId) url.searchParams.set('sessionId', extra.sessionId);
-  if (extra?.roundId) url.searchParams.set('roundId', extra.roundId);
-
-  const params = new URLSearchParams({ callback: url.toString() });
-  if (extra?.sessionId) params.set('sessionId', extra.sessionId);
-  if (extra?.roundId) params.set('roundId', extra.roundId);
-  return `hcmue-nfc://scan?${params.toString()}`;
-}
-
-/**
- * Read ?nfcUid= or ?uid= from URL (returned from iOS CoreNFC app or Apple Shortcuts / NFC Tools)
- * and clean the query param from history so page reload does not re-trigger.
+ * Read ?nfcUid= or ?uid= from URL query parameters and clean the query param
+ * from history so a page reload does not re-trigger the scan.
  */
 export function consumeNfcUidFromUrl(): string | null {
   if (typeof window === 'undefined') return null;

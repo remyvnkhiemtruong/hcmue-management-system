@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Lock, User, Eye, EyeOff } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
@@ -21,8 +21,12 @@ export default function LoginPage() {
         password,
       });
       toast.success('Đăng nhập thành công');
-      const returnTo = location.state?.returnTo;
-      const internal = typeof returnTo === 'string' && /^\/(?:admin(?:\/|$)|scan$|mobile-scan$|student$|portal$|health-(?:board|ranking)$|(?:shift-)?register\/[\w-]+$|volunteer-lookup$|rooms$)/.test(returnTo);
+      const returnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+      const internal =
+        typeof returnTo === 'string' &&
+        /^\/(?:admin(?:\/[^?#]*)?|scan|mobile-scan|student|portal|(?:shift-)?register\/[\w-]+|volunteer-lookup|rooms)(?:\?[^#]*)?$/.test(
+          returnTo
+        );
       navigate(internal ? returnTo : res.redirectTo || '/admin', { replace: true });
     } catch (err: any) {
       toast.error(err?.message || 'Tên đăng nhập hoặc mật khẩu không đúng');
@@ -46,33 +50,47 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor="login-username"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
               Tên đăng nhập
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                id="login-username"
+                name="username"
                 type="text"
+                autoComplete="username"
+                placeholder="Nhập MSSV hoặc tên đăng nhập..."
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:border-[#1e3a5f] outline-none"
+                className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:border-[#1e3a5f] dark:focus:border-sky-400 outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
               Mật khẩu
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                id="login-password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="Nhập mật khẩu..."
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:border-[#1e3a5f] outline-none"
+                className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:border-[#1e3a5f] dark:focus:border-sky-400 outline-none"
               />
               <button
                 type="button"
@@ -94,12 +112,6 @@ export default function LoginPage() {
             {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
         </form>
-
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <Link to="/portal" className="hover:text-[#1e3a5f] dark:hover:text-sky-400 font-medium">
-            Hoạt động tình nguyện
-          </Link>
-        </div>
       </div>
     </div>
   );

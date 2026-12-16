@@ -1,10 +1,13 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin, requireSuperAdmin, requirePortalAccount } from '../../middleware/auth.middleware';
+import { requireAdmin, requirePermission, requireSuperAdmin, requirePortalAccount } from '../../middleware/auth.middleware';
 import { SettingsService, VOLUNTEER_LOOKUP_SETTING } from '../../services/settings.service';
 import { recordAuditLog } from '../../services/audit.service';
+import { parseLimit } from '../../utils/pagination';
 
 const router = Router();
+const settingsBodySchema = z.record(z.string().min(1).max(128), z.string().max(4000));
 
 router.get('/health', async (_req, res) => {
   try {
@@ -20,7 +23,7 @@ router.get('/health', async (_req, res) => {
   }
 });
 
-router.get('/dashboard/stats', requireAdmin, async (req, res) => {
+router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res) => {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
@@ -126,7 +129,7 @@ router.get('/dashboard/stats', requireAdmin, async (req, res) => {
 });
 
 router.get('/audit-logs', requireAdmin, requireSuperAdmin, async (req, res) => {
-  const limit = Math.min(200, Number(req.query.limit || 50));
+  const limit = parseLimit(req.query.limit, 50, 200);
   const logs = await prisma.auditLog.findMany({
     take: limit,
     orderBy: { createdAt: 'desc' },
@@ -135,8 +138,8 @@ router.get('/audit-logs', requireAdmin, requireSuperAdmin, async (req, res) => {
   res.json({ success: true, data: logs });
 });
 
-router.get('/scan-logs', requireAdmin, requireRealAdmin, async (req, res) => {
-  const limit = Math.min(200, Number(req.query.limit || 50));
+router.get('/scan-logs', requireAdmin, requireSuperAdmin, async (req, res) => {
+  const limit = parseLimit(req.query.limit, 50, 200);
   const logs = await prisma.scanLog.findMany({
     take: limit,
     orderBy: { createdAt: 'desc' },
@@ -159,7 +162,16 @@ router.get('/settings', requireAdmin, requireSuperAdmin, async (_req, res) => {
 });
 
 router.put('/settings', requireAdmin, requireSuperAdmin, async (req, res) => {
-  const entries = req.body as Record<string, string>;
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    res.status(400).json({ success: false, message: 'Dữ liệu cài đặt phải là đối tượng khóa-giá trị dạng chuỗi' });
+    return;
+  }
+  const parsed = settingsBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: 'Dữ liệu cài đặt không hợp lệ (mọi giá trị phải là chuỗi)' });
+    return;
+  }
+  const entries = parsed.data;
   if (entries[VOLUNTEER_LOOKUP_SETTING] !== undefined && !['true', 'false'].includes(entries[VOLUNTEER_LOOKUP_SETTING])) {
     res.status(400).json({ success: false, message: 'Trạng thái tra cứu không hợp lệ' });
     return;
@@ -174,7 +186,7 @@ router.put('/settings', requireAdmin, requireSuperAdmin, async (req, res) => {
   res.json({ success: true, message: 'Đã lưu cài đặt hệ thống' });
 });
 
-router.post('/approvals/:id/revoke', requireAdmin, requireRealAdmin, async (req, res) => {
+router.post('/approvals/:id/revoke', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const reason = String(req.body?.reason || 'Admin thu hồi kết quả');
   const approval = await prisma.activityApproval.findUnique({ where: { id: String(req.params.id) } });
   if (!approval) {

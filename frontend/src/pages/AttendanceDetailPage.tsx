@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useOutletContext } from 'react-router-dom';
 import {
   RefreshCw,
   Nfc,
@@ -25,6 +25,7 @@ import {
   ChevronsRight,
 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
+import type { AdminOutletContext } from '../layouts/AdminLayout';
 import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api } from '../services/api';
 import { getSocket } from '../services/socket';
@@ -57,7 +58,12 @@ interface SummaryStats {
 }
 
 export default function AttendanceDetailPage() {
+  const outlet = useOutletContext<AdminOutletContext | null>();
+  const isDelegatedStudent = Boolean(outlet?.isDelegatedStudent);
+  const canDeleteRecords = !isDelegatedStudent;
   const { id } = useParams<{ id: string }>();
+  const activeSessionIdRef = useRef<string | undefined>(id);
+  activeSessionIdRef.current = id;
   const [session, setSession] = useState<any>(null);
   const [selectedRoundId, setSelectedRoundId] = useState<string>('');
   const [records, setRecords] = useState<any[]>([]);
@@ -89,20 +95,36 @@ export default function AttendanceDetailPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef<{ val: string; roundId: string; ts: number }>({ val: '', roundId: '', ts: 0 });
 
-  const loadSession = async () => {
-    if (!id) return;
-    const res = await api.get(`/attendance/sessions/${id}`);
-    setSession(res.data);
-    if (!selectedRoundId && res.data?.rounds?.length > 0) {
-      const openRound = res.data.rounds.find((r: any) => r.status === 'OPEN') || res.data.rounds[0];
-      setSelectedRoundId(openRound.id);
+  const loadSession = async (resetRound = false) => {
+    const targetId = id;
+    if (!targetId) return;
+    try {
+      const res = await api.get(`/attendance/sessions/${targetId}`);
+      if (activeSessionIdRef.current !== targetId) return;
+      setSession(res.data);
+      const rounds = res.data?.rounds || [];
+      if (rounds.length > 0) {
+        const openRound = rounds.find((r: any) => r.status === 'OPEN') || rounds[0];
+        setSelectedRoundId((prev) => {
+          if (resetRound || !prev || !rounds.some((r: any) => r.id === prev)) {
+            return openRound.id;
+          }
+          return prev;
+        });
+      } else {
+        setSelectedRoundId('');
+      }
+    } catch (err: any) {
+      if (activeSessionIdRef.current !== targetId) return;
+      toast.error(err?.message || 'Không thể tải thông tin buổi điểm danh');
     }
   };
 
   const loadRecordsRef = useRef<() => void>(() => {});
 
   const loadRecords = async (pageOverride?: number, limitOverride?: number) => {
-    if (!id) return;
+    const targetId = id;
+    if (!targetId) return;
     const p = pageOverride ?? recordsPage;
     const lim = limitOverride ?? recordsLimit;
     const recQs = new URLSearchParams({
@@ -113,15 +135,21 @@ export default function AttendanceDetailPage() {
     const sumQs = new URLSearchParams({
       ...(search ? { search } : {}),
     });
-    const [recRes, sumRes] = await Promise.all([
-      api.get(`/attendance/sessions/${id}/records?${recQs}`),
-      api.get(`/attendance/sessions/${id}/summary?${sumQs}`),
-    ]);
-    setRecords(recRes.data || []);
-    setTotalRecords(recRes.pagination?.total || 0);
-    setRecordsTotalPages(Math.max(1, recRes.pagination?.totalPages || 1));
-    setSummaryRows(sumRes.data || []);
-    if (sumRes.stats) setStats(sumRes.stats);
+    try {
+      const [recRes, sumRes] = await Promise.all([
+        api.get(`/attendance/sessions/${targetId}/records?${recQs}`),
+        api.get(`/attendance/sessions/${targetId}/summary?${sumQs}`),
+      ]);
+      if (activeSessionIdRef.current !== targetId) return;
+      setRecords(recRes.data || []);
+      setTotalRecords(recRes.pagination?.total || 0);
+      setRecordsTotalPages(Math.max(1, recRes.pagination?.totalPages || 1));
+      setSummaryRows(sumRes.data || []);
+      if (sumRes.stats) setStats(sumRes.stats);
+    } catch (err: any) {
+      if (activeSessionIdRef.current !== targetId) return;
+      toast.error(err?.message || 'Không thể tải dữ liệu điểm danh');
+    }
   };
 
   loadRecordsRef.current = () => {
@@ -129,10 +157,11 @@ export default function AttendanceDetailPage() {
   };
 
   useEffect(() => {
+    setSession(null);
     setSelectedRoundId('');
     setRecordsPage(1);
     setSummaryPage(1);
-    loadSession();
+    void loadSession(true);
   }, [id]);
 
   useEffect(() => {
@@ -229,17 +258,25 @@ export default function AttendanceDetailPage() {
   const toggleSessionStatus = async () => {
     if (!session) return;
     const action = session.status === 'OPEN' ? 'close' : 'reopen';
-    await api.post(`/attendance/sessions/${session.id}/${action}`);
-    toast.success(action === 'close' ? 'Đã kết thúc buổi điểm danh' : 'Đã mở lại buổi điểm danh');
-    loadSession();
+    try {
+      await api.post(`/attendance/sessions/${session.id}/${action}`);
+      toast.success(action === 'close' ? 'Đã kết thúc buổi điểm danh' : 'Đã mở lại buổi điểm danh');
+      await loadSession();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể cập nhật trạng thái buổi điểm danh');
+    }
   };
 
   const toggleRoundStatus = async (round: any, e: React.MouseEvent) => {
     e.stopPropagation();
     const action = round.status === 'OPEN' ? 'close' : 'open';
-    await api.post(`/attendance/rounds/${round.id}/${action}`);
-    toast.success(action === 'close' ? `Đã đóng lượt "${round.roundName}"` : `Đã mở lượt "${round.roundName}"`);
-    loadSession();
+    try {
+      await api.post(`/attendance/rounds/${round.id}/${action}`);
+      toast.success(action === 'close' ? `Đã đóng lượt "${round.roundName}"` : `Đã mở lượt "${round.roundName}"`);
+      await loadSession();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể cập nhật trạng thái lượt điểm danh');
+    }
   };
 
   const handleExport = () => {
@@ -248,9 +285,13 @@ export default function AttendanceDetailPage() {
 
   const handleDeleteRecord = async (recordId: string) => {
     if (!window.confirm('Xác nhận xóa bản ghi điểm danh này?')) return;
-    await api.delete(`/attendance/records/${recordId}`);
-    toast.success('Đã xóa bản ghi');
-    loadRecords();
+    try {
+      await api.delete(`/attendance/records/${recordId}`);
+      toast.success('Đã xóa bản ghi');
+      await loadRecords();
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa bản ghi điểm danh');
+    }
   };
 
   const handleDeleteStudentInSession = async (row: any) => {
@@ -312,7 +353,8 @@ export default function AttendanceDetailPage() {
     totalItems: number,
     limit: number,
     onPageChange: (p: number) => void,
-    onLimitChange: (l: number) => void
+    onLimitChange: (l: number) => void,
+    unitLabel: string
   ) => {
     if (totalItems === 0) return null;
     const from = (currentPage - 1) * limit + 1;
@@ -322,7 +364,7 @@ export default function AttendanceDetailPage() {
         <div className="flex flex-wrap items-center gap-3">
           <span>
             Hiển thị <strong className="text-slate-900 dark:text-white">{from}–{to}</strong> /{' '}
-            <strong className="text-slate-900 dark:text-white">{totalItems}</strong> sinh viên
+            <strong className="text-slate-900 dark:text-white">{totalItems}</strong> {unitLabel}
           </span>
           <label className="inline-flex items-center gap-1.5">
             <span>Mỗi trang:</span>
@@ -424,7 +466,9 @@ export default function AttendanceDetailPage() {
               <>
                 <span
                   className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                    isSingleRound ? 'bg-sky-100 text-sky-700' : 'bg-indigo-100 text-indigo-700'
+                    isSingleRound
+                      ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
+                      : 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
                   }`}
                 >
                   {isSingleRound ? 'Điểm danh 1 lượt' : 'Đầu ca & Cuối ca'}
@@ -432,8 +476,8 @@ export default function AttendanceDetailPage() {
                 <span
                   className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
                     session.status === 'OPEN'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-slate-100 text-slate-600'
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {session.status === 'OPEN' ? 'Đang mở' : 'Đã kết thúc'}
@@ -458,7 +502,7 @@ export default function AttendanceDetailPage() {
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-emerald-200 dark:border-emerald-900 px-4 py-3">
             <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Đã điểm danh (1 lượt)</div>
-            <div className="text-2xl font-bold text-emerald-600 mt-0.5">{stats.completedCount || totalRecords}</div>
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">{stats.completedCount || totalRecords}</div>
           </div>
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3">
             <div className="text-[11px] font-semibold text-slate-500">Chế độ buổi</div>
@@ -531,10 +575,10 @@ export default function AttendanceDetailPage() {
                       <button
                         type="button"
                         onClick={(e) => toggleRoundStatus(r, e)}
-                        className={`p-1.5 rounded-lg border text-[11px] font-semibold shrink-0 inline-flex items-center gap-1 ${
+                        className={`p-1.5 rounded-lg border text-[11px] font-semibold shrink-0 inline-flex items-center gap-1 transition ${
                           closed
-                            ? 'border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
-                            : 'border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-rose-50'
+                            ? 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
                         }`}
                         title={closed ? 'Mở lại lượt này' : 'Đóng lượt này'}
                       >
@@ -553,7 +597,7 @@ export default function AttendanceDetailPage() {
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">Quét điểm danh</h2>
                 {activeRound && (
-                  <div className={`text-[11px] font-semibold mt-0.5 ${isRoundCheckOut(activeRound) ? 'text-indigo-600' : 'text-[#1e3a5f]'}`}>
+                  <div className={`text-[11px] font-semibold mt-0.5 ${isRoundCheckOut(activeRound) ? 'text-indigo-600 dark:text-indigo-400' : 'text-[#1e3a5f] dark:text-sky-400'}`}>
                     Đang ghi nhận: {activeRound.roundName}
                   </div>
                 )}
@@ -601,7 +645,7 @@ export default function AttendanceDetailPage() {
                     className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition ${
                       tab === t.id
                         ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] dark:text-sky-400 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-700'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -767,10 +811,10 @@ export default function AttendanceDetailPage() {
                 ))}
               </div>
 
-              <div className="overflow-auto max-h-[calc(100vh-370px)] flex-1">
+              <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
                       <th className="py-2 px-2.5">STT</th>
                       <th className="py-2 px-2.5">Sinh viên</th>
                       <th className="py-2 px-2.5">Đầu ca (Vào)</th>
@@ -789,48 +833,53 @@ export default function AttendanceDetailPage() {
                     ) : (
                       paginatedSummary.map((row, idx) => (
                         <tr key={row.studentId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-1.5 px-2.5 text-slate-500">
+                          <td className="py-2 px-2.5 text-slate-500 dark:text-slate-400 tabular-nums">
                             {(safeSummaryPage - 1) * summaryLimit + idx + 1}
                           </td>
-                          <td className="py-1.5 px-2.5">
+                          <td className="py-2 px-2.5">
                             <div className="font-semibold text-slate-900 dark:text-white leading-tight">{row.fullName}</div>
-                            <div className="text-[11px] text-slate-500 font-mono leading-tight">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono leading-tight">
                               {row.studentNo} {row.department ? `• ${row.department}` : ''}
                             </div>
                           </td>
-                          <td className="py-1.5 px-2.5 font-mono text-slate-700 dark:text-slate-300">
+                          <td className="py-2 px-2.5 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {row.checkInTime ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
                                 <Clock className="w-3 h-3" /> {formatTimeOnly(row.checkInTime)}
                               </span>
                             ) : (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">Chưa vào</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">
+                          <td className="py-2 px-2.5 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {row.checkOutTime ? (
-                              <span className="inline-flex items-center gap-1 text-indigo-700 font-semibold">
+                              <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 font-semibold">
                                 <Clock className="w-3 h-3" /> {formatTimeOnly(row.checkOutTime)}
                               </span>
                             ) : (
-                              <span className="text-amber-600 font-medium">Chưa ra</span>
+                              <span className="text-amber-600 dark:text-amber-400 font-medium">Chưa ra</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2 px-2.5 whitespace-nowrap">
                             {row.status === 'COMPLETED' ? (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold text-[11px]">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px]">
                                 Đủ Vào &amp; Ra {row.durationMinutes !== null ? `(${row.durationMinutes}p)` : ''}
                               </span>
+                            ) : row.status === 'MISSING_CHECK_IN' ? (
+                              <span className="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-semibold text-[11px]">
+                                Thiếu Đầu ca
+                              </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[11px]">
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold text-[11px]">
                                 Thiếu Cuối ca
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-right">
+                          <td className="py-2 px-2.5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-1.5">
                               {row.status === 'MISSING_CHECK_OUT' && checkOutRound && session?.status === 'OPEN' && (
                                 <button
+                                  type="button"
                                   onClick={() => submitScan('MANUAL', row.studentNo, checkOutRound.id)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#1e3a5f] hover:text-white font-medium transition"
                                 >
@@ -839,19 +888,23 @@ export default function AttendanceDetailPage() {
                               )}
                               {row.status === 'MISSING_CHECK_IN' && checkInRound && session?.status === 'OPEN' && (
                                 <button
+                                  type="button"
                                   onClick={() => submitScan('MANUAL', row.studentNo, checkInRound.id)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#1e3a5f] dark:text-sky-400 hover:bg-[#1e3a5f] hover:text-white font-medium transition"
                                 >
                                   <LogIn className="w-3 h-3" /> Điểm danh vào
                                 </button>
                               )}
-                              <button
-                                onClick={() => handleDeleteStudentInSession(row)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium transition"
-                                title="Xóa sinh viên khỏi buổi điểm danh"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" /> Xóa
-                              </button>
+                              {canDeleteRecords && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteStudentInSession(row)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-medium transition"
+                                  title="Xóa sinh viên khỏi buổi điểm danh"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Xóa
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -869,17 +922,18 @@ export default function AttendanceDetailPage() {
                 (l) => {
                   setSummaryLimit(l);
                   setSummaryPage(1);
-                }
+                },
+                'sinh viên'
               )}
             </>
           )}
 
           {(isSingleRound || viewMode === 'LOGS') && (
             <>
-              <div className="overflow-auto max-h-[calc(100vh-370px)] flex-1">
+              <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
                       <th className="py-2 px-2.5">STT</th>
                       <th className="py-2 px-2.5">MSSV</th>
                       <th className="py-2 px-2.5">Họ tên</th>
@@ -887,47 +941,50 @@ export default function AttendanceDetailPage() {
                       <th className="py-2 px-2.5">Phương thức</th>
                       <th className="py-2 px-2.5">Lượt</th>
                       <th className="py-2 px-2.5">Thời gian</th>
-                      <th className="py-2 px-2.5 text-right">Thao tác</th>
+                      {canDeleteRecords && <th className="py-2 px-2.5 text-right">Thao tác</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {records.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-10 text-center text-slate-400">
+                        <td colSpan={canDeleteRecords ? 8 : 7} className="py-10 text-center text-slate-400">
                           Chưa có sinh viên nào điểm danh trong buổi này
                         </td>
                       </tr>
                     ) : (
                       records.map((r, idx) => (
                         <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-1.5 px-2.5 text-slate-500">
+                          <td className="py-2 px-2.5 text-slate-500 dark:text-slate-400 tabular-nums">
                             {(recordsPage - 1) * recordsLimit + idx + 1}
                           </td>
-                          <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-900 dark:text-white">
-                            {r.student.studentNo}
+                          <td className="py-2 px-2.5 font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                            {r.student?.studentNo}
                           </td>
-                          <td className="py-1.5 px-2.5 font-medium text-slate-900 dark:text-white">
-                            {r.student.fullName}
+                          <td className="py-2 px-2.5 font-medium text-slate-900 dark:text-white">
+                            {r.student?.fullName}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
-                            {r.student.department || '—'}
+                          <td className="py-2 px-2.5 text-slate-600 dark:text-slate-300">
+                            {r.student?.department || '—'}
                           </td>
-                          <td className="py-2.5 px-3">
-                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-medium text-[11px]">
+                          <td className="py-2 px-2.5 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
                               {vnLabel(r.scanType)}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{r.round?.roundName}</td>
-                          <td className="py-2.5 px-3 text-slate-500">{formatDateTimeVN(r.attendanceTime)}</td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              onClick={() => handleDeleteRecord(r.id)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                              title="Xóa bản ghi"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
+                          <td className="py-2 px-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">{r.round?.roundName}</td>
+                          <td className="py-2 px-2.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">{formatDateTimeVN(r.attendanceTime)}</td>
+                          {canDeleteRecords && (
+                            <td className="py-2 px-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRecord(r.id)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                                title="Xóa bản ghi"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))
                     )}
@@ -943,7 +1000,8 @@ export default function AttendanceDetailPage() {
                 (l) => {
                   setRecordsLimit(l);
                   setRecordsPage(1);
-                }
+                },
+                'lượt quét'
               )}
             </>
           )}

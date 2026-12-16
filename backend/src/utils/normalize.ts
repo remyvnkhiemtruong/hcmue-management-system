@@ -69,7 +69,7 @@ export function sha256(value: string): string {
 export function sanitizeSpreadsheetCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^\s*[=+\-@]|^[\t\r\n]/.test(str)) {
     return `'${str}`;
   }
   return str;

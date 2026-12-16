@@ -32,7 +32,7 @@ class AppErrorBoundary extends React.Component<
                 type="button"
                 onClick={() => {
                   this.setState({ hasError: false, message: '' });
-                  window.location.href = '/admin/activities';
+                  window.location.href = '/admin/portal';
                 }}
                 className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
@@ -79,6 +79,7 @@ function SessionGate({ studentOnly = false }: { studentOnly?: boolean }) {
   const [state, setState] = useState<'checking' | 'signed-in' | 'staff' | 'anonymous'>('checking');
   useEffect(() => {
     let active = true;
+    setState('checking');
     function finish(value: typeof state) { if (active) setState(value); }
     const student = () => api.get('/auth/student/me').then(() => finish('signed-in')).catch(() => finish('anonymous'));
     if (studentOnly) {
@@ -90,9 +91,17 @@ function SessionGate({ studentOnly = false }: { studentOnly?: boolean }) {
     }
     return () => { active = false; };
   }, [studentOnly]);
-  if (state === 'checking') return <div className="p-8 text-center text-sm">Đang kiểm tra đăng nhập…</div>;
-  if (state === 'staff') return <Navigate to="/admin/activities" replace />;
-  if (state === 'anonymous') return <Navigate to="/login" state={{ returnTo: location.pathname }} replace />;
+  if (state === 'checking') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-8 text-sm text-slate-500 dark:text-slate-400">
+        Đang kiểm tra đăng nhập…
+      </div>
+    );
+  }
+  if (state === 'staff') return <Navigate to="/admin" replace />;
+  if (state === 'anonymous') {
+    return <Navigate to="/login" state={{ returnTo: `${location.pathname}${location.search}` }} replace />;
+  }
   return <Outlet />;
 }
 
@@ -111,9 +120,9 @@ export default function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/admin/login" element={<LoginPage />} />
+        <Route path="/scan" element={<ScanKioskPage />} />
+        <Route path="/mobile-scan" element={<MobileScanPage />} />
         <Route element={<SessionGate />}>
-          <Route path="/scan" element={<ScanKioskPage />} />
-          <Route path="/mobile-scan" element={<MobileScanPage />} />
           <Route path="/volunteer-lookup" element={<Navigate to="/admin/volunteer-lookup" replace />} />
           <Route path="/rooms" element={<Navigate to="/admin/rooms" replace />} />
         </Route>

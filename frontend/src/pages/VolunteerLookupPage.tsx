@@ -80,7 +80,7 @@ export default function VolunteerLookupPage() {
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
               />
             </div>
             <div className="flex-1 min-w-[160px]">
@@ -89,7 +89,7 @@ export default function VolunteerLookupPage() {
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs outline-none focus:border-[#1e3a5f]"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
               />
             </div>
             <button
@@ -112,7 +112,7 @@ export default function VolunteerLookupPage() {
                   value={studentNo}
                   onChange={(e) => setStudentNo(e.target.value)}
                   placeholder="Nhập MSSV"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
                 />
               </div>
               <div>
@@ -123,7 +123,7 @@ export default function VolunteerLookupPage() {
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Nhập họ và tên"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
                 />
               </div>
               <div>
@@ -132,7 +132,7 @@ export default function VolunteerLookupPage() {
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
                 />
               </div>
               <div>
@@ -141,7 +141,7 @@ export default function VolunteerLookupPage() {
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm outline-none focus:border-[#1e3a5f]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
                 />
               </div>
             </div>
@@ -178,14 +178,14 @@ export default function VolunteerLookupPage() {
             </div>
 
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 font-bold text-sm flex items-center justify-between gap-2">
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 font-bold text-sm text-slate-900 dark:text-white flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Lịch sử hoạt động đã được công nhận
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Lịch sử hoạt động đã được công nhận
                 </span>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1e3a5f] text-white text-xs font-semibold print:hidden"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold print:hidden"
                 >
                   <Printer className="w-3.5 h-3.5" /> In / Lưu PDF
                 </button>
@@ -198,11 +198,11 @@ export default function VolunteerLookupPage() {
                     <div key={r.id} className="p-4 flex items-center justify-between gap-3 text-xs">
                       <div>
                         <div className="font-semibold text-slate-900 dark:text-white">{r.activityName}</div>
-                        <div className="text-slate-500 mt-1 flex items-center gap-1.5">
+                        <div className="text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5" /> {formatDateVN(r.activityDate)}
                         </div>
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold shrink-0">
+                      <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold shrink-0">
                         +{r.volunteerDays} ngày
                       </span>
                     </div>

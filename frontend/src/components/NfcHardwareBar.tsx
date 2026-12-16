@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Nfc, Usb, Smartphone, CheckCircle2, Info, ExternalLink, QrCode } from 'lucide-react';
+import { Nfc, Usb, CheckCircle2, Info, QrCode } from 'lucide-react';
 import { toast } from 'sonner';
 import { normalizeWebNfcUid } from '../utils/format';
 import {
@@ -9,7 +9,6 @@ import {
   LocalNfcBridgeClient,
   NfcSourceKind,
   QrSourceKind,
-  buildIosNfcAppUrl,
   consumeNfcUidFromUrl,
   isAndroidDevice,
   isIosDevice,
@@ -26,7 +25,7 @@ interface NfcHardwareBarProps {
   compact?: boolean;
 }
 
-export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compact = false }: NfcHardwareBarProps) {
+export default function NfcHardwareBar({ onUid, onQr, compact = false }: NfcHardwareBarProps) {
   const onUidRef = useRef(onUid);
   onUidRef.current = onUid;
   const onQrRef = useRef(onQr);
@@ -47,72 +46,105 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
   });
   const [bridgeConnected, setBridgeConnected] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState('');
-  const [showIosGuide, setShowIosGuide] = useState(false);
   const [showPcGuide, setShowPcGuide] = useState(false);
 
   const webUsbRef = useRef<Acr1252WebUsbReader | null>(null);
   const kawSerialRef = useRef<KawQrSerialReader | null>(null);
+  const ndefAbortRef = useRef<AbortController | null>(null);
 
-  // 1. Automatically consume ?nfcUid= returned from iOS CoreNFC App / Apple Shortcuts / NFC Tools
+  // 1. Automatically consume ?nfcUid= passed via URL callback
   useEffect(() => {
     const uidFromUrl = consumeNfcUidFromUrl();
     if (uidFromUrl) {
-      toast.success(`Đã nhận thẻ NFC từ iOS: ${uidFromUrl}`);
-      onUidRef.current(uidFromUrl, 'IOS_CALLBACK');
+      toast.success(`Đã nhận thẻ NFC: ${uidFromUrl}`);
+      onUidRef.current(uidFromUrl, 'URL_CALLBACK');
     }
+  }, []);
+
+  // Cleanup Android Web NFC listener on unmount
+  useEffect(() => {
+    return () => {
+      ndefAbortRef.current?.abort();
+      ndefAbortRef.current = null;
+    };
   }, []);
 
   // 2. On PC, auto-connect WebUSB ACR1252, Web Serial KAW QR, global KAW USB HID wedge, and optional local WS bridge
   useEffect(() => {
     if (!isPc) return;
+    let mounted = true;
     const usbReader = new Acr1252WebUsbReader();
-    usbReader.tryAutoConnect({
-      onUid: (uid, src) => onUidRef.current(uid, src),
-      onStatus: (st) => {
-        setWebUsbConnected(st.connected);
-        setWebUsbReaderName(st.readerName || '');
-        if (st.connected) webUsbRef.current = usbReader;
-      },
-    });
+    void usbReader
+      .tryAutoConnect({
+        onUid: (uid, src) => {
+          if (mounted) onUidRef.current(uid, src);
+        },
+        onStatus: (st) => {
+          if (!mounted) {
+            if (st.connected) void usbReader.disconnect();
+            return;
+          }
+          setWebUsbConnected(st.connected);
+          setWebUsbReaderName(st.readerName || '');
+          if (st.connected) webUsbRef.current = usbReader;
+        },
+      })
+      .then(() => {
+        if (!mounted) void usbReader.disconnect();
+      });
 
     const kawSerial = new KawQrSerialReader();
-    kawSerial.tryAutoConnect(
-      {
-        onQr: (qr, src) => onQrRef.current?.(qr, src),
-        onStatus: (st) => {
-          setKawSerialConnected(st.connected);
-          setKawSerialName(st.readerName || '');
-          if (st.connected) kawSerialRef.current = kawSerial;
+    void kawSerial
+      .tryAutoConnect(
+        {
+          onQr: (qr, src) => {
+            if (mounted) onQrRef.current?.(qr, src);
+          },
+          onStatus: (st) => {
+            if (!mounted) {
+              if (st.connected) void kawSerial.disconnect();
+              return;
+            }
+            setKawSerialConnected(st.connected);
+            setKawSerialName(st.readerName || '');
+            if (st.connected) kawSerialRef.current = kawSerial;
+          },
         },
-      },
-      kawBaudRate
-    );
+        kawBaudRate
+      )
+      .then(() => {
+        if (!mounted) void kawSerial.disconnect();
+      });
 
     const kawHid = new KawQrHidListener({
-      onQr: (qr, src) => onQrRef.current?.(qr, src),
+      onQr: (qr, src) => {
+        if (mounted) onQrRef.current?.(qr, src);
+      },
     });
     kawHid.start();
 
     const bridge = new LocalNfcBridgeClient({
       onUid: (uid, src) => {
-        onUidRef.current(uid, src);
+        if (mounted) onUidRef.current(uid, src);
       },
       onQr: (qr, src) => {
-        onQrRef.current?.(qr, src);
+        if (mounted) onQrRef.current?.(qr, src);
       },
       onStatus: (st) => {
+        if (!mounted) return;
         setBridgeConnected(st.connected);
         setBridgeStatus(st.connected ? st.message : '');
       },
     });
     bridge.start();
     return () => {
+      mounted = false;
       kawHid.stop();
       bridge.stop();
-      usbReader.disconnect();
-      webUsbRef.current?.disconnect();
-      kawSerial.disconnect();
-      kawSerialRef.current?.disconnect();
+      void usbReader.disconnect();
+      void webUsbRef.current?.disconnect();
+      void kawSerial.disconnect();
+      void kawSerialRef.current?.disconnect();
     };
   }, [isPc]);
 
@@ -122,22 +154,35 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
       return;
     }
     if (androidNfcActive) {
+      ndefAbortRef.current?.abort();
+      ndefAbortRef.current = null;
       setAndroidNfcActive(false);
+      toast.info('Đã tắt quét thẻ NFC Android');
       return;
     }
     try {
+      ndefAbortRef.current?.abort();
+      const controller = new AbortController();
+      ndefAbortRef.current = controller;
       const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
+      await ndef.scan({ signal: controller.signal });
       setAndroidNfcActive(true);
       toast.success('Đã bật NFC Android — hãy chạm thẻ sinh viên vào mặt sau điện thoại');
       ndef.onreading = (ev: any) => {
+        if (controller.signal.aborted) return;
         if (ev.serialNumber) {
           onUidRef.current(normalizeWebNfcUid(ev.serialNumber), 'WEB_NFC_ANDROID');
         }
       };
-      ndef.onreadingerror = () => toast.error('Không đọc được thẻ NFC, vui lòng chạm lại');
+      ndef.onreadingerror = () => {
+        if (!controller.signal.aborted) toast.error('Không đọc được thẻ NFC, vui lòng chạm lại');
+      };
     } catch (err: any) {
-      toast.error(err?.message || 'Không thể bật NFC');
+      if (err?.name !== 'AbortError') {
+        toast.error(err?.message || 'Không thể bật NFC');
+      }
+      ndefAbortRef.current = null;
+      setAndroidNfcActive(false);
     }
   };
 
@@ -205,22 +250,6 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
     }
   };
 
-  const handleIosNfcLaunch = () => {
-    const deepLink = buildIosNfcAppUrl({ sessionId, roundId });
-    window.location.href = deepLink;
-    setShowIosGuide(true);
-  };
-
-  const currentCallbackTemplate = () => {
-    const u = new URL(window.location.href);
-    u.searchParams.delete('nfcUid');
-    u.searchParams.delete('uid');
-    if (sessionId) u.searchParams.set('sessionId', sessionId);
-    if (roundId) u.searchParams.set('roundId', roundId);
-    u.searchParams.set('nfcUid', '{UID}');
-    return decodeURIComponent(u.toString());
-  };
-
   return (
     <div className={compact ? 'space-y-2' : 'space-y-2.5'}>
       {/* PC Controls: Direct WebUSB ACR1252 (zero companion app) + optional Auto Bridge */}
@@ -240,20 +269,22 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                 <button
                   type="button"
                   onClick={handleToggleAcr1252WebUsb}
-                  className={`flex-1 min-w-[210px] inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl border text-xs font-semibold transition ${
+                  className={`flex-1 min-w-0 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-semibold transition ${
                     webUsbConnected
                       ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                       : 'border-[#1e3a5f] bg-[#1e3a5f] text-white hover:bg-[#162d4a]'
                   }`}
                 >
                   <Usb className="w-4 h-4 shrink-0" />
-                  {webUsbConnected ? `ACR1252 trực tiếp: ${webUsbReaderName} (Ngắt)` : 'Kết nối đầu đọc thẻ ACR1252'}
+                  <span className="truncate">
+                    {webUsbConnected ? `ACR1252 trực tiếp: ${webUsbReaderName} (Ngắt)` : 'Kết nối đầu đọc thẻ ACR1252'}
+                  </span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setShowPcGuide((v) => !v)}
-                className="inline-flex items-center gap-1 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="shrink-0 inline-flex items-center gap-1 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 title="Hướng dẫn thiết lập ACR1252 và máy quét QR KAW"
               >
                 <Info className="w-3.5 h-3.5" /> Hướng dẫn
@@ -269,14 +300,16 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                   <button
                     type="button"
                     onClick={handleToggleKawQrSerial}
-                    className={`flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                    className={`flex-1 min-w-0 inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-semibold transition ${
                       kawSerialConnected
                         ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                         : 'border-teal-600 bg-teal-50/70 text-teal-800 hover:bg-teal-100/80 dark:bg-teal-950/30 dark:text-teal-300 dark:border-teal-700'
                     }`}
                   >
                     <QrCode className="w-4 h-4 shrink-0" />
-                    {kawSerialConnected ? `${kawSerialName} (Ngắt)` : 'Kết nối máy quét QR KAW (cổng COM)'}
+                    <span className="truncate">
+                      {kawSerialConnected ? `${kawSerialName} (Ngắt)` : 'Kết nối máy quét QR KAW (cổng COM)'}
+                    </span>
                   </button>
                   <select
                     value={kawBaudRate}
@@ -287,7 +320,7 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
                     }}
                     disabled={kawSerialConnected}
                     title="Tốc độ baud máy quét QR KAW USB COM"
-                    className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-300 disabled:opacity-50"
+                    className="shrink-0 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-mono text-slate-600 dark:text-slate-300 disabled:opacity-50"
                   >
                     <option value={9600}>9600</option>
                     <option value={115200}>115200</option>
@@ -342,61 +375,6 @@ export default function NfcHardwareBar({ onUid, onQr, sessionId, roundId, compac
           <Nfc className="w-4 h-4" />
           {androidNfcActive ? 'Đang chờ chạm thẻ NFC (Android)...' : 'Bật quét thẻ NFC trên Android'}
         </button>
-      )}
-
-      {/* iOS (iPhone / iPad) Controls: Native CoreNFC App Deep Link + URL Callback */}
-      {isIos && (
-        <div className="space-y-2">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleIosNfcLaunch}
-              className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-bold transition"
-            >
-              <Smartphone className="w-4 h-4" />
-              Quét thẻ NFC trên iPhone (iOS)
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowIosGuide((v) => !v)}
-              className="inline-flex items-center gap-1 px-3 py-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
-            >
-              <Info className="w-4 h-4" />
-            </button>
-          </div>
-
-          {showIosGuide && (
-            <div className="p-3.5 rounded-xl bg-blue-50/70 dark:bg-slate-800/80 border border-blue-200 dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-300 space-y-2 leading-relaxed">
-              <div className="font-bold text-[#1e3a5f] dark:text-sky-300 flex items-center gap-1.5">
-                <Nfc className="w-3.5 h-3.5" /> Hướng dẫn quét NFC trên iPhone (iOS)
-              </div>
-              <p>
-                Safari trên iPhone chưa hỗ trợ đọc NFC trực tiếp trên web. Có <strong>2 cách sử dụng</strong>:
-              </p>
-              <div>
-                <strong>1. Ứng dụng đọc NFC HCMUE cho iPhone:</strong> Cài bản <code className="font-mono">HCMUE-DiemDanh-iOS.ipa</code> — bấm nút phía trên để quét thẻ và trả mã ngay về Safari.
-              </div>
-              <div>
-                <strong>2. Mở qua NFC Tools / Phím tắt iOS:</strong> Thiết lập liên kết trả về trang này:
-                <div className="mt-1 flex items-center gap-1.5">
-                  <code className="flex-1 px-2 py-1 rounded bg-white dark:bg-slate-900 border text-[10px] font-mono break-all">
-                    {currentCallbackTemplate()}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(currentCallbackTemplate());
-                      toast.success('Đã sao chép liên kết');
-                    }}
-                    className="px-2 py-1 rounded bg-[#1e3a5f] text-white text-[10px] font-semibold shrink-0 inline-flex items-center gap-1"
-                  >
-                    <ExternalLink className="w-3 h-3" /> Sao chép
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
       )}
     </div>
   );

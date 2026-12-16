@@ -22,14 +22,24 @@ enum class NavRoute(val title: String) {
 interface AppHost {
     val activity: AppCompatActivity
     val api: ApiClient
-    fun navigateTo(route: NavRoute)
+    fun navigateTo(route: NavRoute, initialQuery: String? = null)
     fun launchQrScanner(onResult: (String) -> Unit)
+    fun launchContinuousQrScanner(
+        sessionId: String,
+        roundId: String?,
+        sessionName: String,
+        roundName: String,
+        onClosed: (Int) -> Unit
+    )
+    fun runOnUiAlive(block: () -> Unit)
     fun setNfcHandler(handler: ((String) -> Unit)?)
     fun vibrate(success: Boolean)
     fun onLoggedOut()
+    fun refreshSessionHeader()
 }
 
 interface FeatureScreen {
     fun buildView(): View
+    fun onBackPressed(): Boolean = false
     fun onDestroy() {}
 }

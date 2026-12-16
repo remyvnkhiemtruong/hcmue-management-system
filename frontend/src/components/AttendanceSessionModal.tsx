@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 interface Props {
   open: boolean;
   onClose: () => void;
+  canDelete?: boolean;
 }
 
 interface SessionItem {
@@ -19,7 +20,7 @@ interface SessionItem {
   _count: { attendanceRecords: number };
 }
 
-export default function AttendanceSessionModal({ open, onClose }: Props) {
+export default function AttendanceSessionModal({ open, onClose, canDelete = true }: Props) {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -258,14 +259,16 @@ export default function AttendanceSessionModal({ open, onClose }: Props) {
                     >
                       <FolderOpen className="w-4 h-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDelete(s, e)}
-                      className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                      title="Xóa / Lưu trữ"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDelete(s, e)}
+                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        title="Xóa / Lưu trữ"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))

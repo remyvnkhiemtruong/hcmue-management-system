@@ -1,15 +1,15 @@
 import { Router } from 'express';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { prisma } from '../../utils/prisma';
-import { requireAdmin, requireRealAdmin } from '../../middleware/auth.middleware';
+import { requireAdmin, requirePermission } from '../../middleware/auth.middleware';
 import { ExportService } from '../export/export.service';
+import { parsePagination } from '../../utils/pagination';
 
 const router = Router();
-router.use(requireAdmin, requireRealAdmin);
+router.use(requireAdmin, requirePermission('canManageAttendance'));
 
-router.get('/history', requireAdmin, async (req, res) => {
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+router.get('/history', async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query, { page: 1, limit: 25, maxLimit: 100 });
   const search = String(req.query.search || '').trim();
   const updateType = String(req.query.updateType || '').trim();
   const status = String(req.query.status || '').trim();
@@ -32,7 +32,7 @@ router.get('/history', requireAdmin, async (req, res) => {
     prisma.rfidUpdateLog.count({ where }),
     prisma.rfidUpdateLog.findMany({
       where,
-      skip: (page - 1) * limit,
+      skip,
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -50,7 +50,7 @@ router.get('/history', requireAdmin, async (req, res) => {
   });
 });
 
-router.get('/conflicts', requireAdmin, async (_req, res) => {
+router.get('/conflicts', async (_req, res) => {
   const conflicts = await prisma.rfidUpdateLog.findMany({
     where: { status: 'CONFLICT' },
     orderBy: { createdAt: 'desc' },
@@ -63,7 +63,7 @@ router.get('/conflicts', requireAdmin, async (_req, res) => {
   res.json({ success: true, data: conflicts });
 });
 
-router.get('/history/export', requireAdmin, async (_req, res) => {
+router.get('/history/export', async (_req, res) => {
   const buffer = await ExportService.exportRfidHistory();
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="lich-su-cap-nhat-rfid.xlsx"');

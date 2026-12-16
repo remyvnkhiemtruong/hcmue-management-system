@@ -6,6 +6,7 @@ import { requireAdmin, requireScopedAccountOrDevice, requirePermissionOrDevice, 
 import { recordAuditLog } from '../../services/audit.service';
 import { emitToAdmin, emitToSession } from '../../sockets/socket.service';
 import { ExportService } from '../export/export.service';
+import { parsePagination } from '../../utils/pagination';
 
 const router = Router();
 
@@ -31,10 +32,19 @@ router.get('/sessions', requireScopedAccountOrDevice, requirePermissionOrDevice(
   const status = String(req.query.status || '').trim();
   const includeArchived = req.query.includeArchived === 'true';
 
+  const validStatus =
+    status && Object.values(SessionStatus).includes(status as SessionStatus)
+      ? (status as SessionStatus)
+      : undefined;
+  if (status && !validStatus) {
+    res.status(400).json({ success: false, message: 'Trạng thái buổi điểm danh không hợp lệ' });
+    return;
+  }
+
   const sessions = await prisma.attendanceSession.findMany({
     where: {
       ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
-      ...(status ? { status: status as SessionStatus } : includeArchived ? {} : { status: { not: 'ARCHIVED' } }),
+      ...(validStatus ? { status: validStatus } : includeArchived ? {} : { status: { not: 'ARCHIVED' } }),
     },
     include: {
       rounds: { orderBy: { roundNumber: 'asc' } },
@@ -149,7 +159,7 @@ router.patch('/sessions/:id', requireAccount, requirePermission('canManageAttend
   res.json({ success: true, data: session });
 });
 
-router.delete('/sessions/:id', requireAccount, requirePermission('canManageAttendance'), async (req, res) => {
+router.delete('/sessions/:id', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const session = await prisma.attendanceSession.findUnique({
     where: { id: String(req.params.id) },
     include: { _count: { select: { attendanceRecords: true } } },
@@ -213,8 +223,7 @@ for (const action of ['open', 'pause', 'close', 'reopen'] as const) {
 }
 
 router.get('/sessions/:id/records', requireScopedAccountOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req, res) => {
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+  const { page, limit, skip } = parsePagination(req.query, { page: 1, limit: 50, maxLimit: 200 });
   const search = String(req.query.search || '').trim();
   const roundId = String(req.query.roundId || '').trim();
 
@@ -237,7 +246,7 @@ router.get('/sessions/:id/records', requireScopedAccountOrDevice, requirePermiss
     prisma.attendanceRecord.count({ where }),
     prisma.attendanceRecord.findMany({
       where,
-      skip: (page - 1) * limit,
+      skip,
       take: limit,
       orderBy: { attendanceTime: 'desc' },
       include: {
@@ -254,7 +263,7 @@ router.get('/sessions/:id/records', requireScopedAccountOrDevice, requirePermiss
   });
 });
 
-router.delete('/records/:recordId', requireAccount, requirePermission('canManageAttendance'), async (req, res) => {
+router.delete('/records/:recordId', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
   const record = await prisma.attendanceRecord.findUnique({ where: { id: String(req.params.recordId) } });
   if (!record) {
     res.status(404).json({ success: false, message: 'Không tìm thấy bản ghi điểm danh' });
@@ -439,7 +448,7 @@ router.get('/sessions/:id/summary', requireScopedAccountOrDevice, requirePermiss
   });
 });
 
-router.post('/sessions/:id/approve-completed', requireAccount, requirePermission('canManageAttendance'), async (req, res) => {
+router.post('/sessions/:id/approve-completed', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
   const sessionId = String(req.params.id);
   const session = await prisma.attendanceSession.findUnique({
     where: { id: sessionId },
@@ -502,9 +511,43 @@ router.post('/sessions/:id/approve-completed', requireAccount, requirePermission
     return;
   }
 
+  // Compute per-group effective volunteer days for each eligible student (matching activity approval calculation)
+  const shiftRegs = await prisma.activityShiftRegistration.findMany({
+    where: {
+      activityId: activity.id,
+      studentId: { in: eligibleStudentIds.map((item) => item.studentId) },
+    },
+    include: { group: { select: { volunteerDays: true } } },
+  });
+  const defaultActivityDays = Number(activity.volunteerDays);
+  const studentShiftDaysMap = new Map<string, number[]>();
+  for (const sr of shiftRegs) {
+    const effDays =
+      sr.group?.volunteerDays !== null && sr.group?.volunteerDays !== undefined
+        ? Number(sr.group.volunteerDays)
+        : defaultActivityDays;
+    const list = studentShiftDaysMap.get(sr.studentId) || [];
+    list.push(effDays);
+    studentShiftDaysMap.set(sr.studentId, list);
+  }
+  const calcEffectiveDays = (studentId: string, completedSessions: number): number => {
+    if (completedSessions <= 0) return 0;
+    const shiftDays = studentShiftDaysMap.get(studentId);
+    if (!shiftDays || shiftDays.length === 0) {
+      return Number((completedSessions * defaultActivityDays).toFixed(2));
+    }
+    const sorted = [...shiftDays].sort((a, b) => b - a);
+    let total = 0;
+    for (let i = 0; i < completedSessions; i++) {
+      total += i < sorted.length ? sorted[i] : defaultActivityDays;
+    }
+    return Number(total.toFixed(2));
+  };
+
   let approvedCount = 0;
   for (const item of eligibleStudentIds) {
-    const days = new Prisma.Decimal((item.completedSessions * Number(activity.volunteerDays)).toFixed(2));
+    const computedDays = calcEffectiveDays(item.studentId, item.completedSessions);
+    const days = new Prisma.Decimal(computedDays.toFixed(2));
     const externalRecordKey = `ACTIVITY:${activity.id}:STUDENT:${item.studentId}`;
     await prisma.$transaction(async (tx) => {
       const approval = await tx.activityApproval.upsert({

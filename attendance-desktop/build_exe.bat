@@ -1,5 +1,11 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-python -m PyInstaller --noconfirm --onefile --windowed --name "HCMUE-DiemDanh" --hidden-import smartcard --hidden-import smartcard.System --hidden-import smartcard.util hcmue_attendance.py
-echo Build done: dist\HCMUE-DiemDanh.exe
+echo Building HCMUE Native Desktop (PyQt6) from HCMUE-NFC-Portable.spec...
+python -m PyInstaller --noconfirm --clean HCMUE-NFC-Portable.spec
+if errorlevel 1 (
+    echo Build FAILED!
+    exit /b 1
+)
+echo Build done: dist\HCMUE-NFC-Portable.exe
 pause

@@ -63,7 +63,7 @@ export class ExportService {
       include: { rounds: true },
     });
     const records = await prisma.attendanceRecord.findMany({
-      where: { sessionId },
+      where: { sessionId, status: { not: 'CANCELLED' } },
       include: {
         student: true,
         round: true,

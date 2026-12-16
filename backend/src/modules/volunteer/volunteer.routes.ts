@@ -7,6 +7,7 @@ import { ExportService } from '../export/export.service';
 import { normalizeRfidUid, normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { parseQrContent } from '../../services/qr.service';
 import { recordAuditLog } from '../../services/audit.service';
+import { parsePagination } from '../../utils/pagination';
 
 const router = Router();
 
@@ -116,8 +117,7 @@ router.post('/lookup', requirePortalAccount, async (req, res) => {
 });
 
 router.get('/records', requireAccount, requirePermission('canManageVolunteer'), async (req, res) => {
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+  const { page, limit, skip } = parsePagination(req.query, { page: 1, limit: 25, maxLimit: 100 });
   const search = String(req.query.search || '').trim();
   const status = String(req.query.status || 'APPROVED').trim();
 
@@ -138,7 +138,7 @@ router.get('/records', requireAccount, requirePermission('canManageVolunteer'), 
     prisma.volunteerRecord.count({ where }),
     prisma.volunteerRecord.findMany({
       where,
-      skip: (page - 1) * limit,
+      skip,
       take: limit,
       orderBy: [{ activityDate: 'desc' }, { createdAt: 'desc' }],
       include: {
@@ -154,7 +154,7 @@ router.get('/records', requireAccount, requirePermission('canManageVolunteer'), 
   });
 });
 
-router.get('/statistics', requireAdmin, requirePermission('canManageVolunteer'), async (_req, res) => {
+router.get('/statistics', requireAccount, requirePermission('canManageVolunteer'), async (_req, res) => {
   const [totalDaysAgg, totalRecords, byDepartmentRaw] = await Promise.all([
     prisma.volunteerRecord.aggregate({
       where: { status: 'APPROVED' },
@@ -237,7 +237,15 @@ router.delete('/records/:id', requireAdmin, requirePermission('canManageVoluntee
     res.status(404).json({ success: false, message: 'Không tìm thấy bản ghi kết quả tình nguyện' });
     return;
   }
-  await prisma.volunteerRecord.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.volunteerRecord.delete({ where: { id } });
+    if (rec.approvalId) {
+      await tx.activityApproval.updateMany({
+        where: { id: rec.approvalId },
+        data: { status: 'REVOKED', reason: 'Bản ghi ngày tình nguyện đã bị quản trị viên xóa' },
+      });
+    }
+  });
   await recordAuditLog({
     adminId: req.admin!.id,
     action: 'VOLUNTEER_RECORD_DELETE',

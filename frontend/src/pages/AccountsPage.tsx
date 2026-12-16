@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2, KeyRound, ShieldCheck, Ban, CheckCircle2, Search, Eye } from 'lucide-react';
+import { Plus, Trash2, KeyRound, ShieldCheck, Ban, CheckCircle2, Search } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
@@ -98,16 +98,22 @@ const HCMUE_ROLES: Array<{ value: string; label: string; units: string[] }> = [
 const ROLE_LABEL_MAP = Object.fromEntries(HCMUE_ROLES.map((r) => [r.value, r.label]));
 
 export default function AccountsPage() {
-  const [accountTab, setAccountTab] = useState<'STAFF' | 'CAN_BO' | 'STUDENTS'>('STAFF');
+  const [accountTab, setAccountTab] = useState<'STAFF' | 'STUDENTS'>('STAFF');
   const [admins, setAdmins] = useState<any[]>([]);
+  const [loadingAdmins, setLoadingAdmins] = useState(true);
   const [studentAccounts, setStudentAccounts] = useState<any[]>([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
   const [studentPage, setStudentPage] = useState(1);
   const [studentTotal, setStudentTotal] = useState(0);
-  const [canBoTotal, setCanBoTotal] = useState(0);
   const [studentTotalPages, setStudentTotalPages] = useState(1);
   const [studentSearch, setStudentSearch] = useState('');
+  const [appliedStudentSearch, setAppliedStudentSearch] = useState('');
   const [editingStudent, setEditingStudent] = useState<any>(null);
   const [studentPerms, setStudentPerms] = useState<Record<string, boolean>>({});
+  const [savingPerms, setSavingPerms] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
   const [showCreate, setShowCreate] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -125,40 +131,50 @@ export default function AccountsPage() {
   });
 
   const load = async () => {
-    const res = await api.get('/auth/admins');
-    setAdmins(res.data || []);
+    setLoadingAdmins(true);
+    try {
+      const res = await api.get('/auth/admins');
+      setAdmins(res.data || []);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể tải danh sách tài khoản quản trị');
+    } finally {
+      setLoadingAdmins(false);
+    }
   };
 
-  const loadStudentAccounts = async (targetTab?: 'STAFF' | 'CAN_BO' | 'STUDENTS') => {
-    const active = targetTab || accountTab;
-    const pType = active === 'CAN_BO' ? 'CAN_BO' : 'SINH_VIEN';
-    const qs = new URLSearchParams({
-      page: String(studentPage),
-      limit: '25',
-      personType: pType,
-      ...(studentSearch ? { search: studentSearch } : {}),
-    });
-    const res = await api.get(`/auth/student-accounts?${qs}`);
-    setStudentAccounts(res.data || []);
-    if (pType === 'CAN_BO') {
-      setCanBoTotal(res.pagination?.total || 0);
-    } else {
+  const loadStudentAccounts = async (targetPage = studentPage, targetSearch = appliedStudentSearch) => {
+    setLoadingStudents(true);
+    try {
+      const qs = new URLSearchParams({
+        page: String(targetPage),
+        limit: '25',
+        personType: 'SINH_VIEN',
+        ...(targetSearch.trim() ? { search: targetSearch.trim() } : {}),
+      });
+      const res = await api.get(`/auth/student-accounts?${qs}`);
+      setStudentAccounts(res.data || []);
       setStudentTotal(res.pagination?.total || 0);
+      setStudentTotalPages(res.pagination?.totalPages || 1);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể tải danh sách tài khoản sinh viên');
+    } finally {
+      setLoadingStudents(false);
     }
-    setStudentTotalPages(res.pagination?.totalPages || 1);
   };
 
   useEffect(() => {
     load();
-    api.get('/auth/student-accounts?page=1&limit=1&personType=CAN_BO').then((r) => setCanBoTotal(r.pagination?.total || 0)).catch(() => {});
-    api.get('/auth/student-accounts?page=1&limit=1&personType=SINH_VIEN').then((r) => setStudentTotal(r.pagination?.total || 0)).catch(() => {});
+    api
+      .get('/auth/student-accounts?page=1&limit=1&personType=SINH_VIEN')
+      .then((r) => setStudentTotal(r.pagination?.total || 0))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (accountTab === 'CAN_BO' || accountTab === 'STUDENTS') {
-      loadStudentAccounts(accountTab);
+    if (accountTab === 'STUDENTS') {
+      loadStudentAccounts(studentPage, appliedStudentSearch);
     }
-  }, [studentPage, accountTab]);
+  }, [studentPage, appliedStudentSearch, accountTab]);
 
   const currentRoleObj = HCMUE_ROLES.find((r) => r.value === role) || HCMUE_ROLES[3];
 
@@ -170,6 +186,11 @@ export default function AccountsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (password.trim().length < 6) {
+      toast.error('Mật khẩu phải có ít nhất 6 ký tự');
+      return;
+    }
+    setCreating(true);
     try {
       await api.post('/auth/admins', { username, password, role, permissions, fullName, position, department, email });
       toast.success(`Đã tạo tài khoản "${username}"`);
@@ -179,37 +200,89 @@ export default function AccountsPage() {
       setFullName('');
       setPosition('');
       setEmail('');
-      load();
+      await load();
     } catch (err: any) {
       toast.error(err?.message || 'Lỗi khi tạo tài khoản');
+    } finally {
+      setCreating(false);
     }
   };
 
   const handleToggleActive = async (a: any) => {
+    setBusyId(a.id);
     try {
       await api.patch(`/auth/admins/${a.id}`, { isActive: !a.isActive });
       toast.success(a.isActive ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản');
-      load();
+      await load();
     } catch (err: any) {
-      toast.error(err?.message || 'Lỗi cập nhật');
+      toast.error(err?.message || 'Lỗi cập nhật trạng thái tài khoản');
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleResetPassword = async (a: any) => {
-    const pw = window.prompt(`Nhập mật khẩu mới cho tài khoản "${a.username}" (tối thiểu 6 ký tự):`);
-    if (!pw || pw.length < 6) return;
-    await api.patch(`/auth/admins/${a.id}`, { newPassword: pw });
-    toast.success(`Đã đặt lại mật khẩu cho "${a.username}"`);
+    const pw = window.prompt(`Nhập mật khẩu mới cho tài khoản "${a.username}" (tối thiểu 8 ký tự):`);
+    if (pw === null) return;
+    if (pw.trim().length < 8) {
+      toast.error('Mật khẩu mới phải có ít nhất 8 ký tự');
+      return;
+    }
+    setBusyId(a.id);
+    try {
+      await api.patch(`/auth/admins/${a.id}`, { newPassword: pw.trim() });
+      toast.success(`Đã đặt lại mật khẩu cho "${a.username}"`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể đặt lại mật khẩu');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleDelete = async (a: any) => {
     if (!window.confirm(`Xác nhận xóa tài khoản "${a.username}"?`)) return;
+    setBusyId(a.id);
     try {
       await api.delete(`/auth/admins/${a.id}`);
       toast.success('Đã xóa tài khoản');
-      load();
+      await load();
     } catch (err: any) {
       toast.error(err?.message || 'Không thể xóa tài khoản');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleStudentSearchSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = studentSearch.trim();
+    if (studentPage === 1 && appliedStudentSearch === trimmed) {
+      loadStudentAccounts(1, trimmed);
+    } else {
+      setStudentPage(1);
+      setAppliedStudentSearch(trimmed);
+    }
+  };
+
+  const handleSaveStudentPerms = async () => {
+    if (!editingStudent) return;
+    setSavingPerms(true);
+    try {
+      await api.patch(`/auth/student-accounts/${editingStudent.id}/permissions`, {
+        permissions: {
+          canBookRoom: studentPerms.canBookRoom === true,
+          canManageAttendance: studentPerms.canManageAttendance === true,
+          canCreateActivity: studentPerms.canCreateActivity === true,
+          canManageVolunteer: studentPerms.canManageVolunteer === true,
+        },
+      });
+      toast.success(`Đã lưu phân quyền cho ${editingStudent.fullName}`);
+      setEditingStudent(null);
+      await loadStudentAccounts(studentPage, appliedStudentSearch);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể lưu phân quyền sinh viên');
+    } finally {
+      setSavingPerms(false);
     }
   };
 
@@ -218,8 +291,9 @@ export default function AccountsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-slate-900 dark:text-white">Quản lý tài khoản</h1>
         <button
+          type="button"
           onClick={() => setShowCreate((s) => !s)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold transition"
         >
           <Plus className="w-4 h-4" /> Tạo tài khoản
         </button>
@@ -228,40 +302,40 @@ export default function AccountsPage() {
       {showCreate && (
         <form onSubmit={handleCreate} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <div>
-            <label className="block font-semibold mb-1">Nhóm quyền *</label>
-            <select value={role} onChange={(e) => handleRoleChange(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Nhóm quyền *</label>
+            <select value={role} onChange={(e) => handleRoleChange(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100">
               {HCMUE_ROLES.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block font-semibold mb-1">Đơn vị / Khoa / Phòng (theo sơ đồ HCMUE)</label>
-            <select value={department} onChange={(e) => setDepartment(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800">
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Đơn vị / Khoa / Phòng (theo sơ đồ HCMUE)</label>
+            <select value={department} onChange={(e) => setDepartment(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100">
               {currentRoleObj.units.map((u) => (
                 <option key={u} value={u}>{u}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block font-semibold mb-1">Tên đăng nhập *</label>
-            <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Tên đăng nhập *</label>
+            <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Mật khẩu (tối thiểu 6 ký tự) *</label>
-            <input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mật khẩu" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Mật khẩu (tối thiểu 6 ký tự) *</label>
+            <input required type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mật khẩu" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Họ và tên *</label>
-            <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Họ và tên *</label>
+            <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
           </div>
           <div>
-            <label className="block font-semibold mb-1">Chức vụ</label>
-            <input value={position} onChange={(e) => setPosition(e.target.value)} className="w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800" />
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Chức vụ</label>
+            <input value={position} onChange={(e) => setPosition(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
           </div>
           <div className="md:col-span-3 pt-1">
-            <label className="block font-semibold mb-1.5">Phân quyền chức năng</label>
-            <div className="flex flex-wrap gap-3">
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Phân quyền chức năng</label>
+            <div className="flex flex-wrap gap-3 text-slate-700 dark:text-slate-200">
               {[
                 { key: 'canBookRoom', label: 'Đăng ký mượn phòng' },
                 ...(role !== 'SINH_VIEN' ? [{ key: 'canManageRooms', label: 'Quản lý phòng & cơ sở' }] : []),
@@ -281,14 +355,19 @@ export default function AccountsPage() {
             </div>
           </div>
           <div className="md:col-span-3 flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-xl border">Hủy</button>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-[#1e3a5f] text-white font-semibold">Tạo tài khoản</button>
+            <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
+              Hủy
+            </button>
+            <button type="submit" disabled={creating} className="px-5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50">
+              {creating ? 'Đang tạo...' : 'Tạo tài khoản'}
+            </button>
           </div>
         </form>
       )}
 
       <div className="flex gap-6 border-b border-slate-200 dark:border-slate-800">
         <button
+          type="button"
           onClick={() => setAccountTab('STAFF')}
           className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
             accountTab === 'STAFF'
@@ -299,10 +378,12 @@ export default function AccountsPage() {
           Tài khoản Quản trị &amp; Đơn vị ({admins.length})
         </button>
         <button
+          type="button"
           onClick={() => {
             setAccountTab('STUDENTS');
             setStudentPage(1);
             setStudentSearch('');
+            setAppliedStudentSearch('');
           }}
           className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
             accountTab === 'STUDENTS'
@@ -315,185 +396,257 @@ export default function AccountsPage() {
       </div>
 
       {accountTab === 'STAFF' ? (
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
-              <th className="py-3 px-4">Tài khoản</th>
-              <th className="py-3 px-4">Nhóm quyền</th>
-              <th className="py-3 px-4">Họ và tên</th>
-              <th className="py-3 px-4">Đơn vị / Chức vụ</th>
-              <th className="py-3 px-4">Đăng nhập cuối</th>
-              <th className="py-3 px-4">Trạng thái</th>
-              <th className="py-3 px-4 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {admins.map((a) => (
-              <tr key={a.id}>
-                <td className="py-3 px-4 font-mono font-bold text-[#1e3a5f] dark:text-sky-400 whitespace-nowrap">
-                  <ShieldCheck className="w-3.5 h-3.5 inline mr-1" />@{a.username}
-                  {(a.username === 'admin' || a.role === 'QUAN_TRI' || a.role === 'ADMIN' || a.role === 'SUPER_ADMIN') && (
-                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-sans font-semibold">
-                      Cao nhất
-                    </span>
-                  )}
-                </td>
-                <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
-                    {(a.username === 'admin' || a.role === 'QUAN_TRI' || a.role === 'ADMIN' || a.role === 'SUPER_ADMIN')
-                      ? 'Quản trị viên'
-                      : ROLE_LABEL_MAP[a.role] || a.role || 'Quản trị viên'}
-                  </span>
-                </td>
-                <td className="py-3 px-4 font-medium">{a.fullName}</td>
-                <td className="py-3 px-4 text-slate-500 dark:text-slate-400">{[a.department, a.position].filter(Boolean).join(' • ') || '—'}</td>
-                <td className="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">{formatDateTimeVN(a.lastLoginAt)}</td>
-                <td className="py-3 px-4">
-                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${a.isActive ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'}`}>
-                    {a.isActive ? 'Đang hoạt động' : 'Đã khóa'}
-                  </span>
-                </td>
-                <td className="py-3 px-4">
-                  <div className="flex items-center justify-end gap-1">
-                    <Link
-                      to={a.staffCode ? `/admin/staff/${encodeURIComponent(a.staffCode)}` : `/admin/staff?search=${encodeURIComponent(a.fullName)}`}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100"
-                      title="Xem hồ sơ cán bộ"
-                    >
-                      <Eye className="w-4 h-4" />
-                    </Link>
-                    <button onClick={() => handleResetPassword(a)} className="p-1.5 rounded-lg text-slate-500 hover:text-[#1e3a5f] hover:bg-slate-100" title="Đặt lại mật khẩu">
-                      <KeyRound className="w-4 h-4" />
-                    </button>
-                    {a.username !== 'admin' && (
-                      <>
-                        <button onClick={() => handleToggleActive(a)} className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50" title={a.isActive ? 'Khóa tài khoản' : 'Mở khóa'}>
-                          {a.isActive ? <Ban className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-                        </button>
-                        <button onClick={() => handleDelete(a)} className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Xóa tài khoản">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
+                <th className="py-3 px-4">Tài khoản</th>
+                <th className="py-3 px-4">Nhóm quyền</th>
+                <th className="py-3 px-4">Họ và tên</th>
+                <th className="py-3 px-4">Đơn vị / Chức vụ</th>
+                <th className="py-3 px-4">Đăng nhập cuối</th>
+                <th className="py-3 px-4">Trạng thái</th>
+                <th className="py-3 px-4 text-right">Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      ) : (
-      <div className="space-y-3">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={studentSearch}
-              onChange={(e) => setStudentSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && (setStudentPage(1), loadStudentAccounts())}
-              placeholder={accountTab === 'CAN_BO' ? 'Tìm tài khoản cán bộ theo Mã cán bộ, Họ tên, Đơn vị...' : 'Tìm tài khoản sinh viên theo MSSV, Họ tên, Đơn vị...'}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs outline-none"
-            />
-          </div>
-          <button onClick={() => (setStudentPage(1), loadStudentAccounts())} className="px-4 py-2 rounded-xl bg-[#1e3a5f] text-white text-xs font-semibold">
-            Tìm
-          </button>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="overflow-auto max-h-[calc(100vh-340px)]">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 z-10">
-                <tr className="bg-slate-50 dark:bg-slate-800 border-b text-slate-500 uppercase text-[11px]">
-                  <th className="py-2.5 px-4">{accountTab === 'CAN_BO' ? 'Mã cán bộ' : 'Tài khoản (MSSV)'}</th>
-                  <th className="py-2.5 px-4">Họ và tên</th>
-                  <th className="py-2.5 px-4">Đơn vị</th>
-                  <th className="py-2.5 px-4">{accountTab === 'CAN_BO' ? 'Chức vụ' : 'Khóa'}</th>
-                  <th className="py-2.5 px-4">Trạng thái</th>
-                  <th className="py-2.5 px-4 text-right">Thao tác</th>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {loadingAdmins ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    Đang tải danh sách tài khoản...
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {studentAccounts.map((s) => (
-                  <tr key={s.id}>
-                    <td className="py-2.5 px-4 font-mono font-semibold">{s.username}</td>
-                    <td className="py-2.5 px-4 font-medium">{s.fullName}</td>
-                    <td className="py-2.5 px-4 text-slate-500">{s.department || '—'}</td>
-                    <td className="py-2.5 px-4">{accountTab === 'CAN_BO' ? (s.position || '—') : (s.cohort || '—')}</td>
-                    <td className="py-2.5 px-4">
-                      {s.isLocked ? (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">
-                          Đã khóa
-                        </span>
-                      ) : (
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${s.isActivated ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                          {s.isActivated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
+              ) : admins.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    Chưa có tài khoản quản trị hoặc đơn vị nào
+                  </td>
+                </tr>
+              ) : (
+                admins.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-4 font-mono font-bold text-[#1e3a5f] dark:text-sky-400 whitespace-nowrap">
+                      <ShieldCheck className="w-3.5 h-3.5 inline mr-1" />@{a.username}
+                      {(a.username === 'admin' || a.role === 'QUAN_TRI' || a.role === 'ADMIN' || a.role === 'SUPER_ADMIN') && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-sans font-semibold">
+                          Cao nhất
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
-                      <Link
-                        to={accountTab === 'CAN_BO' ? `/admin/staff/${encodeURIComponent(s.staffCode || s.username)}` : `/admin/students/${encodeURIComponent(s.username)}`}
-                        className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] hover:underline font-medium"
-                      >
-                        Xem hồ sơ
-                      </Link>
-                      <button
-                        onClick={() => {
-                          setEditingStudent(s);
-                          setStudentPerms(s.permissions || {});
-                        }}
-                        className="text-xs text-emerald-700 hover:underline font-semibold"
-                      >
-                        Cấp quyền
-                      </button>
-                      <button
-                        onClick={async () => {
-                          const nextLocked = !s.isLocked;
-                          if (!window.confirm(nextLocked ? `Khóa tài khoản sinh viên ${s.username}?` : `Mở khóa tài khoản sinh viên ${s.username}?`)) return;
-                          try {
-                            await api.patch(`/auth/student-accounts/${s.id}/lock`, { isLocked: nextLocked });
-                            toast.success(nextLocked ? `Đã khóa tài khoản ${s.username}` : `Đã mở khóa tài khoản ${s.username}`);
-                            loadStudentAccounts();
-                          } catch (err: any) {
-                            toast.error(err?.message || 'Không thể cập nhật trạng thái tài khoản');
-                          }
-                        }}
-                        className={`text-xs hover:underline font-semibold ${s.isLocked ? 'text-emerald-600' : 'text-rose-600'}`}
-                      >
-                        {s.isLocked ? 'Mở khóa' : 'Khóa tài khoản'}
-                      </button>
-                      <button
-                        onClick={async () => {
-                          if (!window.confirm(`Đặt lại mật khẩu tài khoản ${s.username} về MSSV mặc định?`)) return;
-                          try {
-                            await api.post(`/auth/student-accounts/${s.id}/reset-password`);
-                            toast.success(`Đã đặt lại mật khẩu ${s.username} về MSSV`);
-                            loadStudentAccounts();
-                          } catch (err: any) {
-                            toast.error(err?.message || 'Không thể đặt lại mật khẩu');
-                          }
-                        }}
-                        className="text-xs text-[#1e3a5f] dark:text-sky-400 hover:underline font-medium"
-                      >
-                        Đặt lại mật khẩu
-                      </button>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[11px]">
+                        {a.username === 'admin' || a.role === 'QUAN_TRI' || a.role === 'ADMIN' || a.role === 'SUPER_ADMIN'
+                          ? 'Quản trị viên'
+                          : ROLE_LABEL_MAP[a.role] || a.role || 'Quản trị viên'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">{a.fullName}</td>
+                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400">{[a.department, a.position].filter(Boolean).join(' • ') || '—'}</td>
+                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">{formatDateTimeVN(a.lastLoginAt)}</td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${a.isActive ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'}`}>
+                        {a.isActive ? 'Đang hoạt động' : 'Đã khóa'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          disabled={busyId === a.id}
+                          onClick={() => handleResetPassword(a)}
+                          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                          title="Đặt lại mật khẩu"
+                        >
+                          <KeyRound className="w-4 h-4" />
+                        </button>
+                        {a.username !== 'admin' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === a.id}
+                              onClick={() => handleToggleActive(a)}
+                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-40"
+                              title={a.isActive ? 'Khóa tài khoản' : 'Mở khóa'}
+                            >
+                              {a.isActive ? <Ban className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === a.id}
+                              onClick={() => handleDelete(a)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
+                              title="Xóa tài khoản"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-4 py-2.5 border-t flex items-center justify-between text-xs">
-            <span>Trang {studentPage} / {studentTotalPages}</span>
-            <div className="space-x-2">
-              <button disabled={studentPage <= 1} onClick={() => setStudentPage((p) => p - 1)} className="px-3 py-1 rounded border disabled:opacity-40">Trước</button>
-              <button disabled={studentPage >= studentTotalPages} onClick={() => setStudentPage((p) => p + 1)} className="px-3 py-1 rounded border disabled:opacity-40">Sau</button>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <form onSubmit={handleStudentSearchSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Tìm tài khoản sinh viên theo MSSV, Họ tên, Đơn vị..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
+              />
+            </div>
+            <button type="submit" disabled={loadingStudents} className="px-4 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-semibold disabled:opacity-50">
+              Tìm
+            </button>
+          </form>
+
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
+                    <th className="py-2.5 px-4">Tài khoản (MSSV)</th>
+                    <th className="py-2.5 px-4">Họ và tên</th>
+                    <th className="py-2.5 px-4">Đơn vị</th>
+                    <th className="py-2.5 px-4">Khóa</th>
+                    <th className="py-2.5 px-4">Trạng thái</th>
+                    <th className="py-2.5 px-4 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {loadingStudents ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        Đang tải danh sách tài khoản sinh viên...
+                      </td>
+                    </tr>
+                  ) : studentAccounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        Không tìm thấy tài khoản sinh viên phù hợp
+                      </td>
+                    </tr>
+                  ) : (
+                    studentAccounts.map((s) => (
+                      <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-2.5 px-4 font-mono font-semibold text-slate-900 dark:text-slate-100">{s.username}</td>
+                        <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100">{s.fullName}</td>
+                        <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400">{s.department || '—'}</td>
+                        <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{s.cohort || '—'}</td>
+                        <td className="py-2.5 px-4">
+                          {s.isLocked ? (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                              Đã khóa
+                            </span>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                s.isActivated
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {s.isActivated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
+                          <Link
+                            to={`/admin/students/${encodeURIComponent(s.username)}`}
+                            className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline font-medium"
+                          >
+                            Xem hồ sơ
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={busyId === s.id}
+                            onClick={() => {
+                              setEditingStudent(s);
+                              setStudentPerms(s.permissions || {});
+                            }}
+                            className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline font-semibold disabled:opacity-40"
+                          >
+                            Cấp quyền
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === s.id}
+                            onClick={async () => {
+                              const nextLocked = !s.isLocked;
+                              if (!window.confirm(nextLocked ? `Khóa tài khoản sinh viên ${s.username}?` : `Mở khóa tài khoản sinh viên ${s.username}?`)) return;
+                              setBusyId(s.id);
+                              try {
+                                await api.patch(`/auth/student-accounts/${s.id}/lock`, { isLocked: nextLocked });
+                                toast.success(nextLocked ? `Đã khóa tài khoản ${s.username}` : `Đã mở khóa tài khoản ${s.username}`);
+                                await loadStudentAccounts(studentPage, appliedStudentSearch);
+                              } catch (err: any) {
+                                toast.error(err?.message || 'Không thể cập nhật trạng thái tài khoản');
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className={`text-xs hover:underline font-semibold disabled:opacity-40 ${
+                              s.isLocked ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {s.isLocked ? 'Mở khóa' : 'Khóa tài khoản'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === s.id}
+                            onClick={async () => {
+                              if (!window.confirm(`Đặt lại mật khẩu tài khoản ${s.username} về MSSV mặc định?`)) return;
+                              setBusyId(s.id);
+                              try {
+                                await api.post(`/auth/student-accounts/${s.id}/reset-password`);
+                                toast.success(`Đã đặt lại mật khẩu ${s.username} về MSSV`);
+                                await loadStudentAccounts(studentPage, appliedStudentSearch);
+                              } catch (err: any) {
+                                toast.error(err?.message || 'Không thể đặt lại mật khẩu');
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className="text-xs text-[#1e3a5f] dark:text-sky-400 hover:underline font-medium disabled:opacity-40"
+                          >
+                            Đặt lại mật khẩu
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+              <span>Trang {studentPage} / {studentTotalPages}</span>
+              <div className="space-x-2">
+                <button
+                  type="button"
+                  disabled={studentPage <= 1 || loadingStudents}
+                  onClick={() => setStudentPage((p) => p - 1)}
+                  className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                >
+                  Trước
+                </button>
+                <button
+                  type="button"
+                  disabled={studentPage >= studentTotalPages || loadingStudents}
+                  onClick={() => setStudentPage((p) => p + 1)}
+                  className="px-3 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                >
+                  Sau
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
       )}
 
       {editingStudent && (
@@ -503,18 +656,18 @@ export default function AccountsPage() {
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 Cấp quyền tài khoản sinh viên
               </h3>
-              <p className="text-slate-500 mt-0.5">
+              <p className="text-slate-500 dark:text-slate-400 mt-0.5">
                 {editingStudent.fullName} ({editingStudent.username}) — {editingStudent.isActivated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}
               </p>
             </div>
             <div className="space-y-2.5">
               {[
-                 { key: 'canManageAttendance', label: 'Điểm danh' },
+                { key: 'canManageAttendance', label: 'Điểm danh' },
                 { key: 'canCreateActivity', label: 'Tạo hoạt động tình nguyện' },
                 { key: 'canManageVolunteer', label: 'Quản lý hoạt động tình nguyện' },
                 { key: 'canBookRoom', label: 'Đăng ký mượn phòng' },
               ].map((p) => (
-                <label key={p.key} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer hover:bg-slate-50">
+                <label key={p.key} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={Boolean(studentPerms[p.key])}
@@ -524,25 +677,22 @@ export default function AccountsPage() {
                 </label>
               ))}
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button onClick={() => setEditingStudent(null)} className="px-4 py-2 rounded-xl border">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={savingPerms}
+                onClick={() => setEditingStudent(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
                 Đóng
               </button>
               <button
-                onClick={async () => {
-                  await api.patch(`/auth/student-accounts/${editingStudent.id}/permissions`, { permissions: {
-                    canBookRoom: studentPerms.canBookRoom === true,
-                    canManageAttendance: studentPerms.canManageAttendance === true,
-                    canCreateActivity: studentPerms.canCreateActivity === true,
-                    canManageVolunteer: studentPerms.canManageVolunteer === true,
-                  } });
-                  toast.success(`Đã lưu phân quyền cho ${editingStudent.fullName}`);
-                  setEditingStudent(null);
-                  loadStudentAccounts();
-                }}
-                className="px-5 py-2 rounded-xl bg-[#1e3a5f] text-white font-semibold"
+                type="button"
+                disabled={savingPerms}
+                onClick={handleSaveStudentPerms}
+                className="px-5 py-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] text-white font-semibold disabled:opacity-50"
               >
-                Lưu quyền
+                {savingPerms ? 'Đang lưu...' : 'Lưu quyền'}
               </button>
             </div>
           </div>

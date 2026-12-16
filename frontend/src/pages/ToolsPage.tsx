@@ -7,16 +7,30 @@ import {
   CheckCircle2,
   Lock,
   Terminal,
+  Sparkles,
 } from 'lucide-react';
 import { api } from '../services/api';
 
 interface CurrentUser {
   id: string;
-  username: string;
+  username?: string;
+  studentNo?: string;
   fullName?: string;
   role?: string;
   isDelegatedStudent?: boolean;
   permissions?: Record<string, boolean> | null;
+}
+
+interface AppVersionPayload {
+  latestVersion?: string;
+  releaseDate?: string;
+  releaseNotes?: string;
+  downloads?: {
+    windows?: { nfc?: string };
+    macos?: { nfc?: string };
+    linux?: { nfc?: string };
+    android?: string;
+  };
 }
 
 interface DownloadVariant {
@@ -36,86 +50,139 @@ interface ToolItem {
   downloads: DownloadVariant[];
 }
 
-const ATTENDANCE_TOOLS: ToolItem[] = [
-  {
-    id: 'nfc-portable',
-    name: 'Ứng dụng HCMUE — Máy tính (Đầy đủ tính năng)',
-    platform: 'Windows • macOS • Ubuntu (Native • v2.1.0)',
-    icon: Monitor,
-    description:
-      'Ứng dụng máy tính native (PyQt6) với giao diện đồng bộ bản web và đầy đủ toàn bộ tính năng: Tổng quan, Sinh viên (ảnh 3×4 & gán thẻ ACR1252), Điểm danh NFC/QR KAW, Hoạt động & Ca/Nhóm/Xét duyệt/Nhật ký, Cổng đăng ký & Tra cứu ngày TN, Mượn phòng và Quản trị.',
-    highlights: [
-      'Giao diện native thật (Sáng / Tối), không dùng WebView, tốc độ mở và thao tác mượt mà',
-      'Kết nối trực tiếp đầu đọc thẻ NFC ACR1252 và máy quét mã QR 2D KAW (USB & cổng COM)',
-      'Đầy đủ phân quyền cho cả Quản trị viên và Sinh viên đồng bộ 100% với bản web',
-    ],
-    downloads: [
-      { label: 'Windows v2.1.0 (.exe)', osTag: 'WIN', fileName: 'HCMUE-NFC-Portable.exe', url: '/downloads/HCMUE-NFC-Portable.exe' },
-      { label: 'macOS (.zip)', osTag: 'MAC', fileName: 'HCMUE-NFC-Portable-macOS.zip', url: '/downloads/HCMUE-NFC-Portable-macOS.zip' },
-      { label: 'Ubuntu (.tar.gz)', osTag: 'LINUX', fileName: 'HCMUE-NFC-Portable-Ubuntu.tar.gz', url: '/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz' },
-    ],
-  },
-  {
-    id: 'android-apk',
-    name: 'Ứng dụng HCMUE — Android (Đầy đủ tính năng)',
-    platform: 'Android Native (.apk • v2.1.0)',
-    icon: Smartphone,
-    description:
-      'Ứng dụng Android native (Kotlin + Material 3) có giao diện & menu nhóm đồng bộ bản web, hỗ trợ Sáng/Tối và đầy đủ mọi tính năng: Điểm danh NFC & Camera QR, Sinh viên (ảnh 3×4 & gán thẻ NFC), Hoạt động/Ca/Nhóm/Nhật ký, Cổng đăng ký, Tra cứu ngày TN, Mượn phòng và Quản trị.',
-    highlights: [
-      'Đăng nhập thống nhất Quản trị viên & Sinh viên, giao diện native có chế độ Sáng / Tối',
-      'Đọc thẻ NFC trực tiếp trên điện thoại, quét CameraX QR và xuất Excel buổi điểm danh',
-      'Đầy đủ quản lý ca/nhóm (có ngày TN riêng từng nhóm), xét duyệt và nhật ký hoạt động',
-    ],
-    downloads: [
-      { label: 'Tải bản Android v2.1.0 (.apk)', osTag: 'ANDROID', fileName: 'HCMUE-DiemDanh-Android.apk', url: '/downloads/HCMUE-DiemDanh-Android.apk' },
-    ],
-  },
-];
+function toSameOriginDownloadUrl(rawUrl: string | undefined, fallbackPath: string, version: string): string {
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl, window.location.origin);
+      const search = parsed.search || `?v=${encodeURIComponent(version)}`;
+      return `${parsed.pathname}${search}`;
+    } catch {
+      // fall through
+    }
+  }
+  return `${fallbackPath}?v=${encodeURIComponent(version)}`;
+}
 
 function detectPreferredOs(): DownloadVariant['osTag'] {
   const ua = (navigator.userAgent || '').toLowerCase();
+  if (ua.includes('android')) return 'ANDROID';
   if (ua.includes('mac')) return 'MAC';
-  if (ua.includes('linux') && !ua.includes('android')) return 'LINUX';
+  if (ua.includes('linux')) return 'LINUX';
   return 'WIN';
 }
 
 export default function ToolsPage() {
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [versionInfo, setVersionInfo] = useState<AppVersionPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const preferredOs = detectPreferredOs();
 
   useEffect(() => {
-    api
-      .get<{ admin: CurrentUser }>('/auth/me')
-      .then((res) => setUser(res.admin))
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+    let active = true;
+    const fetchSession = () =>
+      api
+        .get<{ admin: CurrentUser }>('/auth/me')
+        .then((res) => res.admin || null)
+        .catch(() =>
+          api
+            .get<{ student: CurrentUser }>('/auth/student/me')
+            .then((res) => res.student || null)
+            .catch(() => null)
+        );
+
+    const fetchVersion = () =>
+      api
+        .get<AppVersionPayload>('/app-version')
+        .catch(() => null);
+
+    Promise.all([fetchSession(), fetchVersion()]).then(([u, v]) => {
+      if (!active) return;
+      setUser(u);
+      setVersionInfo(v);
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {
     return (
       <div className="max-w-6xl space-y-6">
         <div className="h-7 w-44 rounded-lg bg-slate-200 dark:bg-slate-800 animate-pulse" />
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-56 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {Array.from({ length: 2 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse"
+            />
           ))}
         </div>
       </div>
     );
   }
 
-  const isAdminOrStaff = Boolean(
-    user &&
-      (user.username === 'admin' ||
-        user.role === 'ADMIN' ||
-        user.role === 'SUPER_ADMIN' ||
-        (user.role !== 'SINH_VIEN' && !user.isDelegatedStudent))
-  );
-  const perms = user?.permissions || {};
-  const canAttendance = isAdminOrStaff || Boolean(perms.canManageAttendance);
-  const hasAnyTool = canAttendance;
+  const version = versionInfo?.latestVersion || '2.2.0';
+  const releaseDate = versionInfo?.releaseDate || '';
+  const releaseNotes = versionInfo?.releaseNotes || '';
+
+  const tools: ToolItem[] = [
+    {
+      id: 'nfc-portable',
+      name: 'Ứng dụng HCMUE — Máy tính (Đầy đủ tính năng)',
+      platform: `Windows • macOS • Ubuntu (Native • v${version})`,
+      icon: Monitor,
+      description:
+        'Ứng dụng máy tính native (PyQt6) với giao diện đồng bộ bản web và đầy đủ tính năng theo quyền tài khoản: Cổng đăng ký & Tra cứu ngày TN, Điểm danh NFC/QR KAW, Quản lý Sinh viên, Hoạt động/Ca/Nhóm/Xét duyệt/Nhật ký, Mượn phòng và Quản trị.',
+      highlights: [
+        'Giao diện native thật (Sáng / Tối), không dùng WebView, tốc độ mở và thao tác mượt mà',
+        'Kết nối trực tiếp đầu đọc thẻ NFC ACR1252 và máy quét mã QR 2D KAW (USB & cổng COM)',
+        'Hỗ trợ đăng nhập cho cả Quản trị viên, Đơn vị và Sinh viên đồng bộ 100% với bản web',
+      ],
+      downloads: [
+        {
+          label: `Windows v${version} (.exe)`,
+          osTag: 'WIN',
+          fileName: 'HCMUE-NFC-Portable.exe',
+          url: toSameOriginDownloadUrl(versionInfo?.downloads?.windows?.nfc, '/downloads/HCMUE-NFC-Portable.exe', version),
+        },
+        {
+          label: `macOS v${version} (.zip)`,
+          osTag: 'MAC',
+          fileName: 'HCMUE-NFC-Portable-macOS.zip',
+          url: toSameOriginDownloadUrl(versionInfo?.downloads?.macos?.nfc, '/downloads/HCMUE-NFC-Portable-macOS.zip', version),
+        },
+        {
+          label: `Ubuntu v${version} (.tar.gz)`,
+          osTag: 'LINUX',
+          fileName: 'HCMUE-NFC-Portable-Ubuntu.tar.gz',
+          url: toSameOriginDownloadUrl(versionInfo?.downloads?.linux?.nfc, '/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz', version),
+        },
+      ],
+    },
+    {
+      id: 'android-apk',
+      name: 'Ứng dụng HCMUE — Android (Đầy đủ tính năng)',
+      platform: `Android Native (.apk • v${version})`,
+      icon: Smartphone,
+      description:
+        'Ứng dụng Android native (Kotlin + Material 3) có giao diện & menu nhóm đồng bộ bản web, hỗ trợ Sáng/Tối và đầy đủ tính năng: Cổng đăng ký & Tra cứu ngày TN, Điểm danh NFC & Camera QR, Sinh viên, Hoạt động/Ca/Nhóm/Nhật ký, Mượn phòng và Quản trị.',
+      highlights: [
+        'Đăng nhập thống nhất Quản trị viên, Đơn vị & Sinh viên với giao diện native Sáng / Tối',
+        'Đọc thẻ NFC trực tiếp trên điện thoại, quét CameraX QR và xuất Excel buổi điểm danh',
+        'Đầy đủ quản lý ca/nhóm (có ngày TN riêng từng nhóm), xét duyệt và nhật ký hoạt động',
+      ],
+      downloads: [
+        {
+          label: `Tải bản Android v${version} (.apk)`,
+          osTag: 'ANDROID',
+          fileName: 'HCMUE-DiemDanh-Android.apk',
+          url: toSameOriginDownloadUrl(versionInfo?.downloads?.android, '/downloads/HCMUE-DiemDanh-Android.apk', version),
+        },
+      ],
+    },
+  ];
 
   const renderToolCard = (tool: ToolItem) => {
     const Icon = tool.icon;
@@ -126,10 +193,10 @@ export default function ToolsPage() {
       >
         <div>
           <div className="flex items-start justify-between gap-3 mb-3">
-            <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+            <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
               <Icon className="w-5 h-5" />
             </div>
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-right">
               {tool.platform}
             </span>
           </div>
@@ -151,8 +218,8 @@ export default function ToolsPage() {
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
           {tool.downloads.map((dl, idx) => {
             const isPrimary =
-              tool.downloads.length === 1 ||
               dl.osTag === preferredOs ||
+              (tool.downloads.length === 1 && preferredOs === 'ANDROID') ||
               (idx === 0 && !tool.downloads.some((x) => x.osTag === preferredOs));
             return (
               <a
@@ -178,40 +245,51 @@ export default function ToolsPage() {
 
   return (
     <div className="max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-          Tải công cụ
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Các ứng dụng hỗ trợ điểm danh theo quyền tài khoản
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+            Tải công cụ
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Ứng dụng HCMUE bản máy tính và điện thoại Android dành cho mọi tài khoản trong hệ thống
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-xs font-semibold text-[#1e3a5f] dark:text-sky-300">
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>Phiên bản v{version}</span>
+          {releaseDate && <span className="font-normal text-slate-500 dark:text-slate-400">• {releaseDate}</span>}
+        </div>
       </div>
 
-      {!hasAnyTool ? (
+      {!user ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center max-w-xl mx-auto">
           <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center mx-auto mb-3">
             <Lock className="w-6 h-6" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
-            Chưa có công cụ nào được cấp quyền
+            Vui lòng đăng nhập để tải công cụ
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Tài khoản hiện chưa được phân công quyền Điểm danh.
-            Vui lòng liên hệ quản trị viên để được cấp quyền phù hợp.
+            Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Hãy đăng nhập lại để tải bộ cài đặt chính thức.
           </p>
         </div>
       ) : (
-        <div className="space-y-7">
-          {canAttendance && (
-            <section className="space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Công cụ điểm danh (NFC / QR)
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {ATTENDANCE_TOOLS.map(renderToolCard)}
-              </div>
-            </section>
+        <div className="space-y-6">
+          {releaseNotes && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <span className="font-semibold text-slate-900 dark:text-white">Ghi chú phát hành v{version}: </span>
+              {releaseNotes}
+            </div>
           )}
+
+          <section className="space-y-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Bộ cài đặt chính thức (Desktop &amp; Android)
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {tools.map(renderToolCard)}
+            </div>
+          </section>
 
           <div className="bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
             <div className="flex items-start gap-2">
@@ -225,6 +303,9 @@ export default function ToolsPage() {
             </div>
             <div className="pl-6">
               <strong className="text-slate-800 dark:text-slate-200">Ubuntu / Linux:</strong> Giải nén <code>.tar.gz</code>, chạy <code>./install-ubuntu-deps.sh</code> một lần để cài <code>pcscd</code>, sau đó mở tệp chạy.
+            </div>
+            <div className="pl-6">
+              <strong className="text-slate-800 dark:text-slate-200">Android:</strong> Tải tệp <code>.apk</code> và cấp quyền cài đặt từ trình duyệt khi thiết bị yêu cầu.
             </div>
           </div>
         </div>
