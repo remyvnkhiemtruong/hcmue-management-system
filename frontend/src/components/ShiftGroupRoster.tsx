@@ -28,7 +28,8 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
   const [newGroupId, setNewGroupId] = useState('');
   const [busy, setBusy] = useState(false);
   const endpoint = `/activities/shifts/${shift.id}`;
-  const groups = shift.groups;
+  const groups = Array.isArray(shift?.groups) ? shift.groups : [];
+  const registrations = Array.isArray(shift?.registrations) ? shift.registrations : [];
   const sections = [...groups, { id: null, name: 'Chưa phân nhóm', description: null, maxPerShift: null }];
 
   const save = async (operation: () => Promise<unknown>, closeForm = false) => {
@@ -101,8 +102,10 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
         </form>
       )}
       {sections.map((group) => {
-        const members = shift.registrations.filter((member) => member.groupId === group.id);
+        const members = registrations.filter((member) => member.groupId === group.id);
         if (!group.id && !members.length) return null;
+        const pct = group.maxPerShift ? Math.min(100, Math.round((members.length / group.maxPerShift) * 100)) : null;
+        const isFull = group.maxPerShift !== null && members.length >= group.maxPerShift;
         return (
           <section key={group.id ?? 'unassigned'} className={`overflow-hidden rounded-lg border ${
             group.id ? 'border-emerald-200 dark:border-emerald-900' : 'border-amber-200 dark:border-amber-900'
@@ -113,8 +116,12 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
             }`}>
               <h4 className="flex flex-wrap items-center gap-2 font-bold">
                 {group.name}
-                <span className="rounded-full bg-black/5 px-2 py-0.5 font-semibold tabular-nums dark:bg-white/10">
-                  {members.length}{group.maxPerShift === null ? '' : `/${group.maxPerShift}`} SV
+                <span className={`rounded-full px-2 py-0.5 font-semibold tabular-nums ${
+                  isFull
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                    : 'bg-black/5 dark:bg-white/10'
+                }`}>
+                  {members.length}{group.maxPerShift === null ? '' : `/${group.maxPerShift}`} SV{pct !== null ? ` (${pct}%)` : ''}
                 </span>
               </h4>
               {group.id !== null && (
