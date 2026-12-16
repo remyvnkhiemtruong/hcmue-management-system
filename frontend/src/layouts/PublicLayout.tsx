@@ -32,7 +32,7 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 z-30 print:hidden">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <Link to="/portal" className="flex items-center gap-2.5">
             <img src="/logo_hcmue.png" alt="HCMUE" className="w-8 h-8 object-contain" />
             <span className="font-bold text-sm tracking-tight text-[#1e3a5f] dark:text-white">ĐH Sư phạm TP.HCM</span>
@@ -55,7 +55,7 @@ export default function PublicLayout({ title, subtitle, children }: Props) {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
         <div className="space-y-1 border-b border-slate-200 dark:border-slate-800 pb-4">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{title}</h1>
           {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}

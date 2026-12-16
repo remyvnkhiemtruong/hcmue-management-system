@@ -417,7 +417,7 @@ export default function AdminLayout() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto p-3.5 sm:p-4 lg:p-5 pb-24 lg:pb-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 overflow-y-auto w-full px-3.5 sm:px-5 lg:px-6 py-4 pb-20 lg:pb-6">
           {(!isStudentDirectory || canViewStudentDirectory) && (
             <Outlet context={{ admin, isSuperAdmin, isDelegatedStudent: Boolean(admin && admin.role === 'SINH_VIEN') }} />
           )}

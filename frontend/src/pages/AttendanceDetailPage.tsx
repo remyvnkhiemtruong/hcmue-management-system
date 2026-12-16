@@ -486,9 +486,9 @@ export default function AttendanceDetailPage() {
       )}
 
       {/* 2-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Left Column: Round Mode Switcher (only for CHECK_IN_OUT) + Scanner */}
-        <div className="lg:col-span-4 space-y-4">
+        <div className="lg:col-span-4 space-y-3.5 lg:sticky lg:top-0">
           {!isSingleRound && session?.rounds?.length > 1 && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
               <div className="text-xs font-bold text-slate-700 dark:text-slate-200">Chọn lượt đang quét</div>
@@ -766,9 +766,9 @@ export default function AttendanceDetailPage() {
                 ))}
               </div>
 
-              <div className="overflow-x-auto flex-1">
+              <div className="overflow-auto max-h-[calc(100vh-300px)] flex-1">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
                       <th className="py-2.5 px-3">STT</th>
                       <th className="py-2.5 px-3">Sinh viên</th>
@@ -875,9 +875,9 @@ export default function AttendanceDetailPage() {
 
           {(isSingleRound || viewMode === 'LOGS') && (
             <>
-              <div className="overflow-x-auto flex-1">
+              <div className="overflow-auto max-h-[calc(100vh-300px)] flex-1">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
                       <th className="py-2.5 px-3">STT</th>
                       <th className="py-2.5 px-3">MSSV</th>
