@@ -56,17 +56,18 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
   },
   {
     id: 'android-apk',
-    name: 'Ứng dụng điểm danh — Android',
-    platform: 'Android (.apk)',
+    name: 'Ứng dụng HCMUE — Android (Đầy đủ tính năng)',
+    platform: 'Android Native (.apk • v2.0.0)',
     icon: Smartphone,
     description:
-      'Đọc thẻ sinh viên NFC trực tiếp trên điện thoại Android và quét mã QR bằng camera.',
+      'Ứng dụng Android native đầy đủ toàn bộ tính năng của bản web: Điểm danh NFC & Camera QR, Quản lý sinh viên (kèm ảnh 3×4 & gán thẻ NFC), Hoạt động & lịch ca/nhóm, Xét duyệt, Nhật ký, Cổng đăng ký & Tra cứu ngày tình nguyện, Mượn phòng và Quản trị hệ thống.',
     highlights: [
-      'Chọn buổi điểm danh có hỗ trợ tìm kiếm',
-      'Ghi nhận trực tiếp dữ liệu điểm danh lên hệ thống',
+      'Đăng nhập thống nhất cho cả Quản trị viên và Sinh viên (phân quyền đồng bộ bản web)',
+      'Đọc thẻ NFC trực tiếp trên điện thoại & quét mã QR bằng CameraX tốc độ cao',
+      'Quản lý ca/nhóm (có ngày TN riêng từng nhóm), xét duyệt và nhật ký hoạt động',
     ],
     downloads: [
-      { label: 'Tải bản Android (.apk)', osTag: 'ANDROID', fileName: 'HCMUE-DiemDanh-Android.apk', url: '/downloads/HCMUE-DiemDanh-Android.apk' },
+      { label: 'Tải bản Android v2.0.0 (.apk)', osTag: 'ANDROID', fileName: 'HCMUE-DiemDanh-Android.apk', url: '/downloads/HCMUE-DiemDanh-Android.apk' },
     ],
   },
 ];

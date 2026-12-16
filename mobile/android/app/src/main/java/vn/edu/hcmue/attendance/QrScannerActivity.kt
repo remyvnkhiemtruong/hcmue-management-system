@@ -318,6 +318,13 @@ class QrScannerActivity : AppCompatActivity() {
                         lastQr = raw
                         lastQrTime = now
                         vibrateShort()
+                        if (sessionId.isNullOrBlank()) {
+                            uiHandler.post {
+                                setResult(RESULT_OK, android.content.Intent().putExtra("QR_RESULT", raw))
+                                finish()
+                            }
+                            return@addOnSuccessListener
+                        }
                         uiHandler.post {
                             if (!isFinishing && !isDestroyed) {
                                 lblHint.text = "Đã nhận mã QR — đang tra cứu..."

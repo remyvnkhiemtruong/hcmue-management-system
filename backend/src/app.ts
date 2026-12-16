@@ -136,30 +136,20 @@ export function createApp() {
     const fileNames = {
       windows: {
         nfc: 'HCMUE-NFC-Portable.exe',
-        health: 'HCMUE-KhamSucKhoe-Desktop.exe',
-        health_entry: 'HCMUE-NhapLieu-KSK.exe',
-        python_installer: 'HCMUE-Desktop-Python-Setup.exe',
-        rust_installer: 'HCMUE-Desktop-Rust-Setup.exe',
-        suite_installer: 'HCMUE-Desktop-Suite-Setup.exe',
       },
       macos: {
         nfc: 'HCMUE-NFC-Portable-macOS.zip',
-        health: 'HCMUE-KhamSucKhoe-Desktop-macOS.zip',
-        health_entry: 'HCMUE-NhapLieu-KSK-macOS.zip',
       },
       linux: {
         nfc: 'HCMUE-NFC-Portable-Ubuntu.tar.gz',
-        health: 'HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz',
-        health_entry: 'HCMUE-NhapLieu-KSK-Ubuntu.tar.gz',
       },
       android: 'HCMUE-DiemDanh-Android.apk',
-      ios: 'HCMUE-DiemDanh-iOS.ipa',
     };
     const releases = resolve(process.env.HCMUE_RELEASE_DIR || '../downloads/releases');
     const allFiles = Object.values(fileNames).flatMap((entry) => typeof entry === 'string' ? [entry] : Object.values(entry));
-    let version = '1.3.10';
-    let releaseDate = '2026-12-08';
-    let releaseNotes = 'Phiên bản 1.3.10 cho Windows, macOS, Ubuntu, Android và iOS.';
+    let version = '2.0.0';
+    let releaseDate = '2026-12-17';
+    let releaseNotes = 'Phiên bản 2.0.0 — Ứng dụng Android Native đầy đủ tính năng như bản web và bộ công cụ điểm danh máy tính.';
     let directory = 'downloads';
     try {
       const release = JSON.parse(readFileSync(join(releases, 'current.json'), 'utf8'));
