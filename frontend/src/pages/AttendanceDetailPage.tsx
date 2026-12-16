@@ -63,11 +63,11 @@ export default function AttendanceDetailPage() {
   const [records, setRecords] = useState<any[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [recordsPage, setRecordsPage] = useState(1);
-  const [recordsLimit, setRecordsLimit] = useState(50);
+  const [recordsLimit, setRecordsLimit] = useState(10);
   const [recordsTotalPages, setRecordsTotalPages] = useState(1);
   const [summaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
   const [summaryPage, setSummaryPage] = useState(1);
-  const [summaryLimit, setSummaryLimit] = useState(50);
+  const [summaryLimit, setSummaryLimit] = useState(10);
   const [stats, setStats] = useState<SummaryStats>({
     totalStudents: 0,
     checkedInCount: 0,
@@ -331,6 +331,7 @@ export default function AttendanceDetailPage() {
               onChange={(e) => onLimitChange(Number(e.target.value))}
               className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 outline-none"
             >
+              <option value={10}>10</option>
               <option value={20}>20</option>
               <option value={50}>50</option>
               <option value={100}>100</option>
@@ -410,9 +411,9 @@ export default function AttendanceDetailPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Top Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs text-slate-400">
             Điểm danh / {isSingleRound ? 'Chế độ 1 lượt' : 'Chế độ Đầu ca & Cuối ca'}
@@ -766,38 +767,38 @@ export default function AttendanceDetailPage() {
                 ))}
               </div>
 
-              <div className="overflow-auto max-h-[calc(100vh-300px)] flex-1">
+              <div className="overflow-auto max-h-[calc(100vh-370px)] flex-1">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
-                      <th className="py-2.5 px-3">STT</th>
-                      <th className="py-2.5 px-3">Sinh viên</th>
-                      <th className="py-2.5 px-3">Đầu ca (Vào)</th>
-                      <th className="py-2.5 px-3">Cuối ca (Ra)</th>
-                      <th className="py-2.5 px-3">Trạng thái</th>
-                      <th className="py-2.5 px-3 text-right">Thao tác nhanh</th>
+                      <th className="py-2 px-2.5">STT</th>
+                      <th className="py-2 px-2.5">Sinh viên</th>
+                      <th className="py-2 px-2.5">Đầu ca (Vào)</th>
+                      <th className="py-2 px-2.5">Cuối ca (Ra)</th>
+                      <th className="py-2 px-2.5">Trạng thái</th>
+                      <th className="py-2 px-2.5 text-right">Thao tác nhanh</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {paginatedSummary.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-12 text-center text-slate-400">
+                        <td colSpan={6} className="py-10 text-center text-slate-400">
                           Chưa có dữ liệu điểm danh phù hợp
                         </td>
                       </tr>
                     ) : (
                       paginatedSummary.map((row, idx) => (
                         <tr key={row.studentId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-2.5 px-3 text-slate-500">
+                          <td className="py-1.5 px-2.5 text-slate-500">
                             {(safeSummaryPage - 1) * summaryLimit + idx + 1}
                           </td>
-                          <td className="py-2.5 px-3">
-                            <div className="font-semibold text-slate-900 dark:text-white">{row.fullName}</div>
-                            <div className="text-[11px] text-slate-500 font-mono">
+                          <td className="py-1.5 px-2.5">
+                            <div className="font-semibold text-slate-900 dark:text-white leading-tight">{row.fullName}</div>
+                            <div className="text-[11px] text-slate-500 font-mono leading-tight">
                               {row.studentNo} {row.department ? `• ${row.department}` : ''}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">
+                          <td className="py-1.5 px-2.5 font-mono text-slate-700 dark:text-slate-300">
                             {row.checkInTime ? (
                               <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                                 <Clock className="w-3 h-3" /> {formatTimeOnly(row.checkInTime)}
@@ -875,37 +876,37 @@ export default function AttendanceDetailPage() {
 
           {(isSingleRound || viewMode === 'LOGS') && (
             <>
-              <div className="overflow-auto max-h-[calc(100vh-300px)] flex-1">
+              <div className="overflow-auto max-h-[calc(100vh-370px)] flex-1">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-[11px]">
-                      <th className="py-2.5 px-3">STT</th>
-                      <th className="py-2.5 px-3">MSSV</th>
-                      <th className="py-2.5 px-3">Họ tên</th>
-                      <th className="py-2.5 px-3">Đơn vị</th>
-                      <th className="py-2.5 px-3">Phương thức</th>
-                      <th className="py-2.5 px-3">Lượt</th>
-                      <th className="py-2.5 px-3">Thời gian</th>
-                      <th className="py-2.5 px-3 text-right">Thao tác</th>
+                      <th className="py-2 px-2.5">STT</th>
+                      <th className="py-2 px-2.5">MSSV</th>
+                      <th className="py-2 px-2.5">Họ tên</th>
+                      <th className="py-2 px-2.5">Đơn vị</th>
+                      <th className="py-2 px-2.5">Phương thức</th>
+                      <th className="py-2 px-2.5">Lượt</th>
+                      <th className="py-2 px-2.5">Thời gian</th>
+                      <th className="py-2 px-2.5 text-right">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {records.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-12 text-center text-slate-400">
+                        <td colSpan={8} className="py-10 text-center text-slate-400">
                           Chưa có sinh viên nào điểm danh trong buổi này
                         </td>
                       </tr>
                     ) : (
                       records.map((r, idx) => (
                         <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-2.5 px-3 text-slate-500">
+                          <td className="py-1.5 px-2.5 text-slate-500">
                             {(recordsPage - 1) * recordsLimit + idx + 1}
                           </td>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white">
+                          <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-900 dark:text-white">
                             {r.student.studentNo}
                           </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                          <td className="py-1.5 px-2.5 font-medium text-slate-900 dark:text-white">
                             {r.student.fullName}
                           </td>
                           <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
