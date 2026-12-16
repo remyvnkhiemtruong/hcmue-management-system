@@ -113,6 +113,7 @@ model Student {
   volunteerRecords  VolunteerRecord[]
   scanLogs          ScanLog[]
   rfidUpdateLogs    RfidUpdateLog[]
+  activityLogs      ActivityLog[]
 
   @@index([fullNameNormalized])
   @@index([department])
@@ -145,6 +146,7 @@ model Admin {
   auditLogs      AuditLog[]
   importLogs     ImportLog[]
   rfidUpdateLogs RfidUpdateLog[]
+  activityLogs   ActivityLog[]
 
   @@map("admins")
 }
@@ -210,6 +212,7 @@ model Activity {
   attendanceRecords AttendanceRecord[]
   approvals         ActivityApproval[]
   volunteerRecords  VolunteerRecord[]
+  activityLogs      ActivityLog[]
 
   @@index([status])
   @@index([activityDate])
@@ -289,6 +292,27 @@ model ActivityShiftRegistration {
   @@index([studentId])
   @@index([groupId])
   @@map("activity_shift_registrations")
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  activityId String   @map("activity_id")
+  studentId  String?  @map("student_id")
+  adminId    String?  @map("admin_id")
+  action     String
+  actorType  String   @default("STUDENT") @map("actor_type")
+  shiftLabel String?  @map("shift_label")
+  fromGroup  String?  @map("from_group")
+  toGroup    String?  @map("to_group")
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student  Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  admin    Admin?   @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([activityId, createdAt])
+  @@map("activity_logs")
 }
 
 model AttendanceSession {

@@ -22,7 +22,7 @@ export default function ActivityDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [activity, setActivity] = useState<any>(null);
-  const [tab, setTab] = useState<'OVERVIEW' | 'SHIFTS' | 'REGISTRATIONS' | 'APPROVALS'>('OVERVIEW');
+  const [tab, setTab] = useState<'OVERVIEW' | 'SHIFTS' | 'REGISTRATIONS' | 'APPROVALS' | 'LOGS'>('OVERVIEW');
 
   // Overview edit state
   const [name, setName] = useState('');
@@ -42,19 +42,23 @@ export default function ActivityDetailPage() {
   const [shiftCapacity, setShiftCapacity] = useState('20');
   const [editingShift, setEditingShift] = useState<{ id: string; timeRange: string; capacity: string } | null>(null);
 
-  // Registrations & Approvals
+  // Registrations, Approvals & Logs
   const [registrations, setRegistrations] = useState<any[]>([]);
   const [addMssv, setAddMssv] = useState('');
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [logs, setLogs] = useState<any[]>([]);
+  const [logFilter, setLogFilter] = useState<'ALL' | 'REGISTER' | 'CANCEL' | 'CHANGE_GROUP'>('ALL');
+  const [logSearch, setLogSearch] = useState('');
 
   const loadAll = async () => {
     if (!id) return;
     try {
-      const [actRes, shRes, regRes, appRes] = await Promise.all([
+      const [actRes, shRes, regRes, appRes, logRes] = await Promise.all([
         api.get(`/activities/${id}`),
         api.get(`/activities/${id}/shifts`),
         api.get(`/activities/${id}/registrations`),
         api.get(`/activities/${id}/approvals`),
+        api.get(`/activities/${id}/logs`).catch(() => ({ data: [] })),
       ]);
       const a = actRes.data;
       setActivity(a);
@@ -82,6 +86,7 @@ export default function ActivityDetailPage() {
       setShifts(sortedShifts);
       setRegistrations(regRes.data || []);
       setApprovals(appRes.data || []);
+      setLogs(logRes.data || []);
     } catch {
       toast.error('Không tìm thấy hoạt động');
       navigate('/admin/activities');
@@ -215,6 +220,7 @@ export default function ActivityDetailPage() {
             ['SHIFTS', `Lịch ca (${shifts.length})`],
             ['REGISTRATIONS', `Danh sách đăng ký (${registrations.length})`],
             ['APPROVALS', `Xét duyệt (${approvals.length})`],
+            ['LOGS', `Nhật ký (${logs.length})`],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -532,6 +538,118 @@ export default function ActivityDetailPage() {
             </table>
           </div>
         )}
+
+        {tab === 'LOGS' && (() => {
+          const filteredLogs = logs.filter((l) => {
+            if (logFilter === 'REGISTER' && l.action !== 'REGISTER' && l.action !== 'ADMIN_ADD') return false;
+            if (logFilter === 'CANCEL' && l.action !== 'CANCEL' && l.action !== 'ADMIN_REMOVE') return false;
+            if (logFilter === 'CHANGE_GROUP' && l.action !== 'CHANGE_GROUP') return false;
+            const q = logSearch.trim().toLowerCase();
+            if (q) {
+              const hay = `${l.student?.fullName || ''} ${l.student?.studentNo || ''} ${l.shiftLabel || ''} ${l.fromGroup || ''} ${l.toGroup || ''} ${l.admin?.fullName || ''}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+
+          const actionBadge = (action: string) => {
+            if (action === 'REGISTER') return <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 font-semibold">Đăng ký</span>;
+            if (action === 'ADMIN_ADD') return <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-semibold">Bổ sung</span>;
+            if (action === 'CANCEL') return <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold">Hủy đăng ký</span>;
+            if (action === 'ADMIN_REMOVE') return <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold">Xóa khỏi ca</span>;
+            if (action === 'CHANGE_GROUP') return <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-semibold">Chuyển nhóm</span>;
+            return <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">{action}</span>;
+          };
+
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {([
+                    ['ALL', `Tất cả (${logs.length})`],
+                    ['REGISTER', 'Đăng ký / Bổ sung'],
+                    ['CANCEL', 'Hủy / Xóa'],
+                    ['CHANGE_GROUP', 'Chuyển nhóm'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setLogFilter(key)}
+                      className={`px-3 py-1 rounded-full font-semibold transition ${
+                        logFilter === key
+                          ? 'bg-[#1e3a5f] text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder="Tìm MSSV, họ tên, nhóm..."
+                  className="w-60 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+
+              {filteredLogs.length === 0 ? (
+                <div className="py-10 text-center text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                  Chưa có nhật ký đăng ký, hủy hoặc chuyển nhóm nào.
+                </div>
+              ) : (
+                <div className="max-h-[calc(100vh-380px)] overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                  <table className="w-full text-left">
+                    <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 text-slate-500 border-b border-slate-200 dark:border-slate-700">
+                      <tr>
+                        <th className="px-3 py-2">Thời gian</th>
+                        <th className="px-3 py-2">Hành động</th>
+                        <th className="px-3 py-2">Sinh viên</th>
+                        <th className="px-3 py-2">Ca &amp; Nhóm</th>
+                        <th className="px-3 py-2">Thực hiện bởi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredLogs.map((l) => (
+                        <tr key={l.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="px-3 py-2 whitespace-nowrap font-mono text-[11px] text-slate-500">
+                            {formatDateTimeVN(l.createdAt)}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">{actionBadge(l.action)}</td>
+                          <td className="px-3 py-2">
+                            {l.student ? (
+                              <div>
+                                <span className="font-semibold text-slate-900 dark:text-white">{l.student.fullName}</span>{' '}
+                                <span className="font-mono text-slate-500">({l.student.studentNo})</span>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-slate-700 dark:text-slate-200">
+                            {l.shiftLabel && <div className="font-medium">{l.shiftLabel}</div>}
+                            {l.action === 'CHANGE_GROUP' ? (
+                              <div className="text-[11px] text-slate-500">
+                                {l.fromGroup || 'Chưa phân nhóm'} → <strong className="text-slate-800 dark:text-slate-100">{l.toGroup || 'Chưa phân nhóm'}</strong>
+                              </div>
+                            ) : (l.toGroup || l.fromGroup) ? (
+                              <div className="text-[11px] text-slate-500">Nhóm: {l.toGroup || l.fromGroup}</div>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap text-slate-500">
+                            {l.actorType === 'ADMIN'
+                              ? `Quản trị: ${l.admin?.fullName || l.admin?.username || 'Admin'}`
+                              : 'Sinh viên tự thực hiện'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

@@ -10,6 +10,46 @@ import { syncDueAttendanceSessions } from '../../services/session-scheduler.serv
 
 const router = Router();
 
+function formatShiftLogLabel(shift: { dayOfWeek?: string | null; shiftDate: Date; sessionLabel: string }) {
+  const dateStr = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(shift.shiftDate);
+  return `${shift.dayOfWeek ? `${shift.dayOfWeek} (${dateStr})` : dateStr} — Ca ${shift.sessionLabel}`;
+}
+
+async function recordActivityLog(params: {
+  activityId: string;
+  studentId?: string | null;
+  adminId?: string | null;
+  action: 'REGISTER' | 'CANCEL' | 'CHANGE_GROUP' | 'ADMIN_ADD' | 'ADMIN_REMOVE';
+  actorType: 'STUDENT' | 'ADMIN';
+  shiftLabel?: string | null;
+  fromGroup?: string | null;
+  toGroup?: string | null;
+  note?: string | null;
+}) {
+  try {
+    let resolvedAdminId: string | null = null;
+    if (params.adminId) {
+      const exists = await prisma.admin.findUnique({ where: { id: params.adminId }, select: { id: true } });
+      if (exists) resolvedAdminId = params.adminId;
+    }
+    await prisma.activityLog.create({
+      data: {
+        activityId: params.activityId,
+        studentId: params.studentId ?? null,
+        adminId: resolvedAdminId,
+        action: params.action,
+        actorType: params.actorType,
+        shiftLabel: params.shiftLabel ?? null,
+        fromGroup: params.fromGroup ?? null,
+        toGroup: params.toGroup ?? null,
+        note: params.note ?? null,
+      },
+    });
+  } catch (err) {
+    console.error('[ActivityLog] Failed to write log:', err);
+  }
+}
+
 /**
  * Public list of ongoing / registration-open volunteer activities
  */
@@ -195,7 +235,7 @@ router.patch('/public/shifts/select-group', async (req, res) => {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
     return;
   }
-  const result = await assignShiftGroup(reg.shiftId, reg.id, groupId);
+  const result = await assignShiftGroup(reg.shiftId, reg.id, groupId, { actorType: 'STUDENT' });
   res.status(result.status).json({ success: result.status === 200, message: result.message });
 });
 
@@ -293,6 +333,13 @@ router.post('/public/:id/register', async (req, res) => {
       studentId,
       status: 'REGISTERED',
     },
+  });
+
+  await recordActivityLog({
+    activityId: activity.id,
+    studentId,
+    action: 'REGISTER',
+    actorType: 'STUDENT',
   });
 
   res.status(201).json({
@@ -605,6 +652,13 @@ router.post('/:id/registrations', requireAdmin, requirePermission('canManageVolu
           status: 'REGISTERED',
           approvedBy: req.admin!.id,
         },
+      });
+      await recordActivityLog({
+        activityId: activity.id,
+        studentId: student.id,
+        adminId: req.admin!.id,
+        action: 'ADMIN_ADD',
+        actorType: 'ADMIN',
       });
       added++;
     } catch {
@@ -1040,6 +1094,21 @@ router.post('/:id/reject', requireAdmin, requirePermission('canManageVolunteer')
   res.json({ success: true, data: approval });
 });
 
+// Activity registration / cancel / group-change logs
+router.get('/:id/logs', requireAccount, requirePermission('canManageVolunteer'), async (req, res) => {
+  const activityId = String(req.params.id);
+  const logs = await prisma.activityLog.findMany({
+    where: { activityId },
+    include: {
+      student: { select: { id: true, studentNo: true, fullName: true, department: true } },
+      admin: { select: { id: true, fullName: true, username: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  });
+  res.json({ success: true, data: logs });
+});
+
 // ========================
 // ACTIVITY SHIFTS (LỊCH CA TÌNH NGUYỆN)
 // ========================
@@ -1180,22 +1249,57 @@ function lockShift(tx: Prisma.TransactionClient, shiftId: string) {
   return tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM activity_shifts WHERE id = ${shiftId} FOR UPDATE`;
 }
 
-async function assignShiftGroup(shiftId: string, registrationId: string, groupId: string | null) {
-  return prisma.$transaction(async (tx) => {
+async function assignShiftGroup(
+  shiftId: string,
+  registrationId: string,
+  groupId: string | null,
+  actor: { actorType: 'STUDENT' | 'ADMIN'; adminId?: string | null } = { actorType: 'ADMIN' }
+) {
+  const result = await prisma.$transaction(async (tx) => {
     await lockShift(tx, shiftId);
-    const registration = await tx.activityShiftRegistration.findFirst({ where: { id: registrationId, shiftId } });
+    const registration = await tx.activityShiftRegistration.findFirst({
+      where: { id: registrationId, shiftId },
+      include: {
+        group: { select: { name: true } },
+        shift: { select: { dayOfWeek: true, shiftDate: true, sessionLabel: true } },
+      },
+    });
     if (!registration) return { status: 404, message: 'Không tìm thấy đăng ký trong ca này' };
+    let nextGroupName: string | null = null;
     if (groupId !== null) {
       const group = await tx.activityGroup.findFirst({ where: { id: groupId, shiftId } });
       if (!group) return { status: 404, message: 'Nhóm công việc không thuộc ca này' };
+      nextGroupName = group.name;
       if (group.maxPerShift !== null && groupId !== registration.groupId) {
         const count = await tx.activityShiftRegistration.count({ where: { shiftId, groupId } });
         if (count >= group.maxPerShift) return { status: 409, message: `Nhóm "${group.name}" đã đủ sinh viên` };
       }
     }
+    const changed = registration.groupId !== groupId;
     await tx.activityShiftRegistration.update({ where: { id: registrationId }, data: { groupId } });
-    return { status: 200, message: 'Đã cập nhật nhóm công việc' };
+    return {
+      status: 200,
+      message: 'Đã cập nhật nhóm công việc',
+      logPayload: changed
+        ? {
+            activityId: registration.activityId,
+            studentId: registration.studentId,
+            shiftLabel: formatShiftLogLabel(registration.shift),
+            fromGroup: registration.group?.name || 'Chưa phân nhóm',
+            toGroup: nextGroupName || 'Chưa phân nhóm',
+          }
+        : null,
+    };
   });
+  if (result.status === 200 && result.logPayload) {
+    await recordActivityLog({
+      ...result.logPayload,
+      adminId: actor.adminId ?? null,
+      actorType: actor.actorType,
+      action: 'CHANGE_GROUP',
+    });
+  }
+  return { status: result.status, message: result.message };
 }
 
 router.post('/shifts/:shiftId/groups', requireAdmin, requirePermission('canManageVolunteer'), async (req, res) => {
@@ -1309,6 +1413,7 @@ router.post('/shifts/:shiftId/registrations', requireAdmin, requirePermission('c
       return { status: 409, message: 'Ca đã đủ chỉ tiêu. Hãy tăng chỉ tiêu ca trước khi bổ sung.' };
     }
     const groupId = input.data.groupId ?? null;
+    let groupName: string | null = null;
     if (groupId) {
       const group = await tx.activityGroup.findFirst({
         where: { id: groupId, shiftId },
@@ -1318,6 +1423,7 @@ router.post('/shifts/:shiftId/registrations', requireAdmin, requirePermission('c
       if (group.maxPerShift !== null && group._count.registrations >= group.maxPerShift) {
         return { status: 409, message: 'Nhóm đã đủ chỉ tiêu' };
       }
+      groupName = group.name;
     }
     await tx.activityRegistration.upsert({
       where: { activityId_studentId: { activityId: shift.activityId, studentId: student.id } },
@@ -1326,12 +1432,27 @@ router.post('/shifts/:shiftId/registrations', requireAdmin, requirePermission('c
     const registration = await tx.activityShiftRegistration.create({
       data: { shiftId, activityId: shift.activityId, studentId: student.id, groupId },
     });
-    return { status: 201, message: 'Đã bổ sung sinh viên vào ca', registration };
+    return {
+      status: 201,
+      message: 'Đã bổ sung sinh viên vào ca',
+      registration,
+      shiftLabel: formatShiftLogLabel(shift),
+      groupName,
+    };
   });
   if (result.registration) {
     await recordAuditLog({
       adminId: req.admin!.id, action: 'SHIFT_REGISTRATION_CREATE', targetType: 'ACTIVITY_SHIFT_REGISTRATION',
       targetId: result.registration.id, newValue: { shiftId, studentId: student.id, groupId: result.registration.groupId },
+    });
+    await recordActivityLog({
+      activityId: result.registration.activityId,
+      studentId: student.id,
+      adminId: req.admin!.id,
+      action: 'ADMIN_ADD',
+      actorType: 'ADMIN',
+      shiftLabel: result.shiftLabel,
+      toGroup: result.groupName,
     });
   }
   res.status(result.status).json({ success: result.status === 201, message: result.message });
@@ -1344,7 +1465,13 @@ router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, re
     await lockShift(tx, shiftId);
     const registration = await tx.activityShiftRegistration.findFirst({
       where: { id, shiftId },
-      select: { activityId: true, studentId: true, groupId: true },
+      select: {
+        activityId: true,
+        studentId: true,
+        groupId: true,
+        group: { select: { name: true } },
+        shift: { select: { dayOfWeek: true, shiftDate: true, sessionLabel: true } },
+      },
     });
     if (!registration) return null;
     const { count } = await tx.activityShiftRegistration.deleteMany({ where: { id, shiftId } });
@@ -1361,7 +1488,16 @@ router.delete('/shifts/:shiftId/registrations/:registrationId', requireAdmin, re
     action: 'SHIFT_REGISTRATION_DELETE',
     targetType: 'ACTIVITY_SHIFT_REGISTRATION',
     targetId: id,
-    oldValue: { shiftId, ...removed },
+    oldValue: { shiftId, activityId: removed.activityId, studentId: removed.studentId, groupId: removed.groupId },
+  });
+  await recordActivityLog({
+    activityId: removed.activityId,
+    studentId: removed.studentId,
+    adminId: req.admin!.id,
+    action: 'ADMIN_REMOVE',
+    actorType: 'ADMIN',
+    shiftLabel: formatShiftLogLabel(removed.shift),
+    fromGroup: removed.group?.name || null,
   });
   res.json({ success: true, message: 'Đã xóa sinh viên khỏi ca' });
 });
@@ -1372,7 +1508,10 @@ router.patch('/shifts/:shiftId/registrations/:registrationId/group', requireAdmi
     res.status(400).json({ success: false, message: 'Nhóm công việc không hợp lệ' });
     return;
   }
-  const result = await assignShiftGroup(String(req.params.shiftId), String(req.params.registrationId), input.data.groupId);
+  const result = await assignShiftGroup(String(req.params.shiftId), String(req.params.registrationId), input.data.groupId, {
+    actorType: 'ADMIN',
+    adminId: req.admin!.id,
+  });
   res.status(result.status).json({ success: result.status === 200, message: result.message });
 });
 
@@ -1446,7 +1585,13 @@ router.post('/public/shifts/cancel', async (req, res) => {
   }
   const registration = await prisma.activityShiftRegistration.findFirst({
     where: { id: input.data.registrationId, studentId: account.id },
-    select: { id: true, shiftId: true },
+    select: {
+      id: true,
+      shiftId: true,
+      activityId: true,
+      group: { select: { name: true } },
+      shift: { select: { dayOfWeek: true, shiftDate: true, sessionLabel: true } },
+    },
   });
   if (!registration) {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca đăng ký của bạn' });
@@ -1460,6 +1605,16 @@ router.post('/public/shifts/cancel', async (req, res) => {
     if (removed.count) return 200;
     return await tx.activityShiftRegistration.findUnique({ where: { id: registration.id } }) ? 409 : 404;
   });
+  if (status === 200) {
+    await recordActivityLog({
+      activityId: registration.activityId,
+      studentId: account.id,
+      action: 'CANCEL',
+      actorType: 'STUDENT',
+      shiftLabel: formatShiftLogLabel(registration.shift),
+      fromGroup: registration.group?.name || null,
+    });
+  }
   res.status(status).json({
     success: status === 200,
     message: status === 200 ? 'Đã hủy ca tình nguyện' :
@@ -1536,6 +1691,16 @@ router.post('/public/:id/shifts/register', async (req, res) => {
       });
       await tx.activityShiftRegistration.create({
         data: { shiftId, activityId, studentId: resolvedStudentId, groupId: chosenGroup?.id },
+      });
+      await tx.activityLog.create({
+        data: {
+          activityId,
+          studentId: resolvedStudentId,
+          action: 'REGISTER',
+          actorType: 'STUDENT',
+          shiftLabel: formatShiftLogLabel(shift),
+          toGroup: chosenGroup?.name || null,
+        },
       });
       registeredShifts.push(`${shift.dayOfWeek} - ${shift.sessionLabel}${chosenGroup ? ` (${chosenGroup.name})` : ''}`);
     });
