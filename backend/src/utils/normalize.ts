@@ -76,6 +76,46 @@ export function sanitizeSpreadsheetCell(value: string | number | null | undefine
 }
 
 /**
+ * Parse and standardize Date of Birth to DD/MM/YYYY.
+ * Accepts DD/MM/YYYY, D/M/YYYY, DD-MM-YYYY, DD.MM.YYYY, YYYY-MM-DD, or YYYY-MM-DD HH:mm:ss.
+ */
+export function parseDobToVN(raw: string | null | undefined): { ok: boolean; value: string | null } {
+  const s = String(raw ?? '').trim();
+  if (!s) return { ok: true, value: null };
+
+  let day = 0;
+  let month = 0;
+  let year = 0;
+
+  // ISO / SQL datetime: YYYY-MM-DD or YYYY-MM-DD HH:mm:ss or YYYY-MM-DDTHH:mm:ss...
+  const isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T].*)?$/);
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else {
+    // VN format: D/M/YYYY, DD-MM-YYYY, DD.MM.YYYY
+    const vnMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (!vnMatch) return { ok: false, value: null };
+    day = Number(vnMatch[1]);
+    month = Number(vnMatch[2]);
+    year = Number(vnMatch[3]);
+  }
+
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return { ok: false, value: null };
+  }
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    return { ok: false, value: null };
+  }
+
+  const dd = String(day).padStart(2, '0');
+  const mm = String(month).padStart(2, '0');
+  return { ok: true, value: `${dd}/${mm}/${year}` };
+}
+
+/**
  * Format Date in Asia/Ho_Chi_Minh timezone as DD/MM/YYYY HH:mm:ss
  */
 export function formatDateTimeVN(date: Date | string | null | undefined): string {

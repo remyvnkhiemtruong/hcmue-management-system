@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, CalendarCheck, Save, Briefcase } from 'lucide-react';
 import { api } from '../services/api';
-import { formatDateTimeVN, vnLabel } from '../utils/format';
+import { formatDateTimeVN, vnLabel, dobToDateInput, dateInputToDob } from '../utils/format';
 import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
 
@@ -226,7 +226,12 @@ export default function StaffDetailPage() {
               </div>
               <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Ngày sinh</label>
-                <input value={editForm.dob} onChange={(e) => setEditForm({ ...editForm, dob: e.target.value })} placeholder="dd/MM/yyyy" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                <input
+                  type="date"
+                  value={dobToDateInput(editForm.dob)}
+                  onChange={(e) => setEditForm({ ...editForm, dob: dateInputToDob(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
               </div>
               <div>
                 <label className="block text-slate-500 mb-1 font-semibold">Giới tính</label>
@@ -253,12 +258,12 @@ export default function StaffDetailPage() {
                 <input value={editForm.qrBarcode || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Số thẻ</label>
-                <input value={editForm.cardNumber} onChange={(e) => setEditForm({ ...editForm, cardNumber: e.target.value })} placeholder="Nhập số thẻ..." className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+                <label className="block text-slate-500 mb-1 font-semibold">Số thẻ <span className="font-normal text-slate-400">(không thể chỉnh sửa)</span></label>
+                <input value={editForm.cardNumber || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Ngày cấp thẻ</label>
-                <input value={editForm.cardIssuedDate} onChange={(e) => setEditForm({ ...editForm, cardIssuedDate: e.target.value })} placeholder="dd/MM/yyyy" className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+                <label className="block text-slate-500 mb-1 font-semibold">Ngày cấp thẻ <span className="font-normal text-slate-400">(không thể chỉnh sửa)</span></label>
+                <input value={editForm.cardIssuedDate || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
             </div>
             <div className="flex justify-end">

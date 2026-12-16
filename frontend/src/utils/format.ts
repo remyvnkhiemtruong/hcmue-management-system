@@ -30,6 +30,23 @@ export function formatDateVN(date: string | Date | null | undefined): string {
   return `${g('day')}/${g('month')}/${g('year')}`;
 }
 
+export function dobToDateInput(dob: string | null | undefined): string {
+  if (!dob) return '';
+  const s = dob.trim();
+  const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  const vn = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (vn) return `${vn[3]}-${vn[2].padStart(2, '0')}-${vn[1].padStart(2, '0')}`;
+  return '';
+}
+
+export function dateInputToDob(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const m = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso.trim();
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 export function playBeep(type: 'success' | 'warning' | 'error' = 'success') {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;

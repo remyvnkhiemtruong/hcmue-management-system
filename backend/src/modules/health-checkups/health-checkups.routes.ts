@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 import { prisma } from '../../utils/prisma';
 import { requireAdmin, requirePermission, requireAccount } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
-import { normalizeStudentNo } from '../../utils/normalize';
+import { normalizeStudentNo, parseDobToVN } from '../../utils/normalize';
 
 const router = Router();
 
@@ -1251,6 +1251,16 @@ router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
     }
   }
 
+  let normalizedDob: string | null | undefined = undefined;
+  if (body.dob !== undefined) {
+    const dobParsed = parseDobToVN(body.dob);
+    if (!dobParsed.ok) {
+      res.status(400).json({ success: false, message: 'Ngày sinh không hợp lệ (định dạng chuẩn dd/MM/yyyy)' });
+      return;
+    }
+    normalizedDob = dobParsed.value;
+  }
+
   const nextExamDate = body.examDate !== undefined ? parseDateOnly(body.examDate) : existing.examDate;
   const nextIsExamined = body.isExamined !== undefined ? Boolean(body.isExamined) : existing.isExamined;
 
@@ -1272,7 +1282,7 @@ router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
   if (body.isExamined !== undefined) trackField('isExamined', existing.isExamined, nextIsExamined);
   if (body.examDate !== undefined) trackField('examDate', formatDateIso(existing.examDate), formatDateIso(nextExamDate));
   if (body.cccd !== undefined) trackField('cccd', existing.cccd, toStr(body.cccd));
-  if (body.dob !== undefined) trackField('dob', existing.dob, toStr(body.dob));
+  if (normalizedDob !== undefined) trackField('dob', existing.dob, normalizedDob);
   if (body.gender !== undefined) trackField('gender', existing.gender, toStr(body.gender));
   if (body.ethnicity !== undefined) trackField('ethnicity', existing.ethnicity, toStr(body.ethnicity));
   if (body.phone !== undefined) trackField('phone', existing.phone, toStr(body.phone));
@@ -1321,7 +1331,7 @@ router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
       ...(body.isExamined !== undefined ? { isExamined: nextIsExamined } : {}),
       ...(body.examDate !== undefined ? { examDate: nextExamDate } : {}),
       ...(body.cccd !== undefined ? { cccd: toStr(body.cccd) } : {}),
-      ...(body.dob !== undefined ? { dob: toStr(body.dob) } : {}),
+      ...(normalizedDob !== undefined ? { dob: normalizedDob } : {}),
       ...(body.gender !== undefined ? { gender: toStr(body.gender) } : {}),
       ...(body.ethnicity !== undefined ? { ethnicity: toStr(body.ethnicity) } : {}),
       ...(body.phone !== undefined ? { phone: toStr(body.phone) } : {}),
@@ -1351,7 +1361,7 @@ router.patch('/:id', requireAccount, requireHealthAccess, async (req, res) => {
   // Keep main Student table in sync for administrative fields
   const studentSyncData: Prisma.StudentUpdateManyMutationInput = {};
   if (body.cccd !== undefined) studentSyncData.cccd = toStr(body.cccd);
-  if (body.dob !== undefined) studentSyncData.dob = toStr(body.dob);
+  if (normalizedDob !== undefined) studentSyncData.dob = normalizedDob;
   if (body.gender !== undefined) studentSyncData.gender = toStr(body.gender);
   if (body.ethnicity !== undefined) studentSyncData.ethnicity = toStr(body.ethnicity);
   if (body.phone !== undefined) studentSyncData.phone = toStr(body.phone);

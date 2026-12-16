@@ -24,7 +24,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { formatDateTimeVN } from '../utils/format';
+import { formatDateTimeVN, dobToDateInput, dateInputToDob } from '../utils/format';
 import { VN_ETHNICITIES } from '../constants/ethnicities';
 import { toast } from 'sonner';
 
@@ -1479,9 +1479,9 @@ export default function HealthCheckupPage() {
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">Ngày sinh</label>
                     <input
-                      value={form.dob}
-                      onChange={(e) => setForm({ ...form, dob: e.target.value })}
-                      placeholder="dd/MM/yyyy"
+                      type="date"
+                      value={dobToDateInput(form.dob)}
+                      onChange={(e) => setForm({ ...form, dob: dateInputToDob(e.target.value) })}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
                     />
                   </div>

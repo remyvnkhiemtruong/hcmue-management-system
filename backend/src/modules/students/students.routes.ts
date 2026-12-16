@@ -10,6 +10,7 @@ import {
   normalizeRfidUid,
   normalizeStudentNo,
   normalizeVietnamese,
+  parseDobToVN,
 } from '../../utils/normalize';
 import { recordAuditLog } from '../../services/audit.service';
 
@@ -195,6 +196,12 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
     }
   }
 
+  const dobParsed = parseDobToVN(d.dob);
+  if (!dobParsed.ok) {
+    res.status(400).json({ success: false, message: 'Ngày sinh không hợp lệ (định dạng chuẩn dd/MM/yyyy)' });
+    return;
+  }
+
   const created = await prisma.student.create({
     data: {
       studentNo,
@@ -203,7 +210,7 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
       fullNameNormalized: normalizeVietnamese(d.fullName),
       department: d.department?.trim() || null,
       cohort: d.cohort?.trim() || null,
-      dob: d.dob?.trim() || null,
+      dob: dobParsed.value,
       gender: d.gender?.trim() || null,
       ethnicity: d.ethnicity?.trim() || null,
       cccd: d.cccd?.trim() || null,
@@ -320,8 +327,6 @@ const updateStudentSchema = z.object({
   cccd: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
   qrBarcode: z.string().nullable().optional(),
-  cardNumber: z.string().nullable().optional(),
-  cardIssuedDate: z.string().nullable().optional(),
 });
 
 router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
@@ -329,6 +334,16 @@ router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance
   if (!parsed.success) {
     res.status(400).json({ success: false, message: 'Dữ liệu không hợp lệ' });
     return;
+  }
+
+  let normalizedDob: string | null | undefined = undefined;
+  if (parsed.data.dob !== undefined) {
+    const dobParsed = parseDobToVN(parsed.data.dob);
+    if (!dobParsed.ok) {
+      res.status(400).json({ success: false, message: 'Ngày sinh không hợp lệ (định dạng chuẩn dd/MM/yyyy)' });
+      return;
+    }
+    normalizedDob = dobParsed.value;
   }
 
   const normalized = normalizeStudentNo(String(req.params.studentNo));
@@ -347,13 +362,11 @@ router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance
       ...(parsed.data.department !== undefined ? { department: parsed.data.department?.trim() || null } : {}),
       ...(parsed.data.position !== undefined ? { position: parsed.data.position?.trim() || null } : {}),
       ...(parsed.data.cohort !== undefined ? { cohort: parsed.data.cohort } : {}),
-      ...(parsed.data.dob !== undefined ? { dob: parsed.data.dob?.trim() || null } : {}),
+      ...(normalizedDob !== undefined ? { dob: normalizedDob } : {}),
       ...(parsed.data.gender !== undefined ? { gender: parsed.data.gender?.trim() || null } : {}),
       ...(parsed.data.ethnicity !== undefined ? { ethnicity: parsed.data.ethnicity?.trim() || null } : {}),
       ...(parsed.data.cccd !== undefined ? { cccd: parsed.data.cccd?.trim() || null } : {}),
       ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone?.trim() || null } : {}),
-      ...(parsed.data.cardNumber !== undefined ? { cardNumber: parsed.data.cardNumber?.trim() || null } : {}),
-      ...(parsed.data.cardIssuedDate !== undefined ? { cardIssuedDate: parsed.data.cardIssuedDate?.trim() || null } : {}),
     },
   });
 
