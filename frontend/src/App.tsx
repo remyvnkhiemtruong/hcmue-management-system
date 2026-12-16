@@ -51,7 +51,6 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import StudentsPage from './pages/StudentsPage';
 import StudentDetailPage from './pages/StudentDetailPage';
-import StaffDetailPage from './pages/StaffDetailPage';
 import RfidHistoryPage from './pages/RfidHistoryPage';
 import AttendanceDetailPage from './pages/AttendanceDetailPage';
 import ActivitiesPage from './pages/ActivitiesPage';
@@ -70,10 +69,6 @@ import ShiftRegisterPage from './pages/ShiftRegisterPage';
 import VolunteerPortalPage from './pages/VolunteerPortalPage';
 import StudentPortalAuthPage from './pages/StudentPortalAuthPage';
 import RoomBookingPage from './pages/RoomBookingPage';
-import HealthCheckupPage from './pages/HealthCheckupPage';
-import HealthEntryPage from './pages/HealthEntryPage';
-import HealthLiveBoardPage from './pages/HealthLiveBoardPage';
-import HealthRankingBoardPage from './pages/HealthRankingBoardPage';
 import ToolsPage from './pages/ToolsPage';
 
 import { api } from './services/api';
@@ -121,8 +116,6 @@ export default function App() {
           <Route path="/mobile-scan" element={<MobileScanPage />} />
           <Route path="/volunteer-lookup" element={<Navigate to="/admin/volunteer-lookup" replace />} />
           <Route path="/rooms" element={<Navigate to="/admin/rooms" replace />} />
-          <Route path="/health-board" element={<HealthLiveBoardPage />} />
-          <Route path="/health-ranking" element={<HealthRankingBoardPage />} />
         </Route>
         <Route element={<SessionGate studentOnly />}>
           <Route path="/portal" element={<Navigate to="/admin/portal" replace />} />
@@ -134,12 +127,8 @@ export default function App() {
         <Route element={<SessionGate />}>
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
-            <Route path="students" element={<StudentsPage defaultPersonType="SINH_VIEN" />} />
-            <Route path="staff" element={<StudentsPage defaultPersonType="CAN_BO" />} />
-            <Route path="staff/:staffCode" element={<StaffDetailPage />} />
+            <Route path="students" element={<StudentsPage />} />
             <Route path="students/:studentNo" element={<StudentDetailPage />} />
-            <Route path="health-checkups" element={<HealthCheckupPage />} />
-            <Route path="health-entry" element={<HealthEntryPage />} />
             <Route path="tools" element={<ToolsPage />} />
             <Route path="rfid-history" element={<RfidHistoryPage />} />
             <Route path="attendance/:id" element={<AttendanceDetailPage />} />

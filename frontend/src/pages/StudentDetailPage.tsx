@@ -96,10 +96,9 @@ export default function StudentDetailPage() {
     );
   }
 
-  const isStaff = student?.personType === 'CAN_BO';
-  const backPath = isStaff ? '/admin/staff' : '/admin/students';
-  const backLabel = isStaff ? 'Quay lại danh sách cán bộ' : 'Quay lại danh sách sinh viên';
-  const codeLabel = isStaff ? 'Mã cán bộ' : 'MSSV';
+  const backPath = '/admin/students';
+  const backLabel = 'Quay lại danh sách sinh viên';
+  const codeLabel = 'MSSV';
 
   return (
     <div className="space-y-5">
@@ -129,8 +128,7 @@ export default function StudentDetailPage() {
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 space-x-3">
               <span>{codeLabel}: <strong className="font-mono text-slate-800 dark:text-slate-200">{student.studentNo}</strong></span>
               <span>Đơn vị: <strong>{student.department || '—'}</strong></span>
-              {!isStaff && <span>Khóa: <strong>{student.cohort || '—'}</strong></span>}
-              {isStaff && student.position && <span>Chức vụ: <strong>{student.position}</strong></span>}
+              <span>Khóa: <strong>{student.cohort || '—'}</strong></span>
             </div>
             {photoOk && (
               <button
@@ -185,11 +183,7 @@ export default function StudentDetailPage() {
               <div><span className="text-slate-500">Họ và tên:</span> <strong className="ml-2">{student.fullName}</strong></div>
               <div><span className="text-slate-500">{codeLabel}:</span> <strong className="ml-2 font-mono">{student.studentNo}</strong></div>
               <div><span className="text-slate-500">Đơn vị:</span> <strong className="ml-2">{student.department || '—'}</strong></div>
-              {isStaff ? (
-                <div><span className="text-slate-500">Chức vụ:</span> <strong className="ml-2">{student.position || '—'}</strong></div>
-              ) : (
-                <div><span className="text-slate-500">Khóa:</span> <strong className="ml-2">{student.cohort || '—'}</strong></div>
-              )}
+              <div><span className="text-slate-500">Khóa:</span> <strong className="ml-2">{student.cohort || '—'}</strong></div>
               <div><span className="text-slate-500">RFID hiện tại:</span> <strong className="ml-2 font-mono">{student.rfid || 'Chưa có'}</strong></div>
               <div><span className="text-slate-500">Cập nhật RFID gần nhất:</span> <strong className="ml-2">{formatDateTimeVN(student.rfidUpdatedAt)}</strong></div>
             </div>

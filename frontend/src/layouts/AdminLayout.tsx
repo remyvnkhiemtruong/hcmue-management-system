@@ -54,9 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'SINH VIÊN',
     items: [
-      { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'] },
-      { label: 'Khám sức khỏe', path: '/admin/health-checkups', icon: Stethoscope, requiredPerms: ['canInputHealthCheckup'] },
-      { label: 'Nhập liệu khám sức khỏe', path: '/admin/health-entry', icon: FileText, requiredPerms: ['canInputHealthCheckup'] },
+      { label: 'Danh sách sinh viên', path: '/admin/students', icon: Users, requiredPerms: ['canManageAttendance', 'canManageVolunteer'] },
       { label: 'Lịch sử cập nhật thẻ', path: '/admin/rfid-history', icon: History, requiredPerms: ['canManageAttendance'] },
     ],
   },
@@ -79,7 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'TIỆN ÍCH',
     items: [
       { label: 'Đăng ký mượn phòng', path: '/admin/rooms', icon: CalendarCheck, requiredPerms: ['canBookRoom', 'canManageRooms'] },
-      { label: 'Tải công cụ', path: '/admin/tools', icon: Download, requiredPerms: ['canManageAttendance', 'canInputHealthCheckup'] },
+      { label: 'Tải công cụ', path: '/admin/tools', icon: Download, requiredPerms: ['canManageAttendance'] },
     ],
   },
   {
@@ -120,7 +118,7 @@ export default function AdminLayout() {
   const isSuperAdmin = Boolean(admin && (admin.username === 'admin' || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN' || admin.role === 'QUAN_TRI'));
   const adminPerms = admin?.permissions || {};
   const canViewStudentDirectory = Boolean(admin && admin.role !== 'SINH_VIEN' &&
-    (isSuperAdmin || adminPerms.canManageAttendance || adminPerms.canManageVolunteer || adminPerms.canInputHealthCheckup));
+    (isSuperAdmin || adminPerms.canManageAttendance || adminPerms.canManageVolunteer));
   const isStudentDirectory = location.pathname === '/admin/students' || location.pathname.startsWith('/admin/students/');
   const hasAnyPerm = Object.values(adminPerms).some(Boolean);
   const isRegularStudent = Boolean(admin && admin.role === 'SINH_VIEN' && !hasAnyPerm);
@@ -138,22 +136,20 @@ export default function AdminLayout() {
       navigate('/admin/portal', { replace: true });
       return;
     }
-    const superOnlyPaths = ['/admin/staff', '/admin/devices', '/admin/logs', '/admin/accounts', '/admin/settings', '/admin/import'];
+    const superOnlyPaths = ['/admin/devices', '/admin/logs', '/admin/accounts', '/admin/settings', '/admin/import'];
     if (superOnlyPaths.some((sp) => p === sp || p.startsWith(sp + '/'))) {
       toast.error('Bạn không có quyền truy cập trang này');
       navigate('/admin/portal', { replace: true });
       return;
     }
     const permGuards: Array<{ prefix: string; perms: string[] }> = [
-      { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer', 'canInputHealthCheckup'] },
+      { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer'] },
       { prefix: '/admin/rfid-history', perms: ['canManageAttendance'] },
       { prefix: '/admin/attendance', perms: ['canManageAttendance'] },
-      { prefix: '/admin/health-checkups', perms: ['canInputHealthCheckup'] },
-      { prefix: '/admin/health-entry', perms: ['canInputHealthCheckup'] },
       { prefix: '/admin/activities', perms: ['canCreateActivity', 'canManageVolunteer'] },
       { prefix: '/admin/volunteer', perms: ['canManageVolunteer'] },
       { prefix: '/admin/rooms', perms: ['canBookRoom', 'canManageRooms'] },
-      { prefix: '/admin/tools', perms: ['canManageAttendance', 'canInputHealthCheckup'] },
+      { prefix: '/admin/tools', perms: ['canManageAttendance'] },
     ];
     for (const g of permGuards) {
       if (p === g.prefix || (p.startsWith(g.prefix + '/') && g.prefix !== '/admin/volunteer')) {

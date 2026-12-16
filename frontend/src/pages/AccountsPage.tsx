@@ -512,7 +512,6 @@ export default function AccountsPage() {
                  { key: 'canManageAttendance', label: 'Điểm danh' },
                 { key: 'canCreateActivity', label: 'Tạo hoạt động tình nguyện' },
                 { key: 'canManageVolunteer', label: 'Quản lý hoạt động tình nguyện' },
-                { key: 'canInputHealthCheckup', label: 'Nhập liệu khám sức khỏe' },
                 { key: 'canBookRoom', label: 'Đăng ký mượn phòng' },
               ].map((p) => (
                 <label key={p.key} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer hover:bg-slate-50">
@@ -536,7 +535,6 @@ export default function AccountsPage() {
                     canManageAttendance: studentPerms.canManageAttendance === true,
                     canCreateActivity: studentPerms.canCreateActivity === true,
                     canManageVolunteer: studentPerms.canManageVolunteer === true,
-                    canInputHealthCheckup: studentPerms.canInputHealthCheckup === true,
                   } });
                   toast.success(`Đã lưu phân quyền cho ${editingStudent.fullName}`);
                   setEditingStudent(null);

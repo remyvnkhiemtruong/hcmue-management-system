@@ -40,8 +40,6 @@ router.get('/dashboard/stats', requireAdmin, async (req, res) => {
     openRegActivities,
     inProgressActivities,
     pendingApprovals,
-    totalHealthCheckups,
-    examinedHealthCheckups,
     onlineDevices,
     recentRfidUpdates,
     recentSessions,
@@ -61,8 +59,6 @@ router.get('/dashboard/stats', requireAdmin, async (req, res) => {
     prisma.activity.count({ where: { status: 'REGISTRATION_OPEN' } }),
     prisma.activity.count({ where: { status: 'IN_PROGRESS' } }),
     prisma.activityApproval.count({ where: { status: 'PENDING' } }),
-    prisma.healthCheckup.count(),
-    prisma.healthCheckup.count({ where: { isExamined: true } }),
     prisma.device.count({ where: { isActive: true, lastSeen: { gte: fiveMinsAgo } } }),
     prisma.rfidUpdateLog.findMany({
       take: 8,
@@ -110,8 +106,6 @@ router.get('/dashboard/stats', requireAdmin, async (req, res) => {
       openRegActivities,
       inProgressActivities,
       pendingApprovals,
-      totalHealthCheckups,
-      examinedHealthCheckups,
       onlineDevices,
     },
     charts: {

@@ -186,8 +186,7 @@ export default function ToolsPage() {
   );
   const perms = user?.permissions || {};
   const canAttendance = isAdminOrStaff || Boolean(perms.canManageAttendance);
-  const canHealthCheckup = isAdminOrStaff || Boolean(perms.canInputHealthCheckup);
-  const hasAnyTool = canAttendance || canHealthCheckup;
+  const hasAnyTool = canAttendance;
 
   const renderToolCard = (tool: ToolItem) => {
     const Icon = tool.icon;
@@ -281,17 +280,6 @@ export default function ToolsPage() {
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {ATTENDANCE_TOOLS.map(renderToolCard)}
-              </div>
-            </section>
-          )}
-
-          {canHealthCheckup && (
-            <section className="space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Công cụ khám sức khỏe
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {HEALTH_TOOLS.map(renderToolCard)}
               </div>
             </section>
           )}

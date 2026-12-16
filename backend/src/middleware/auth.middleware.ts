@@ -19,7 +19,7 @@ export interface AuthAdmin {
 }
 
 export const STUDENT_PERMISSION_KEYS = [
-  'canBookRoom', 'canInputHealthCheckup', 'canCreateActivity', 'canManageAttendance', 'canManageVolunteer',
+  'canBookRoom', 'canCreateActivity', 'canManageAttendance', 'canManageVolunteer',
 ] as const;
 
 export function studentSelfPermissions(perms: unknown): Record<string, boolean> {

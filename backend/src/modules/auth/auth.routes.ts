@@ -85,18 +85,9 @@ router.post('/login', async (req, res) => {
     return;
   }
 
-  // 2. Fallback: Check all Students & Staff (username = MSSV / Mã CB / staffUsername, default password = username)
+  // 2. Fallback: Check all Students (username = MSSV, default password = username)
   const normMssv = normalizeStudentNo(trimmedUser);
-  let student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
-  if (!student) {
-    const lowerUser = trimmedUser.toLowerCase();
-    const byStaffUsername = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM students WHERE person_type = 'CAN_BO' AND LOWER(permissions->>'staffUsername') = ${lowerUser} LIMIT 1
-    `;
-    if (byStaffUsername.length > 0) {
-      student = await prisma.student.findUnique({ where: { id: byStaffUsername[0].id } });
-    }
-  }
+  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
   if (student) {
     if ((student.permissions as Record<string, boolean> | null)?.isLocked) {
       res.status(403).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa. Vui lòng liên hệ quản trị viên.' });
@@ -137,9 +128,7 @@ router.post('/login', async (req, res) => {
     });
 
     const safeStPerms = studentSelfPermissions(student.permissions);
-    const redirectTo = safeStPerms.canInputHealthCheckup ? '/admin/health-entry'
-      : safeStPerms.canManageAttendance ? '/admin/portal'
-      : safeStPerms.canManageVolunteer || safeStPerms.canCreateActivity ? '/admin/activities' : '/admin/portal';
+    const redirectTo = safeStPerms.canManageVolunteer || safeStPerms.canCreateActivity ? '/admin/activities' : '/admin/portal';
     res.json({
       success: true,
       accountType: 'STUDENT',
@@ -488,7 +477,7 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
   const search = String(req.query.search || '').trim();
-  const personType = String(req.query.personType || 'SINH_VIEN').toUpperCase() === 'CAN_BO' ? 'CAN_BO' : 'SINH_VIEN';
+  const personType = 'SINH_VIEN';
 
   const where: any = { personType };
   if (search) {
@@ -526,7 +515,7 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
       const perms = (s.permissions as Record<string, unknown> | null) || {};
       return {
         id: s.id,
-        username: personType === 'CAN_BO' && perms.staffUsername ? String(perms.staffUsername) : s.studentNo,
+        username: s.studentNo,
         staffCode: s.studentNo,
         fullName: s.fullName,
         department: s.department,
