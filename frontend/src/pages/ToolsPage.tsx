@@ -3,9 +3,6 @@ import {
   Download,
   Monitor,
   Smartphone,
-  Apple,
-  Stethoscope,
-  ClipboardEdit,
   ShieldAlert,
   CheckCircle2,
   Lock,
@@ -24,7 +21,7 @@ interface CurrentUser {
 
 interface DownloadVariant {
   label: string;
-  osTag: 'WIN' | 'MAC' | 'LINUX' | 'ANDROID' | 'IOS';
+  osTag: 'WIN' | 'MAC' | 'LINUX' | 'ANDROID';
   fileName: string;
   url: string;
 }
@@ -58,23 +55,6 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
     ],
   },
   {
-    id: 'rust-windows-suite',
-    name: 'Bộ cài đặt Windows (Tùy chọn ứng dụng)',
-    platform: 'Windows x64 (Logo HCMUE)',
-    icon: Monitor,
-    description:
-      'Chọn tải bộ cài đặt bản tiêu chuẩn hoặc bản gọn nhẹ. Trình cài đặt cho phép tùy chọn từng tính năng: Điểm danh NFC, Tiếp nhận khám sức khỏe, Nhập liệu KSK.',
-    highlights: [
-      'Bản tiêu chuẩn (Python): 1 bộ cài riêng, hỏi chọn tính năng muốn cài đặt',
-      'Bản gọn nhẹ (Rust): 1 bộ cài riêng, tối ưu tốc độ mở và tài nguyên máy',
-      'Tích hợp biểu tượng logo Trường ĐH Sư phạm TP.HCM cho toàn bộ bộ cài & ứng dụng',
-    ],
-    downloads: [
-      { label: 'Bộ cài Windows — Bản tiêu chuẩn (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Python-Setup.exe', url: '/downloads/HCMUE-Desktop-Python-Setup.exe' },
-      { label: 'Bộ cài Windows — Bản gọn nhẹ (.exe)', osTag: 'WIN', fileName: 'HCMUE-Desktop-Rust-Setup.exe', url: '/downloads/HCMUE-Desktop-Rust-Setup.exe' },
-    ],
-  },
-  {
     id: 'android-apk',
     name: 'Ứng dụng điểm danh — Android',
     platform: 'Android (.apk)',
@@ -87,59 +67,6 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
     ],
     downloads: [
       { label: 'Tải bản Android (.apk)', osTag: 'ANDROID', fileName: 'HCMUE-DiemDanh-Android.apk', url: '/downloads/HCMUE-DiemDanh-Android.apk' },
-    ],
-  },
-  {
-    id: 'ios-ipa',
-    name: 'Ứng dụng điểm danh — iOS',
-    platform: 'iOS (.ipa)',
-    icon: Apple,
-    description:
-      'Gói cài đặt cho iPhone / iPad (cài đặt qua Sideloadly, AltStore hoặc TrollStore).',
-    highlights: [
-      'Hỗ trợ đọc thẻ NFC và quét mã QR bằng camera',
-      'Hỗ trợ điểm danh 1 lượt và Đầu ca / Cuối ca',
-    ],
-    downloads: [
-      { label: 'Tải bản iOS (.ipa)', osTag: 'IOS', fileName: 'HCMUE-DiemDanh-iOS.ipa', url: '/downloads/HCMUE-DiemDanh-iOS.ipa' },
-    ],
-  },
-];
-
-const HEALTH_TOOLS: ToolItem[] = [
-  {
-    id: 'ksk-desktop',
-    name: 'Tiếp nhận khám sức khỏe (Máy tính)',
-    platform: 'Windows • macOS • Ubuntu',
-    icon: Stethoscope,
-    description:
-      'Mở buổi điểm danh khám sức khỏe theo ngày; quét thẻ NFC hoặc mã QR sẽ tự động điền "STT-Họ và tên" và nhấn Enter.',
-    highlights: [
-      'Tự động tạo hoặc mở lại buổi điểm danh khám sức khỏe trong ngày',
-      'Hỗ trợ gán thẻ RFID mới hoặc thay thế thẻ cũ',
-    ],
-    downloads: [
-      { label: 'Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-KhamSucKhoe-Desktop.exe', url: '/downloads/HCMUE-KhamSucKhoe-Desktop.exe' },
-      { label: 'macOS (.zip)', osTag: 'MAC', fileName: 'HCMUE-KhamSucKhoe-Desktop-macOS.zip', url: '/downloads/HCMUE-KhamSucKhoe-Desktop-macOS.zip' },
-      { label: 'Ubuntu (.tar.gz)', osTag: 'LINUX', fileName: 'HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz', url: '/downloads/HCMUE-KhamSucKhoe-Desktop-Ubuntu.tar.gz' },
-    ],
-  },
-  {
-    id: 'ksk-entry',
-    name: 'Nhập liệu khám sức khỏe (Máy tính)',
-    platform: 'Windows • macOS • Ubuntu',
-    icon: ClipboardEdit,
-    description:
-      'Ứng dụng toàn màn hình giúp tình nguyện viên nhập kết quả khám sức khỏe và mã bệnh ICD-10 theo chuyên khoa.',
-    highlights: [
-      'Tra cứu hồ sơ theo đúng MSSV hoặc số CCCD',
-      'Danh mục mã bệnh ICD-10 tách riêng theo 15 chuyên khoa',
-      'Gắn hoạt động tình nguyện, lưu nhanh bằng Ctrl+S / Ctrl+Enter',
-    ],
-    downloads: [
-      { label: 'Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-NhapLieu-KSK.exe', url: '/downloads/HCMUE-NhapLieu-KSK.exe' },
-      { label: 'macOS (.zip)', osTag: 'MAC', fileName: 'HCMUE-NhapLieu-KSK-macOS.zip', url: '/downloads/HCMUE-NhapLieu-KSK-macOS.zip' },
-      { label: 'Ubuntu (.tar.gz)', osTag: 'LINUX', fileName: 'HCMUE-NhapLieu-KSK-Ubuntu.tar.gz', url: '/downloads/HCMUE-NhapLieu-KSK-Ubuntu.tar.gz' },
     ],
   },
 ];
@@ -254,7 +181,7 @@ export default function ToolsPage() {
           Tải công cụ
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Các ứng dụng hỗ trợ điểm danh và khám sức khỏe theo quyền tài khoản
+          Các ứng dụng hỗ trợ điểm danh theo quyền tài khoản
         </p>
       </div>
 
@@ -267,7 +194,7 @@ export default function ToolsPage() {
             Chưa có công cụ nào được cấp quyền
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Tài khoản hiện chưa được phân công quyền Điểm danh hoặc Nhập liệu khám sức khỏe.
+            Tài khoản hiện chưa được phân công quyền Điểm danh.
             Vui lòng liên hệ quản trị viên để được cấp quyền phù hợp.
           </p>
         </div>
@@ -278,7 +205,7 @@ export default function ToolsPage() {
               <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Công cụ điểm danh (NFC / QR)
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {ATTENDANCE_TOOLS.map(renderToolCard)}
               </div>
             </section>
@@ -292,10 +219,10 @@ export default function ToolsPage() {
               </div>
             </div>
             <div className="pl-6">
-              <strong className="text-slate-800 dark:text-slate-200">macOS:</strong> Giải nén <code>.zip</code>, kéo <code>.app</code> vào Applications; lần đầu mở bấm chuột phải → <b>Open</b>. Với ứng dụng tiếp nhận khám sức khỏe, cấp quyền <i>Trợ năng (Accessibility)</i> trong Cài đặt hệ thống.
+              <strong className="text-slate-800 dark:text-slate-200">macOS:</strong> Giải nén <code>.zip</code>, kéo <code>.app</code> vào Applications; lần đầu mở bấm chuột phải → <b>Open</b>.
             </div>
             <div className="pl-6">
-              <strong className="text-slate-800 dark:text-slate-200">Ubuntu / Linux:</strong> Giải nén <code>.tar.gz</code>, chạy <code>./install-ubuntu-deps.sh</code> một lần để cài <code>pcscd</code>, <code>xdotool</code>, <code>xclip</code>, sau đó mở tệp chạy.
+              <strong className="text-slate-800 dark:text-slate-200">Ubuntu / Linux:</strong> Giải nén <code>.tar.gz</code>, chạy <code>./install-ubuntu-deps.sh</code> một lần để cài <code>pcscd</code>, sau đó mở tệp chạy.
             </div>
           </div>
         </div>
