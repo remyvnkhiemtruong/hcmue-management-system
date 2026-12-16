@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -178,7 +179,13 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = UiKit.dp(this@MainActivity, 16) }
-            addView(UiKit.titleText(this@MainActivity, "HCMUE", 24f, UiKit.WHITE))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                layoutParams = LinearLayout.LayoutParams(UiKit.dp(this@MainActivity, 56), UiKit.dp(this@MainActivity, 56)).apply {
+                    bottomMargin = UiKit.dp(this@MainActivity, 8)
+                }
+            })
+            addView(UiKit.titleText(this@MainActivity, "HCMUE", 22f, UiKit.WHITE))
             addView(UiKit.bodyText(this@MainActivity, "Quản lý Hoạt động Sinh viên", 13.5f, UiKit.SKY_BG))
             addView(UiKit.mutedText(this@MainActivity, "Phiên bản Native Android v${ApiClient.APP_VERSION}", 11.5f).apply {
                 setTextColor(Color.parseColor("#94A3B8"))
@@ -300,8 +307,21 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         toolbarTitle = titleTv
+        val themeBtn = TextView(this).apply {
+            text = if (UiKit.darkMode) "☀" else "☾"
+            textSize = 19f
+            setTextColor(UiKit.WHITE)
+            setPadding(UiKit.dp(this@MainActivity, 12), 0, UiKit.dp(this@MainActivity, 6), 0)
+            setOnClickListener {
+                UiKit.darkMode = !UiKit.darkMode
+                val cur = currentRoute
+                buildMainShell()
+                if (cur != null) navigateTo(cur)
+            }
+        }
         topBar.addView(menuBtn)
         topBar.addView(titleTv)
+        topBar.addView(themeBtn)
         mainCol.addView(topBar)
 
         val container = FrameLayout(this).apply {
@@ -317,7 +337,7 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
 
         // Drawer Side Panel
         val drawerScroll = ScrollView(this).apply {
-            setBackgroundColor(UiKit.WHITE)
+            setBackgroundColor(UiKit.SURFACE)
             layoutParams = DrawerLayout.LayoutParams(
                 UiKit.dp(this@MainActivity, 280),
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -331,12 +351,22 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(UiKit.NAVY)
             val p = UiKit.dp(this@MainActivity, 18)
-            setPadding(p, UiKit.dp(this@MainActivity, 28), p, p)
-            addView(UiKit.titleText(this@MainActivity, "HCMUE", 18f, UiKit.WHITE))
-            addView(UiKit.mutedText(this@MainActivity, "Quản lý Hoạt động Sinh viên", 11.5f).apply {
+            setPadding(p, UiKit.dp(this@MainActivity, 24), p, p)
+            val brandRow = UiKit.hRow(this@MainActivity)
+            brandRow.addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                layoutParams = LinearLayout.LayoutParams(UiKit.dp(this@MainActivity, 38), UiKit.dp(this@MainActivity, 38)).apply {
+                    marginEnd = UiKit.dp(this@MainActivity, 10)
+                }
+            })
+            val brandTexts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            brandTexts.addView(UiKit.titleText(this@MainActivity, "HCMUE", 17f, UiKit.WHITE))
+            brandTexts.addView(UiKit.mutedText(this@MainActivity, "Quản lý Hoạt động Sinh viên", 11f).apply {
                 setTextColor(UiKit.SKY_BG)
             })
-            addView(UiKit.spacer(this@MainActivity, 10))
+            brandRow.addView(brandTexts)
+            addView(brandRow)
+            addView(UiKit.spacer(this@MainActivity, 12))
             addView(UiKit.titleText(this@MainActivity, s?.fullName ?: "", 14f, UiKit.WHITE))
             addView(UiKit.mutedText(this@MainActivity, "@${s?.username ?: ""}", 12f).apply {
                 setTextColor(Color.parseColor("#CBD5E1"))
@@ -365,27 +395,47 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
     private fun refreshDrawerMenu() {
         val box = drawerMenuBox ?: return
         box.removeAllViews()
-        for (route in allowedRoutes()) {
-            val active = route == currentRoute
-            val item = TextView(this).apply {
-                text = route.title
-                textSize = 14f
-                setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (active) UiKit.WHITE else UiKit.SLATE_700)
-                background = if (active) UiKit.roundedBg(UiKit.NAVY, 10, this@MainActivity) else null
-                val px = UiKit.dp(this@MainActivity, 12)
-                val py = UiKit.dp(this@MainActivity, 11)
-                setPadding(px, py, px, py)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = UiKit.dp(this@MainActivity, 4) }
-                setOnClickListener {
-                    drawerLayout?.closeDrawer(GravityCompat.START)
-                    navigateTo(route)
+        val allowed = allowedRoutes().toSet()
+        val groups = listOf(
+            "TỔNG QUAN" to listOf(NavRoute.DASHBOARD),
+            "SINH VIÊN" to listOf(NavRoute.STUDENTS, NavRoute.RFID_HISTORY),
+            "ĐIỂM DANH" to listOf(NavRoute.ATTENDANCE),
+            "TÌNH NGUYỆN" to listOf(NavRoute.ACTIVITIES, NavRoute.VOLUNTEER_RESULTS, NavRoute.PORTAL, NavRoute.VOLUNTEER_LOOKUP),
+            "TIỆN ÍCH" to listOf(NavRoute.ROOMS),
+            "QUẢN TRỊ" to listOf(NavRoute.DEVICES, NavRoute.AUDIT_LOGS, NavRoute.ACCOUNTS, NavRoute.SETTINGS),
+        )
+        for ((sectionTitle, routes) in groups) {
+            val visible = routes.filter { it in allowed }
+            if (visible.isEmpty()) continue
+            box.addView(TextView(this).apply {
+                text = sectionTitle
+                textSize = 10.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(UiKit.SLATE_500)
+                setPadding(UiKit.dp(this@MainActivity, 12), UiKit.dp(this@MainActivity, 10), 0, UiKit.dp(this@MainActivity, 4))
+            })
+            for (route in visible) {
+                val active = route == currentRoute
+                val item = TextView(this).apply {
+                    text = route.title
+                    textSize = 13.5f
+                    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(if (active) UiKit.WHITE else UiKit.SLATE_700)
+                    background = if (active) UiKit.roundedBg(UiKit.NAVY, 10, this@MainActivity) else null
+                    val px = UiKit.dp(this@MainActivity, 12)
+                    val py = UiKit.dp(this@MainActivity, 10)
+                    setPadding(px, py, px, py)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = UiKit.dp(this@MainActivity, 3) }
+                    setOnClickListener {
+                        drawerLayout?.closeDrawer(GravityCompat.START)
+                        navigateTo(route)
+                    }
                 }
+                box.addView(item)
             }
-            box.addView(item)
         }
         box.addView(UiKit.divider(this))
         val logoutItem = TextView(this).apply {

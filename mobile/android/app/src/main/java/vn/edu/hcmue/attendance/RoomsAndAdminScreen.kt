@@ -461,7 +461,10 @@ class SettingsScreen(private val host: AppHost) : FeatureScreen {
             sysCard.addView(UiKit.spacer(ctx, 8))
             sysCard.addView(UiKit.primaryBtn(ctx, "Lưu cài đặt") {
                 host.api.runAsync {
-                    val r = host.api.put("/settings", JSONObject().put("volunteerLookupEnabled", cbLookup.isChecked))
+                    val r = host.api.put(
+                        "/settings",
+                        JSONObject().put("VOLUNTEER_LOOKUP_ENABLED", if (cbLookup.isChecked) "true" else "false")
+                    )
                     host.api.onUi {
                         UiKit.toast(ctx, r.message)
                         if (r.ok) host.api.volunteerLookupEnabled = cbLookup.isChecked

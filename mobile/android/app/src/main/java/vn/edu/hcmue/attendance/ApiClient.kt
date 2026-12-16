@@ -64,7 +64,7 @@ data class ApiResult(
 class ApiClient(context: Context) {
     companion object {
         const val DEFAULT_SERVER = "https://tinhnguyen.tmkhiem.id.vn"
-        const val APP_VERSION = "2.0.0"
+        const val APP_VERSION = "2.1.0"
     }
 
     private val prefs: SharedPreferences =

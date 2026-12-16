@@ -287,13 +287,16 @@ class ActivitiesScreen(private val host: AppHost) : FeatureScreen {
             c.addView(UiKit.spacer(ctx, 6))
 
             val shBtnRow = UiKit.hRow(ctx)
+            shBtnRow.addView(UiKit.outlineBtn(ctx, "Sửa ca") { showEditShiftDialog(actId, sh) }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiKit.dp(ctx, 4) }
+            })
             shBtnRow.addView(UiKit.outlineBtn(ctx, "+ Nhóm") { showGroupDialog(actId, shId, null) }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiKit.dp(ctx, 4) }
             })
-            shBtnRow.addView(UiKit.outlineBtn(ctx, "+ Thêm SV") { showAddStudentToShiftDialog(actId, shId, groups) }.apply {
+            shBtnRow.addView(UiKit.outlineBtn(ctx, "+ SV") { showAddStudentToShiftDialog(actId, shId, groups) }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiKit.dp(ctx, 4) }
             })
-            shBtnRow.addView(UiKit.dangerBtn(ctx, "Xóa ca") {
+            shBtnRow.addView(UiKit.dangerBtn(ctx, "Xóa") {
                 UiKit.confirm(ctx, "Xóa ca trực", "Xóa ca này và danh sách trong ca?") {
                     host.api.runAsync {
                         val r = host.api.delete("/activities/shifts/$shId")
@@ -320,7 +323,17 @@ class ActivitiesScreen(private val host: AppHost) : FeatureScreen {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 if (gObj != null) {
-                    gHeader.addView(UiKit.outlineBtn(ctx, "Sửa") { showGroupDialog(actId, shId, gObj) })
+                    gHeader.addView(UiKit.outlineBtn(ctx, "Sửa") { showGroupDialog(actId, shId, gObj) }.apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = UiKit.dp(ctx, 4) }
+                    })
+                    gHeader.addView(UiKit.dangerBtn(ctx, "Xóa") {
+                        UiKit.confirm(ctx, "Xóa nhóm", "Xóa nhóm \"$gName\"? Thành viên sẽ về Chưa phân nhóm.") {
+                            host.api.runAsync {
+                                val r = host.api.delete("/activities/shifts/$shId/groups/$gId")
+                                host.api.onUi { UiKit.toast(ctx, r.message); if (r.ok) loadDetail(actId) }
+                            }
+                        }
+                    })
                 }
                 c.addView(gHeader)
                 for (m in members) {
@@ -349,6 +362,16 @@ class ActivitiesScreen(private val host: AppHost) : FeatureScreen {
                                 }
                             }
                             .show()
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = UiKit.dp(ctx, 4) }
+                    })
+                    mRow.addView(UiKit.dangerBtn(ctx, "×") {
+                        UiKit.confirm(ctx, "Xóa khỏi ca", "Xóa ${stu.optString("fullName")} khỏi ca này?") {
+                            host.api.runAsync {
+                                val r = host.api.delete("/activities/shifts/$shId/registrations/$regId")
+                                host.api.onUi { UiKit.toast(ctx, r.message); if (r.ok) loadDetail(actId) }
+                            }
+                        }
                     })
                     c.addView(mRow)
                 }
@@ -356,6 +379,36 @@ class ActivitiesScreen(private val host: AppHost) : FeatureScreen {
             }
             rootBox.addView(c)
         }
+    }
+
+    private fun showEditShiftDialog(actId: String, sh: JSONObject) {
+        val shId = sh.optString("id")
+        val timeIn = UiKit.input(ctx, "Khung giờ (VD: 07:30 - 11:30)", sh.optString("timeRange"))
+        val capIn = UiKit.input(
+            ctx,
+            "Chỉ tiêu SV (trống = không giới hạn)",
+            if (sh.isNull("capacity")) "" else sh.optInt("capacity").toString(),
+            InputType.TYPE_CLASS_NUMBER
+        )
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiKit.dp(ctx, 18), UiKit.dp(ctx, 10), UiKit.dp(ctx, 18), 0)
+            addView(timeIn); addView(capIn)
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle("Sửa giờ & chỉ tiêu ca")
+            .setView(box)
+            .setPositiveButton("Lưu ca") { _, _ ->
+                val body = JSONObject()
+                    .put("timeRange", timeIn.text.toString().trim())
+                    .put("capacity", capIn.text.toString().toIntOrNull() ?: JSONObject.NULL)
+                host.api.runAsync {
+                    val r = host.api.patch("/activities/shifts/$shId", body)
+                    host.api.onUi { UiKit.toast(ctx, r.message); if (r.ok) loadDetail(actId) }
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 
     private fun showAddShiftDialog(actId: String) {

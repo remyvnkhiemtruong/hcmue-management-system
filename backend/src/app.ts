@@ -147,9 +147,9 @@ export function createApp() {
     };
     const releases = resolve(process.env.HCMUE_RELEASE_DIR || '../downloads/releases');
     const allFiles = Object.values(fileNames).flatMap((entry) => typeof entry === 'string' ? [entry] : Object.values(entry));
-    let version = '2.0.0';
+    let version = '2.1.0';
     let releaseDate = '2026-12-17';
-    let releaseNotes = 'Phiên bản 2.0.0 — Ứng dụng Android Native đầy đủ tính năng như bản web và bộ công cụ điểm danh máy tính.';
+    let releaseNotes = 'Phiên bản 2.1.0 — Ứng dụng Desktop Native (PyQt6) & Android Native (Kotlin) đầy đủ toàn bộ tính năng bản web.';
     let directory = 'downloads';
     try {
       const release = JSON.parse(readFileSync(join(releases, 'current.json'), 'utf8'));

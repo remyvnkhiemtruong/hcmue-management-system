@@ -3,8 +3,10 @@ package vn.edu.hcmue.attendance
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import org.json.JSONArray
 
 class DashboardScreen(private val host: AppHost) : FeatureScreen {
     private val ctx get() = host.activity
@@ -39,60 +41,110 @@ class DashboardScreen(private val host: AppHost) : FeatureScreen {
                     content.addView(errCard)
                     return@onUi
                 }
-                val d = res.json.optJSONObject("data") ?: res.json
-                val totalStudents = d.optInt("totalStudents", 0)
-                val rfidAssigned = d.optInt("rfidAssigned", d.optInt("studentsWithRfid", 0))
-                val totalSessions = d.optInt("totalSessions", 0)
-                val totalAttendance = d.optInt("totalAttendanceRecords", d.optInt("totalScans", 0))
-                val totalActivities = d.optInt("totalActivities", 0)
-                val totalVolDays = d.optDouble("totalVolunteerDays", 0.0)
+                val s = res.json.optJSONObject("stats") ?: res.json.optJSONObject("data") ?: res.json
+                val totalStudents = s.optInt("totalStudents", 0)
+                val withRfid = s.optInt("studentsWithRfid", 0)
+                val pctRfid = if (totalStudents > 0) (withRfid * 100 / totalStudents) else 0
+                val totalSessions = s.optInt("totalSessions", 0)
+                val activeSessions = s.optInt("activeSessions", 0)
+                val totalScans = s.optInt("totalScans", 0)
+                val totalActivities = s.optInt("totalActivities", 0)
+                val openActivities = s.optInt("openRegActivities", 0)
+                val pendingApprovals = s.optInt("pendingApprovals", 0)
 
                 content.addView(UiKit.titleText(ctx, "Tổng quan hệ thống", 18f))
-                content.addView(UiKit.mutedText(ctx, "Trường Đại học Sư phạm TP. Hồ Chí Minh"))
-                content.addView(UiKit.spacer(ctx, 12))
+                content.addView(UiKit.mutedText(ctx, "Trường Đại học Sư phạm Thành phố Hồ Chí Minh"))
+                content.addView(UiKit.spacer(ctx, 10))
 
-                fun addKpiRow(aTitle: String, aVal: String, bTitle: String, bVal: String) {
+                fun addKpiRow(aTitle: String, aVal: String, aSub: String, bTitle: String, bVal: String, bSub: String) {
                     val row = UiKit.hRow(ctx)
-                    fun kpi(t: String, v: String): LinearLayout = UiKit.card(ctx, 12).apply {
+                    fun kpi(t: String, v: String, sub: String): LinearLayout = UiKit.card(ctx, 12).apply {
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                             marginEnd = UiKit.dp(ctx, 6)
-                            bottomMargin = UiKit.dp(ctx, 10)
+                            bottomMargin = UiKit.dp(ctx, 8)
                         }
                         addView(UiKit.mutedText(ctx, t, 11.5f))
-                        addView(UiKit.spacer(ctx, 4))
-                        addView(UiKit.titleText(ctx, v, 20f, UiKit.NAVY))
+                        addView(UiKit.spacer(ctx, 3))
+                        addView(UiKit.titleText(ctx, v, 20f, UiKit.ACCENT_TEXT))
+                        addView(UiKit.mutedText(ctx, sub, 11f))
                     }
-                    row.addView(kpi(aTitle, aVal))
-                    row.addView(kpi(bTitle, bVal).apply {
+                    row.addView(kpi(aTitle, aVal, aSub))
+                    row.addView(kpi(bTitle, bVal, bSub).apply {
                         (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
                     })
                     content.addView(row)
                 }
 
-                addKpiRow("Tổng sinh viên", "%,d".format(totalStudents), "Đã gắn thẻ RFID", "%,d".format(rfidAssigned))
-                addKpiRow("Buổi điểm danh", "%,d".format(totalSessions), "Lượt điểm danh", "%,d".format(totalAttendance))
-                addKpiRow("Hoạt động TN", "%,d".format(totalActivities), "Tổng ngày TN", "%.1f".format(totalVolDays))
-
-                val quickCard = UiKit.card(ctx)
-                quickCard.addView(UiKit.titleText(ctx, "Thao tác nhanh", 14.5f))
-                quickCard.addView(UiKit.spacer(ctx, 10))
-
-                val actions = listOf(
-                    "Quét điểm danh NFC / QR" to NavRoute.ATTENDANCE,
-                    "Tra cứu & Quản lý sinh viên" to NavRoute.STUDENTS,
-                    "Quản lý hoạt động tình nguyện" to NavRoute.ACTIVITIES,
-                    "Kết quả & Ngày tình nguyện" to NavRoute.VOLUNTEER_RESULTS,
-                    "Đăng ký mượn phòng" to NavRoute.ROOMS,
+                addKpiRow(
+                    "Tổng sinh viên", "%,d".format(totalStudents), "Toàn trường",
+                    "Đã gắn thẻ RFID", "%,d".format(withRfid), "$pctRfid% tổng số SV"
                 )
-                for ((label, route) in actions) {
-                    val btn = UiKit.outlineBtn(ctx, label) { host.navigateTo(route) }
-                    btn.layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = UiKit.dp(ctx, 8) }
-                    quickCard.addView(btn)
+                addKpiRow(
+                    "Buổi điểm danh", "%,d".format(totalSessions), "$activeSessions buổi đang mở",
+                    "Tổng lượt quét", "%,d".format(totalScans), "NFC: ${s.optInt("nfcScans")} • QR: ${s.optInt("qrScans")}"
+                )
+                addKpiRow(
+                    "Hoạt động tình nguyện", "%,d".format(totalActivities), "$openActivities đang mở ĐK",
+                    "Chờ xét duyệt", "%,d".format(pendingApprovals), "${s.optInt("onlineDevices")} thiết bị online"
+                )
+
+                // Department RFID Coverage Chart (native bars matching Web)
+                val charts = res.json.optJSONObject("charts")
+                val byDept = charts?.optJSONArray("rfidByDepartment") ?: JSONArray()
+                if (byDept.length() > 0) {
+                    val chartCard = UiKit.card(ctx)
+                    chartCard.addView(UiKit.titleText(ctx, "Phân bố sinh viên & thẻ theo đơn vị", 14f))
+                    chartCard.addView(UiKit.spacer(ctx, 8))
+                    val maxTotal = (0 until byDept.length()).maxOfOrNull { byDept.getJSONObject(it).optInt("total", 1) } ?: 1
+                    for (i in 0 until minOf(byDept.length(), 8)) {
+                        val item = byDept.getJSONObject(i)
+                        val dept = item.optString("department", "Khác")
+                        val tot = item.optInt("total", 0)
+                        val rf = item.optInt("withRfid", 0)
+                        val r = UiKit.hRow(ctx)
+                        r.addView(UiKit.bodyText(ctx, dept, 12f).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        r.addView(UiKit.mutedText(ctx, "$rf / $tot SV", 11.5f))
+                        chartCard.addView(r)
+                        val pb = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                            max = maxOf(1, maxTotal)
+                            progress = tot
+                            secondaryProgress = rf
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                UiKit.dp(ctx, 8)
+                            ).apply { bottomMargin = UiKit.dp(ctx, 6) }
+                        }
+                        chartCard.addView(pb)
+                    }
+                    content.addView(chartCard)
                 }
-                content.addView(quickCard)
+
+                // Recent Attendance Sessions
+                val recentSessions = res.json.optJSONArray("recentSessions") ?: JSONArray()
+                if (recentSessions.length() > 0) {
+                    val sCard = UiKit.card(ctx)
+                    val sHead = UiKit.hRow(ctx)
+                    sHead.addView(UiKit.titleText(ctx, "Buổi điểm danh gần đây", 14f).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    sHead.addView(UiKit.outlineBtn(ctx, "Mở điểm danh →") { host.navigateTo(NavRoute.ATTENDANCE) })
+                    sCard.addView(sHead)
+                    sCard.addView(UiKit.spacer(ctx, 8))
+                    for (i in 0 until recentSessions.length()) {
+                        val rs = recentSessions.getJSONObject(i)
+                        val cnt = rs.optJSONObject("_count")?.optInt("attendanceRecords", 0) ?: 0
+                        val row = UiKit.hRow(ctx)
+                        row.setPadding(0, UiKit.dp(ctx, 4), 0, UiKit.dp(ctx, 4))
+                        row.addView(UiKit.bodyText(ctx, rs.optString("name"), 12.5f).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        row.addView(UiKit.badge(ctx, "$cnt lượt", UiKit.SKY_BG, UiKit.ACCENT_TEXT))
+                        sCard.addView(row)
+                    }
+                    content.addView(sCard)
+                }
             }
         }
     }

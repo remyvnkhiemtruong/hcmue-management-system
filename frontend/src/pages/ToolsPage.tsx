@@ -39,17 +39,18 @@ interface ToolItem {
 const ATTENDANCE_TOOLS: ToolItem[] = [
   {
     id: 'nfc-portable',
-    name: 'Ứng dụng điểm danh NFC & QR (Máy tính)',
-    platform: 'Windows • macOS • Ubuntu',
+    name: 'Ứng dụng HCMUE — Máy tính (Đầy đủ tính năng)',
+    platform: 'Windows • macOS • Ubuntu (Native • v2.1.0)',
     icon: Monitor,
     description:
-      'Hỗ trợ đầu đọc thẻ NFC ACR1252 và máy quét mã QR 2D KAW (cổng USB và cổng COM).',
+      'Ứng dụng máy tính native (PyQt6) với giao diện đồng bộ bản web và đầy đủ toàn bộ tính năng: Tổng quan, Sinh viên (ảnh 3×4 & gán thẻ ACR1252), Điểm danh NFC/QR KAW, Hoạt động & Ca/Nhóm/Xét duyệt/Nhật ký, Cổng đăng ký & Tra cứu ngày TN, Mượn phòng và Quản trị.',
     highlights: [
-      'Điểm danh 1 lượt và Đầu ca / Cuối ca',
-      'Gán mới và thay thế thẻ RFID trực tiếp cho sinh viên',
+      'Giao diện native thật (Sáng / Tối), không dùng WebView, tốc độ mở và thao tác mượt mà',
+      'Kết nối trực tiếp đầu đọc thẻ NFC ACR1252 và máy quét mã QR 2D KAW (USB & cổng COM)',
+      'Đầy đủ phân quyền cho cả Quản trị viên và Sinh viên đồng bộ 100% với bản web',
     ],
     downloads: [
-      { label: 'Windows (.exe)', osTag: 'WIN', fileName: 'HCMUE-NFC-Portable.exe', url: '/downloads/HCMUE-NFC-Portable.exe' },
+      { label: 'Windows v2.1.0 (.exe)', osTag: 'WIN', fileName: 'HCMUE-NFC-Portable.exe', url: '/downloads/HCMUE-NFC-Portable.exe' },
       { label: 'macOS (.zip)', osTag: 'MAC', fileName: 'HCMUE-NFC-Portable-macOS.zip', url: '/downloads/HCMUE-NFC-Portable-macOS.zip' },
       { label: 'Ubuntu (.tar.gz)', osTag: 'LINUX', fileName: 'HCMUE-NFC-Portable-Ubuntu.tar.gz', url: '/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz' },
     ],
@@ -57,17 +58,17 @@ const ATTENDANCE_TOOLS: ToolItem[] = [
   {
     id: 'android-apk',
     name: 'Ứng dụng HCMUE — Android (Đầy đủ tính năng)',
-    platform: 'Android Native (.apk • v2.0.0)',
+    platform: 'Android Native (.apk • v2.1.0)',
     icon: Smartphone,
     description:
-      'Ứng dụng Android native đầy đủ toàn bộ tính năng của bản web: Điểm danh NFC & Camera QR, Quản lý sinh viên (kèm ảnh 3×4 & gán thẻ NFC), Hoạt động & lịch ca/nhóm, Xét duyệt, Nhật ký, Cổng đăng ký & Tra cứu ngày tình nguyện, Mượn phòng và Quản trị hệ thống.',
+      'Ứng dụng Android native (Kotlin + Material 3) có giao diện & menu nhóm đồng bộ bản web, hỗ trợ Sáng/Tối và đầy đủ mọi tính năng: Điểm danh NFC & Camera QR, Sinh viên (ảnh 3×4 & gán thẻ NFC), Hoạt động/Ca/Nhóm/Nhật ký, Cổng đăng ký, Tra cứu ngày TN, Mượn phòng và Quản trị.',
     highlights: [
-      'Đăng nhập thống nhất cho cả Quản trị viên và Sinh viên (phân quyền đồng bộ bản web)',
-      'Đọc thẻ NFC trực tiếp trên điện thoại & quét mã QR bằng CameraX tốc độ cao',
-      'Quản lý ca/nhóm (có ngày TN riêng từng nhóm), xét duyệt và nhật ký hoạt động',
+      'Đăng nhập thống nhất Quản trị viên & Sinh viên, giao diện native có chế độ Sáng / Tối',
+      'Đọc thẻ NFC trực tiếp trên điện thoại, quét CameraX QR và xuất Excel buổi điểm danh',
+      'Đầy đủ quản lý ca/nhóm (có ngày TN riêng từng nhóm), xét duyệt và nhật ký hoạt động',
     ],
     downloads: [
-      { label: 'Tải bản Android v2.0.0 (.apk)', osTag: 'ANDROID', fileName: 'HCMUE-DiemDanh-Android.apk', url: '/downloads/HCMUE-DiemDanh-Android.apk' },
+      { label: 'Tải bản Android v2.1.0 (.apk)', osTag: 'ANDROID', fileName: 'HCMUE-DiemDanh-Android.apk', url: '/downloads/HCMUE-DiemDanh-Android.apk' },
     ],
   },
 ];

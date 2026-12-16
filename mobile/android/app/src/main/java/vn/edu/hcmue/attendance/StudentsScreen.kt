@@ -19,6 +19,8 @@ class StudentsScreen(private val host: AppHost) : FeatureScreen {
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var listBox: LinearLayout
     private var searchQuery = ""
+    private var selectedDept = ""
+    private var departments = listOf<String>()
     private var page = 1
     private var totalPages = 1
     private var totalCount = 0
@@ -56,7 +58,22 @@ class StudentsScreen(private val host: AppHost) : FeatureScreen {
                 marginEnd = UiKit.dp(ctx, 6)
             }
         })
-        actionRow.addView(UiKit.outlineBtn(ctx, "Quét QR SV") {
+        actionRow.addView(UiKit.outlineBtn(ctx, "Lọc đơn vị") {
+            val opts = (listOf("Tất cả đơn vị") + departments).toTypedArray()
+            AlertDialog.Builder(ctx)
+                .setTitle("Lọc theo đơn vị")
+                .setItems(opts) { _, idx ->
+                    selectedDept = if (idx == 0) "" else departments[idx - 1]
+                    page = 1
+                    loadStudents()
+                }
+                .show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = UiKit.dp(ctx, 6)
+            }
+        })
+        actionRow.addView(UiKit.outlineBtn(ctx, "Quét QR") {
             host.launchQrScanner { qr ->
                 searchInput.setText(qr)
                 searchQuery = qr
@@ -73,6 +90,15 @@ class StudentsScreen(private val host: AppHost) : FeatureScreen {
         scroll.addView(root)
         swipe.addView(scroll)
         swipe.setOnRefreshListener { loadStudents() }
+        host.api.runAsync {
+            val fRes = host.api.get("/students/filters")
+            if (fRes.ok) {
+                val dArr = fRes.json.optJSONObject("data")?.optJSONArray("departments")
+                    ?: fRes.json.optJSONArray("departments")
+                    ?: JSONArray()
+                departments = (0 until dArr.length()).map { dArr.optString(it) }.filter { it.isNotBlank() }
+            }
+        }
         loadStudents()
         return swipe
     }
@@ -80,8 +106,9 @@ class StudentsScreen(private val host: AppHost) : FeatureScreen {
     private fun loadStudents() {
         swipe.isRefreshing = true
         val q = URLEncoder.encode(searchQuery, "UTF-8")
+        val d = URLEncoder.encode(selectedDept, "UTF-8")
         host.api.runAsync {
-            val res = host.api.get("/students?page=$page&limit=20&search=$q")
+            val res = host.api.get("/students?page=$page&limit=20&search=$q${if (selectedDept.isNotBlank()) "&department=$d" else ""}")
             host.api.onUi {
                 swipe.isRefreshing = false
                 if (!res.ok) {
@@ -150,21 +177,26 @@ class StudentsScreen(private val host: AppHost) : FeatureScreen {
     }
 
     private fun openStudentDetail(studentNo: String) {
+        val enc = URLEncoder.encode(studentNo, "UTF-8")
         host.api.runAsync {
-            val res = host.api.get("/students/${URLEncoder.encode(studentNo, "UTF-8")}")
-            val photoBytes = host.api.getBytes("/students/photo/${URLEncoder.encode(studentNo, "UTF-8")}")
+            val res = host.api.get("/students/$enc")
+            val photoBytes = host.api.getBytes("/students/photo/$enc")
+            val volRes = host.api.get("/students/$enc/volunteer")
+            val attRes = host.api.get("/students/$enc/attendance")
             host.api.onUi {
                 if (!res.ok) {
                     UiKit.toast(ctx, res.message)
                     return@onUi
                 }
                 val st = res.json.optJSONObject("data") ?: return@onUi
-                showStudentDetailDialog(st, photoBytes)
+                val volArr = volRes.json.optJSONArray("data") ?: JSONArray()
+                val attArr = attRes.json.optJSONArray("data") ?: JSONArray()
+                showStudentDetailDialog(st, photoBytes, volArr, attArr)
             }
         }
     }
 
-    private fun showStudentDetailDialog(st: JSONObject, photoBytes: ByteArray?) {
+    private fun showStudentDetailDialog(st: JSONObject, photoBytes: ByteArray?, volArr: JSONArray, attArr: JSONArray) {
         val studentNo = st.optString("studentNo")
         val scroll = ScrollView(ctx)
         val box = LinearLayout(ctx).apply {
@@ -263,6 +295,23 @@ class StudentsScreen(private val host: AppHost) : FeatureScreen {
             })
         }
         box.addView(rfidRow)
+        if (volArr.length() > 0) {
+            box.addView(UiKit.divider(ctx))
+            box.addView(UiKit.titleText(ctx, "Lịch sử ngày tình nguyện (${volArr.length()})", 13.5f))
+            for (i in 0 until minOf(volArr.length(), 10)) {
+                val v = volArr.getJSONObject(i)
+                box.addView(UiKit.mutedText(ctx, "• ${v.optString("activityName")} (+${v.optDouble("volunteerDays", 0.0)} ngày — ${UiKit.formatDateVN(v.optString("activityDate"))})"))
+            }
+        }
+        if (attArr.length() > 0) {
+            box.addView(UiKit.divider(ctx))
+            box.addView(UiKit.titleText(ctx, "Lịch sử điểm danh (${attArr.length()})", 13.5f))
+            for (i in 0 until minOf(attArr.length(), 10)) {
+                val a = attArr.getJSONObject(i)
+                val sessName = a.optJSONObject("session")?.optString("name") ?: "—"
+                box.addView(UiKit.mutedText(ctx, "• $sessName (${UiKit.formatDateTimeVN(a.optString("attendanceTime"))})"))
+            }
+        }
         scroll.addView(box)
 
         host.setNfcHandler { uid ->
