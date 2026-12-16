@@ -254,7 +254,22 @@ export default function VolunteerPortalPage() {
                                 className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 p-3.5 flex flex-col justify-between gap-2.5 hover:border-[#1e3a5f]/40 transition"
                               >
                                 <div className="space-y-1.5">
-                                  <div className="font-bold text-slate-900 dark:text-white leading-snug">{s.activityName}</div>
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="font-bold text-slate-900 dark:text-white leading-snug">{s.activityName}</div>
+                                    {s.attendanceStatus === 'PRESENT' ? (
+                                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[11px] font-bold">
+                                        Có mặt
+                                      </span>
+                                    ) : s.attendanceStatus === 'ABSENT' ? (
+                                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-[11px] font-bold">
+                                        Vắng
+                                      </span>
+                                    ) : (
+                                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300 text-[11px] font-semibold">
+                                        Chưa diễn ra
+                                      </span>
+                                    )}
+                                  </div>
                                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
                                       <Calendar className="w-3 h-3 text-[#1e3a5f] dark:text-sky-400" />

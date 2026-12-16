@@ -83,6 +83,53 @@ router.post('/public/my-registrations', async (req, res) => {
     }),
   ]);
 
+  const [studentAttRecs, studentVolRecs] = await Promise.all([
+    prisma.attendanceRecord.findMany({
+      where: { studentId: student.id },
+      select: {
+        activityId: true,
+        attendanceTime: true,
+        session: { select: { activityId: true, name: true } },
+      },
+    }),
+    prisma.volunteerRecord.findMany({
+      where: { studentId: student.id, activityId: { not: null } },
+      select: { activityId: true },
+    }),
+  ]);
+  const approvedActivityIds = new Set(studentVolRecs.map((v) => v.activityId).filter(Boolean));
+  const vnDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const vnHourFormatter = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', hour12: false });
+  const nowMs = Date.now();
+
+  const computeShiftAttendance = (sr: (typeof shiftRegs)[number]): 'PRESENT' | 'ABSENT' | 'UPCOMING' => {
+    const shiftIso = vnDateFormatter.format(sr.shift.shiftDate);
+    const lbl = String(sr.shift.sessionLabel || '').toLowerCase();
+    const isMorning = lbl.includes('sáng') || lbl.includes('sang');
+    const isAfternoon = lbl.includes('chiều') || lbl.includes('chieu');
+    const isEvening = lbl.includes('tối') || lbl.includes('toi');
+
+    const hasAtt = studentAttRecs.some((rec) => {
+      const recDate = vnDateFormatter.format(rec.attendanceTime);
+      if (recDate !== shiftIso) return false;
+      const recHour = Number(vnHourFormatter.format(rec.attendanceTime));
+      const sameActivity = rec.activityId === sr.activity.id || rec.session?.activityId === sr.activity.id;
+      const inSlot =
+        (isMorning && recHour < 13) ||
+        (isAfternoon && recHour >= 12 && recHour < 18) ||
+        (isEvening && recHour >= 17) ||
+        (!isMorning && !isAfternoon && !isEvening);
+      return sameActivity ? inSlot : inSlot && /hỗ trợ|khám sức khỏe|tình nguyện/i.test(rec.session?.name || '');
+    });
+    if (hasAtt) return 'PRESENT';
+
+    const endHour = isMorning ? '12:00:00' : isAfternoon ? '17:30:00' : '21:30:00';
+    const shiftEndMs = new Date(`${shiftIso}T${endHour}+07:00`).getTime();
+    if (nowMs < shiftEndMs) return 'UPCOMING';
+    if (approvedActivityIds.has(sr.activity.id)) return 'PRESENT';
+    return 'ABSENT';
+  };
+
   res.json({
     success: true,
     student: {
@@ -112,6 +159,7 @@ router.post('/public/my-registrations', async (req, res) => {
       dayOfWeek: sr.shift.dayOfWeek,
       sessionLabel: sr.shift.sessionLabel,
       timeRange: sr.shift.timeRange,
+      attendanceStatus: computeShiftAttendance(sr),
     })),
   });
 });
