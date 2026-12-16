@@ -253,13 +253,14 @@ model ActivityShift {
 }
 
 model ActivityGroup {
-  id          String   @id @default(cuid())
-  activityId  String   @map("activity_id")
-  shiftId     String?  @map("shift_id")
-  name        String
-  description String?
-  maxPerShift Int?     @map("max_per_shift")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id            String   @id @default(cuid())
+  activityId    String   @map("activity_id")
+  shiftId       String?  @map("shift_id")
+  name          String
+  description   String?
+  maxPerShift   Int?     @map("max_per_shift")
+  volunteerDays Decimal? @map("volunteer_days") @db.Decimal(6, 2)
+  createdAt     DateTime @default(now()) @map("created_at")
 
   activity      Activity                    @relation(fields: [activityId], references: [id], onDelete: Cascade)
   shift         ActivityShift?              @relation(fields: [shiftId], references: [id], onDelete: Cascade)

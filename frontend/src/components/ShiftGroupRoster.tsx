@@ -3,7 +3,7 @@ import { Download, Plus, UserMinus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../services/api';
 
-type Group = { id: string; name: string; description: string | null; maxPerShift: number | null };
+type Group = { id: string; name: string; description: string | null; maxPerShift: number | null; volunteerDays?: number | string | null };
 type Registration = { id: string; groupId: string | null; student: { studentNo: string; fullName: string } };
 type Shift = { id: string; activityId: string; groups: Group[]; registrations: Registration[] };
 
@@ -23,14 +23,14 @@ export async function exportShiftRoster(activityId: string, shiftId?: string) {
 }
 
 export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: () => Promise<void> }) {
-  const [draft, setDraft] = useState<{ id?: string; name: string; description: string; limit: string } | null>(null);
+  const [draft, setDraft] = useState<{ id?: string; name: string; description: string; limit: string; volunteerDays: string } | null>(null);
   const [studentNo, setStudentNo] = useState('');
   const [newGroupId, setNewGroupId] = useState('');
   const [busy, setBusy] = useState(false);
   const endpoint = `/activities/shifts/${shift.id}`;
   const groups = Array.isArray(shift?.groups) ? shift.groups : [];
   const registrations = Array.isArray(shift?.registrations) ? shift.registrations : [];
-  const sections = [...groups, { id: null, name: 'Chưa phân nhóm', description: null, maxPerShift: null }];
+  const sections = [...groups, { id: null, name: 'Chưa phân nhóm', description: null, maxPerShift: null, volunteerDays: null }];
 
   const save = async (operation: () => Promise<unknown>, closeForm = false) => {
     setBusy(true);
@@ -48,7 +48,12 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!draft) return;
-    const data = { name: draft.name, description: draft.description || null, maxPerShift: draft.limit ? Number(draft.limit) : null };
+    const data = {
+      name: draft.name,
+      description: draft.description || null,
+      maxPerShift: draft.limit ? Number(draft.limit) : null,
+      volunteerDays: draft.volunteerDays.trim() !== '' ? Number(draft.volunteerDays) : null,
+    };
     void save(() => draft.id ? api.patch(`${endpoint}/groups/${draft.id}`, data) : api.post(`${endpoint}/groups`, data), true);
   };
 
@@ -62,7 +67,7 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
           <button type="button" className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400" onClick={() => exportShiftRoster(shift.activityId, shift.id)}>
             <Download className="size-3.5" /> Excel ca này
           </button>
-          <button type="button" disabled={busy} onClick={() => setDraft({ name: '', description: '', limit: '' })} className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400">
+          <button type="button" disabled={busy} onClick={() => setDraft({ name: '', description: '', limit: '', volunteerDays: '' })} className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-400">
             <Plus className="size-3.5" /> Thêm nhóm
           </button>
         </div>
@@ -93,10 +98,11 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
         </button>
       </form>
       {draft && (
-        <form onSubmit={submit} className="grid items-end gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[2fr_2fr_1fr_auto_auto] dark:bg-slate-800/50">
+        <form onSubmit={submit} className="grid items-end gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[2fr_2fr_1fr_1fr_auto_auto] dark:bg-slate-800/50">
           <label className="grid gap-1">Tên nhóm<input required maxLength={200} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={field} /></label>
           <label className="grid gap-1">Mô tả<input maxLength={1000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={field} /></label>
           <label className="grid gap-1">Chỉ tiêu<input type="number" min="1" max="2147483647" placeholder="Không giới hạn" value={draft.limit} onChange={(e) => setDraft({ ...draft, limit: e.target.value })} className={field} /></label>
+          <label className="grid gap-1">Ngày TN<input type="number" min="0" max="30" step="0.25" placeholder="Theo hoạt động" value={draft.volunteerDays} onChange={(e) => setDraft({ ...draft, volunteerDays: e.target.value })} className={field} /></label>
           <button type="submit" disabled={busy} className="rounded-lg bg-[#1e3a5f] px-3 py-2 font-semibold text-white">Lưu nhóm</button>
           <button type="button" disabled={busy} onClick={() => setDraft(null)} className="px-2 py-2">Hủy</button>
         </form>
@@ -123,10 +129,33 @@ export function ShiftGroupRoster({ shift, onChange }: { shift: Shift; onChange: 
                 }`}>
                   {members.length}{group.maxPerShift === null ? '' : `/${group.maxPerShift}`} SV{pct !== null ? ` (${pct}%)` : ''}
                 </span>
+                {group.id !== null && group.volunteerDays !== null && group.volunteerDays !== undefined && (
+                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 font-semibold tabular-nums dark:bg-sky-950/60 dark:text-sky-300">
+                    {Number(group.volunteerDays)} ngày TN
+                  </span>
+                )}
               </h4>
               {group.id !== null && (
                 <div className="flex gap-3">
-                  <button type="button" disabled={busy} onClick={() => setDraft({ id: group.id!, name: group.name, description: group.description ?? '', limit: group.maxPerShift?.toString() ?? '' })} className="text-sky-700 dark:text-sky-400">Sửa</button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      setDraft({
+                        id: group.id!,
+                        name: group.name,
+                        description: group.description ?? '',
+                        limit: group.maxPerShift?.toString() ?? '',
+                        volunteerDays:
+                          group.volunteerDays !== null && group.volunteerDays !== undefined
+                            ? String(Number(group.volunteerDays))
+                            : '',
+                      })
+                    }
+                    className="text-sky-700 dark:text-sky-400"
+                  >
+                    Sửa
+                  </button>
                   <button type="button" disabled={busy} onClick={() => {
                     if (window.confirm(`Xóa nhóm "${group.name}"? Thành viên sẽ chuyển về Chưa phân nhóm.`)) {
                       void save(() => api.delete(`${endpoint}/groups/${group.id}`));

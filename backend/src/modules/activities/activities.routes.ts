@@ -67,9 +67,14 @@ router.post('/public/my-registrations', async (req, res) => {
       where: { studentId: student.id },
       include: {
         shift: {
-          include: { groups: { orderBy: { createdAt: 'asc' }, select: { id: true, name: true, maxPerShift: true } } },
+          include: {
+            groups: {
+              orderBy: { createdAt: 'asc' },
+              select: { id: true, name: true, maxPerShift: true, volunteerDays: true },
+            },
+          },
         },
-        group: { select: { id: true, name: true } },
+        group: { select: { id: true, name: true, volunteerDays: true } },
         activity: {
           select: {
             id: true,
@@ -150,11 +155,17 @@ router.post('/public/my-registrations', async (req, res) => {
       shiftId: sr.shiftId,
       groupId: sr.groupId,
       groupName: sr.group?.name || null,
-      availableGroups: sr.shift.groups,
+      availableGroups: sr.shift.groups.map((g) => ({
+        ...g,
+        volunteerDays: g.volunteerDays !== null && g.volunteerDays !== undefined ? Number(g.volunteerDays) : null,
+      })),
       registeredAt: sr.registeredAt,
       activityName: sr.activity.name,
       canCancel: sr.activity.status === 'REGISTRATION_OPEN',
-      volunteerDaysPerShift: Number(sr.activity.volunteerDays),
+      volunteerDaysPerShift:
+        sr.group?.volunteerDays !== null && sr.group?.volunteerDays !== undefined
+          ? Number(sr.group.volunteerDays)
+          : Number(sr.activity.volunteerDays),
       shiftDate: sr.shift.shiftDate,
       dayOfWeek: sr.shift.dayOfWeek,
       sessionLabel: sr.shift.sessionLabel,
@@ -725,7 +736,7 @@ router.get('/:id/approvals', requireAccount, requirePermission('canManageVolunte
     }),
     prisma.activityShiftRegistration.findMany({
       where: { activityId: activity.id },
-      include: { student: true },
+      include: { student: true, group: { select: { volunteerDays: true } } },
     }),
     prisma.attendanceRecord.findMany({
       where: {
@@ -794,10 +805,32 @@ router.get('/:id/approvals', requireAccount, requirePermission('canManageVolunte
   for (const r of regs) {
     ensure(r.student).registrationStatus = r.status;
   }
+  const studentShiftDaysMap = new Map<string, number[]>();
+  const defaultActivityDays = Number(activity.volunteerDays);
   for (const sr of shiftRegs) {
     const item = ensure(sr.student);
     if (!item.registrationStatus) item.registrationStatus = 'REGISTERED';
+    const effDays =
+      sr.group?.volunteerDays !== null && sr.group?.volunteerDays !== undefined
+        ? Number(sr.group.volunteerDays)
+        : defaultActivityDays;
+    const list = studentShiftDaysMap.get(sr.studentId) || [];
+    list.push(effDays);
+    studentShiftDaysMap.set(sr.studentId, list);
   }
+  const calcEffectiveDays = (sid: string, completedSessions: number): number => {
+    if (completedSessions <= 0) return 0;
+    const shiftDays = studentShiftDaysMap.get(sid);
+    if (!shiftDays || shiftDays.length === 0) {
+      return Number((completedSessions * defaultActivityDays).toFixed(2));
+    }
+    const sorted = [...shiftDays].sort((a, b) => b - a);
+    let total = 0;
+    for (let i = 0; i < completedSessions; i++) {
+      total += i < sorted.length ? sorted[i] : defaultActivityDays;
+    }
+    return Number(total.toFixed(2));
+  };
   for (const rec of records) {
     ensure(rec.student);
   }
@@ -811,7 +844,7 @@ router.get('/:id/approvals', requireAccount, requirePermission('canManageVolunte
       item.hasCheckOut = ev.hasCheckOut;
       item.sessionsDetail = ev.sessionsDetail;
       item.eligible = ev.eligible;
-      item.suggestedDays = Number((ev.completedSessions * Number(activity.volunteerDays)).toFixed(2));
+      item.suggestedDays = calcEffectiveDays(sid, ev.completedSessions);
     }
   }
 
@@ -858,7 +891,28 @@ async function approveStudentForActivity(
     );
   }
 
-  const computedDays = Number((ev.completedSessions * Number(activity.volunteerDays)).toFixed(2));
+  const studentShiftRegs = await prisma.activityShiftRegistration.findMany({
+    where: { activityId, studentId },
+    include: { group: { select: { volunteerDays: true } } },
+  });
+  const defaultActivityDays = Number(activity.volunteerDays);
+  let computedDays: number;
+  if (studentShiftRegs.length > 0) {
+    const sorted = studentShiftRegs
+      .map((sr) =>
+        sr.group?.volunteerDays !== null && sr.group?.volunteerDays !== undefined
+          ? Number(sr.group.volunteerDays)
+          : defaultActivityDays
+      )
+      .sort((a, b) => b - a);
+    let total = 0;
+    for (let i = 0; i < ev.completedSessions; i++) {
+      total += i < sorted.length ? sorted[i] : defaultActivityDays;
+    }
+    computedDays = Number(total.toFixed(2));
+  } else {
+    computedDays = Number((ev.completedSessions * defaultActivityDays).toFixed(2));
+  }
   const days = new Prisma.Decimal(customDays !== undefined ? customDays : computedDays);
   const externalRecordKey = `ACTIVITY:${activityId}:STUDENT:${studentId}`;
 
@@ -1119,6 +1173,7 @@ const groupInput = z.object({
   name: z.string().trim().min(1, 'Vui lòng nhập tên nhóm công việc').max(200),
   description: z.string().trim().max(1000).nullable().optional(),
   maxPerShift: z.number().int().positive().max(2147483647).nullable().optional(),
+  volunteerDays: z.number().min(0).max(30).nullable().optional(),
 });
 
 function lockShift(tx: Prisma.TransactionClient, shiftId: string) {
@@ -1154,7 +1209,19 @@ router.post('/shifts/:shiftId/groups', requireAdmin, requirePermission('canManag
     await lockShift(tx, shiftId);
     const shift = await tx.activityShift.findUnique({ where: { id: shiftId }, select: { activityId: true } });
     if (!shift) return null;
-    return tx.activityGroup.create({ data: { ...input.data, shiftId, activityId: shift.activityId } });
+    return tx.activityGroup.create({
+      data: {
+        name: input.data.name,
+        description: input.data.description ?? null,
+        maxPerShift: input.data.maxPerShift ?? null,
+        volunteerDays:
+          input.data.volunteerDays === undefined || input.data.volunteerDays === null
+            ? null
+            : new Prisma.Decimal(input.data.volunteerDays),
+        shiftId,
+        activityId: shift.activityId,
+      },
+    });
   });
   if (!group) {
     res.status(404).json({ success: false, message: 'Không tìm thấy ca trực' });
@@ -1162,7 +1229,12 @@ router.post('/shifts/:shiftId/groups', requireAdmin, requirePermission('canManag
   }
   await recordAuditLog({
     adminId: req.admin!.id, action: 'GROUP_CREATE', targetType: 'ACTIVITY_GROUP', targetId: group.id,
-    newValue: { shiftId, name: group.name, maxPerShift: group.maxPerShift },
+    newValue: {
+      shiftId,
+      name: group.name,
+      maxPerShift: group.maxPerShift,
+      volunteerDays: group.volunteerDays !== null ? Number(group.volunteerDays) : null,
+    },
   }).catch(() => {});
   res.status(201).json({ success: true, data: group });
 });
@@ -1182,7 +1254,15 @@ router.patch('/shifts/:shiftId/groups/:groupId', requireAdmin, requirePermission
     if (input.data.maxPerShift != null && input.data.maxPerShift < group._count.registrations) {
       return { status: 409, message: 'Chỉ tiêu thấp hơn số sinh viên đã vào nhóm' };
     }
-    await tx.activityGroup.update({ where: { id }, data: input.data });
+    const updateData: Prisma.ActivityGroupUpdateInput = {};
+    if (input.data.name !== undefined) updateData.name = input.data.name;
+    if (input.data.description !== undefined) updateData.description = input.data.description;
+    if (input.data.maxPerShift !== undefined) updateData.maxPerShift = input.data.maxPerShift;
+    if (input.data.volunteerDays !== undefined) {
+      updateData.volunteerDays =
+        input.data.volunteerDays === null ? null : new Prisma.Decimal(input.data.volunteerDays);
+    }
+    await tx.activityGroup.update({ where: { id }, data: updateData });
     return { status: 200, message: 'Đã cập nhật nhóm công việc' };
   });
   res.status(result.status).json({ success: result.status === 200, message: result.message });
@@ -1321,7 +1401,7 @@ router.get('/public/:id/shifts', requirePortalAccount, async (req, res) => {
       registrations: { select: { groupId: true } },
       groups: {
         orderBy: { createdAt: 'asc' },
-        select: { id: true, name: true, description: true, maxPerShift: true },
+        select: { id: true, name: true, description: true, maxPerShift: true, volunteerDays: true },
       },
     },
   });
@@ -1344,7 +1424,10 @@ router.get('/public/:id/shifts', requirePortalAccount, async (req, res) => {
         capacity: s.capacity,
         registeredCount: s._count.registrations,
         groupCounts,
-        groups: s.groups,
+        groups: s.groups.map((g) => ({
+          ...g,
+          volunteerDays: g.volunteerDays !== null && g.volunteerDays !== undefined ? Number(g.volunteerDays) : null,
+        })),
       };
     }),
   });

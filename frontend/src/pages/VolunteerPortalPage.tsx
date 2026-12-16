@@ -313,7 +313,9 @@ export default function VolunteerPortalPage() {
                                         <option value="">-- Chọn nhóm công việc --</option>
                                         {s.availableGroups.map((g: any) => (
                                           <option key={g.id} value={g.id}>
-                                            {g.name} {g.maxPerShift ? `(Tối đa ${g.maxPerShift} SV/ca)` : ''}
+                                            {g.name}
+                                            {g.volunteerDays !== null && g.volunteerDays !== undefined ? ` • ${g.volunteerDays} ngày TN` : ''}
+                                            {g.maxPerShift ? ` (Tối đa ${g.maxPerShift} SV/ca)` : ''}
                                           </option>
                                         ))}
                                       </select>

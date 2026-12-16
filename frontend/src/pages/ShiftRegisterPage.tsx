@@ -195,10 +195,14 @@ export default function ShiftRegisterPage() {
                               Nhóm công việc
                               <select value={shiftGroups[s.id] || ''} onChange={(e) => setShiftGroups({ ...shiftGroups, [s.id]: e.target.value })} className="mt-1 w-full rounded-lg border bg-white px-2 py-2 dark:bg-slate-900">
                                 <option value="">Chọn nhóm cho ca này</option>
-                                {s.groups.map((group: { id: string; name: string; maxPerShift: number | null }) => {
+                                {s.groups.map((group: { id: string; name: string; maxPerShift: number | null; volunteerDays?: number | null }) => {
                                   const count = s.groupCounts?.[group.id] || 0;
                                   const groupFull = group.maxPerShift !== null && count >= group.maxPerShift;
-                                  return <option key={group.id} value={group.id} disabled={groupFull}>{group.name} ({count}/{group.maxPerShift ?? '∞'}){groupFull ? ' — Hết chỗ' : ''}</option>;
+                                  const daysLabel =
+                                    group.volunteerDays !== null && group.volunteerDays !== undefined
+                                      ? ` • ${group.volunteerDays} ngày TN`
+                                      : '';
+                                  return <option key={group.id} value={group.id} disabled={groupFull}>{group.name} ({count}/{group.maxPerShift ?? '∞'}{daysLabel}){groupFull ? ' — Hết chỗ' : ''}</option>;
                                 })}
                               </select>
                             </label>
