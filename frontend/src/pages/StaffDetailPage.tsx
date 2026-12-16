@@ -254,15 +254,15 @@ export default function StaffDetailPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Mã QR <span className="font-normal text-slate-400">(tự động cập nhật khi quét)</span></label>
+                <label className="block text-slate-500 mb-1 font-semibold">Mã QR</label>
                 <input value={editForm.qrBarcode || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Số thẻ <span className="font-normal text-slate-400">(không thể chỉnh sửa)</span></label>
+                <label className="block text-slate-500 mb-1 font-semibold">Số thẻ</label>
                 <input value={editForm.cardNumber || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Ngày cấp thẻ <span className="font-normal text-slate-400">(không thể chỉnh sửa)</span></label>
+                <label className="block text-slate-500 mb-1 font-semibold">Ngày cấp thẻ</label>
                 <input value={editForm.cardIssuedDate || 'Chưa có'} readOnly disabled className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 font-mono cursor-not-allowed" />
               </div>
             </div>
