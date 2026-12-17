@@ -245,6 +245,12 @@ router.delete('/records/:id', requireAdmin, requirePermission('canManageVoluntee
         data: { status: 'REVOKED', reason: 'Bản ghi ngày tình nguyện đã bị quản trị viên xóa' },
       });
     }
+    if (rec.activityId) {
+      await tx.activityRegistration.updateMany({
+        where: { activityId: rec.activityId, studentId: rec.studentId, status: 'APPROVED' },
+        data: { status: 'REGISTERED' },
+      });
+    }
   });
   await recordAuditLog({
     adminId: req.admin!.id,

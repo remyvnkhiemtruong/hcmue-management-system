@@ -588,6 +588,11 @@ router.post('/sessions/:id/approve-completed', requireAdmin, requirePermission('
           status: 'APPROVED',
         },
       });
+
+      await tx.activityRegistration.updateMany({
+        where: { activityId: activity.id, studentId: item.studentId },
+        data: { status: 'APPROVED', approvedBy: req.admin!.id },
+      });
     });
     approvedCount++;
   }

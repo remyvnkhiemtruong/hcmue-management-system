@@ -203,6 +203,10 @@ router.post('/approvals/:id/revoke', requireAdmin, requirePermission('canManageV
       where: { approvalId: approval.id },
       data: { status: 'REVOKED' },
     });
+    await tx.activityRegistration.updateMany({
+      where: { activityId: approval.activityId, studentId: approval.studentId, status: 'APPROVED' },
+      data: { status: 'REGISTERED' },
+    });
   });
 
   await recordAuditLog({

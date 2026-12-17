@@ -93,7 +93,7 @@ router.post('/public/my-registrations', async (req, res) => {
   }
   const student = await prisma.student.findUniqueOrThrow({ where: { id: account.id } });
 
-  const [registrations, shiftRegs] = await Promise.all([
+  const [registrations, shiftRegs, studentAttRecs, studentApprovals] = await Promise.all([
     prisma.activityRegistration.findMany({
       where: { studentId: student.id },
       include: {
@@ -126,23 +126,64 @@ router.post('/public/my-registrations', async (req, res) => {
       },
       orderBy: { registeredAt: 'desc' },
     }),
+    prisma.attendanceRecord.findMany({
+      where: { studentId: student.id, status: { not: 'CANCELLED' } },
+      select: {
+        activityId: true,
+        attendanceTime: true,
+        session: { select: { activityId: true, name: true } },
+      },
+    }),
+    prisma.activityApproval.findMany({
+      where: { studentId: student.id },
+      select: { activityId: true, status: true, approvedDays: true },
+    }),
   ]);
-
-  const studentAttRecs = await prisma.attendanceRecord.findMany({
-    where: { studentId: student.id, status: { not: 'CANCELLED' } },
-    select: {
-      activityId: true,
-      attendanceTime: true,
-      session: { select: { activityId: true, name: true } },
-    },
-  });
   const vnDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const vnHourFormatter = new Intl.DateTimeFormat('en-GB', {
+  const vnTimeFormatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Ho_Chi_Minh',
     hour: '2-digit',
+    minute: '2-digit',
     hourCycle: 'h23',
   });
   const nowMs = Date.now();
+
+  const approvalByActivity = new Map(studentApprovals.map((a) => [a.activityId, a]));
+  const shiftsByActivityDate = new Map<string, number>();
+  const expectedDaysByActivity = new Map<string, number>();
+  const activityNameById = new Map<string, string>();
+  for (const sr of shiftRegs) {
+    const shiftIso = vnDateFormatter.format(sr.shift.shiftDate);
+    const dateKey = `${sr.activity.id}|${shiftIso}`;
+    shiftsByActivityDate.set(dateKey, (shiftsByActivityDate.get(dateKey) || 0) + 1);
+    const shiftDays =
+      sr.group?.volunteerDays !== null && sr.group?.volunteerDays !== undefined
+        ? Number(sr.group.volunteerDays)
+        : Number(sr.activity.volunteerDays);
+    expectedDaysByActivity.set(sr.activity.id, (expectedDaysByActivity.get(sr.activity.id) || 0) + shiftDays);
+    if (!activityNameById.has(sr.activity.id)) {
+      activityNameById.set(sr.activity.id, normalizeVietnamese(sr.activity.name));
+    }
+  }
+
+  const recordMatchesActivity = (rec: (typeof studentAttRecs)[number], activityId: string, normalizedActName: string): boolean => {
+    if (rec.activityId === activityId || rec.session?.activityId === activityId) return true;
+    const isUnlinkedSession = !rec.activityId && !rec.session?.activityId;
+    return (
+      isUnlinkedSession &&
+      normalizedActName.length >= 4 &&
+      normalizeVietnamese(rec.session?.name || '').includes(normalizedActName)
+    );
+  };
+
+  const activityAttCountByActivity = new Map<string, number>();
+  for (const [actId, normName] of activityNameById.entries()) {
+    let count = 0;
+    for (const rec of studentAttRecs) {
+      if (recordMatchesActivity(rec, actId, normName)) count++;
+    }
+    activityAttCountByActivity.set(actId, count);
+  }
 
   const parseShiftEndTime = (timeRange: string | null | undefined, fallback: string): string => {
     if (!timeRange) return fallback;
@@ -177,29 +218,31 @@ router.post('/public/my-registrations', async (req, res) => {
       : isEvening
       ? 'EVENING'
       : null;
-    const normalizedActName = normalizeVietnamese(sr.activity.name);
+    const normalizedActName = activityNameById.get(sr.activity.id) || normalizeVietnamese(sr.activity.name);
+    const sameDayShiftCount = shiftsByActivityDate.get(`${sr.activity.id}|${shiftIso}`) || 1;
 
     const hasAtt = studentAttRecs.some((rec) => {
       const recDate = vnDateFormatter.format(rec.attendanceTime);
       if (recDate !== shiftIso) return false;
-      const recHour = Number(vnHourFormatter.format(rec.attendanceTime)) % 24;
-      const sameActivity = rec.activityId === sr.activity.id || rec.session?.activityId === sr.activity.id;
-      const isUnlinkedSession = !rec.activityId && !rec.session?.activityId;
-      const unlinkedMatchesName =
-        isUnlinkedSession &&
-        normalizedActName.length >= 4 &&
-        normalizeVietnamese(rec.session?.name || '').includes(normalizedActName);
-      if (!sameActivity && !unlinkedMatchesName) return false;
+      if (!recordMatchesActivity(rec, sr.activity.id, normalizedActName)) return false;
 
       const sessionPeriod = detectExplicitSessionPeriod(rec.session?.name);
       if (sessionPeriod && shiftPeriod) {
         return sessionPeriod === shiftPeriod;
       }
 
+      // If the student only registered a single shift on this date for this activity,
+      // any attendance record on that date counts even if recorded slightly before/after the shift window.
+      if (sameDayShiftCount === 1) {
+        return true;
+      }
+
+      const [hhStr, mmStr] = vnTimeFormatter.format(rec.attendanceTime).split(':');
+      const recMins = (Number(hhStr) % 24) * 60 + Number(mmStr || 0);
       const inSlot =
-        (isMorning && recHour < 12) ||
-        (isAfternoon && recHour >= 12 && recHour < 17) ||
-        (isEvening && recHour >= 17) ||
+        (isMorning && recMins < 12 * 60 + 30) ||
+        (isAfternoon && recMins >= 12 * 60 && recMins < 17 * 60 + 30) ||
+        (isEvening && recMins >= 17 * 60) ||
         (!isMorning && !isAfternoon && !isEvening);
       return inSlot;
     });
@@ -209,6 +252,20 @@ router.post('/public/my-registrations', async (req, res) => {
     const endHour = parseShiftEndTime(sr.shift.timeRange, fallbackEndHour);
     const shiftEndMs = new Date(`${shiftIso}T${endHour}+07:00`).getTime();
     if (nowMs < shiftEndMs) return 'UPCOMING';
+
+    // If admin officially approved the student's volunteer days for this activity
+    // covering all registered shifts (or approved manually when no NFC scans were logged),
+    // treat the past shift as PRESENT rather than falsely marking it ABSENT.
+    const approval = approvalByActivity.get(sr.activity.id);
+    if (approval && approval.status === 'APPROVED') {
+      const approvedDays = Number(approval.approvedDays);
+      const totalExpected = expectedDaysByActivity.get(sr.activity.id) || 0;
+      const actAttCount = activityAttCountByActivity.get(sr.activity.id) || 0;
+      if (approvedDays > 0 && ((totalExpected > 0 && approvedDays >= totalExpected) || actAttCount === 0)) {
+        return 'PRESENT';
+      }
+    }
+
     return 'ABSENT';
   };
 
@@ -220,12 +277,22 @@ router.post('/public/my-registrations', async (req, res) => {
       department: student.department,
       cohort: student.cohort,
     },
-    registrations: registrations.map((r) => ({
-      id: r.id,
-      registrationTime: r.registrationTime,
-      status: r.status,
-      activity: { ...r.activity, volunteerDays: Number(r.activity.volunteerDays) },
-    })),
+    registrations: registrations.map((r) => {
+      const app = approvalByActivity.get(r.activityId);
+      const effectiveStatus =
+        app?.status === 'APPROVED'
+          ? 'APPROVED'
+          : app?.status === 'REJECTED'
+          ? 'REJECTED'
+          : r.status;
+      return {
+        id: r.id,
+        registrationTime: r.registrationTime,
+        status: effectiveStatus,
+        approvedDays: app?.status === 'APPROVED' ? Number(app.approvedDays) : null,
+        activity: { ...r.activity, volunteerDays: Number(r.activity.volunteerDays) },
+      };
+    }),
     shiftRegistrations: shiftRegs.map((sr) => ({
       id: sr.id,
       activityId: sr.activity.id,
@@ -1136,6 +1203,11 @@ async function approveStudentForActivity(
       },
     });
 
+    await tx.activityRegistration.updateMany({
+      where: { activityId, studentId },
+      data: { status: 'APPROVED', approvedBy: adminId },
+    });
+
     return approval;
   });
 }
@@ -1252,6 +1324,10 @@ router.post('/:id/reject', requireAdmin, requirePermission('canManageVolunteer')
         OR: [{ externalRecordKey }, { approvalId: app.id }],
       },
       data: { status: 'REVOKED' },
+    });
+    await tx.activityRegistration.updateMany({
+      where: { activityId, studentId },
+      data: { status: 'REJECTED' },
     });
     return app;
   });
