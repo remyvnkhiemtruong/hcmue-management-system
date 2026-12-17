@@ -136,10 +136,10 @@ export function createApp() {
     };
     const releases = resolve(process.env.HCMUE_RELEASE_DIR || '../downloads/releases');
     const allFiles = Object.values(fileNames).flatMap((entry) => typeof entry === 'string' ? [entry] : Object.values(entry));
-    const fallbackVersion = '2.2.0';
+    const fallbackVersion = '2.3.0';
     let version = fallbackVersion;
     let releaseDate = '2026-12-17';
-    let releaseNotes = 'Phiên bản 2.2.0 — Ứng dụng Desktop Native (PyQt6) & Android Native (Kotlin) đầy đủ toàn bộ tính năng bản web.';
+    let releaseNotes = 'Phiên bản 2.3.0 — Ứng dụng Điểm danh chuyên dụng tinh gọn trên Windows PC (PyQt6 giao diện sáng) & Android Native (Kotlin Material 3).';
     let verifiedReleaseVersion: string | null = null;
 
     const hasReleaseFile = (releaseVersion: string, name: string): boolean => {

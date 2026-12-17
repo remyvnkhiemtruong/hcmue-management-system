@@ -7,6 +7,7 @@ import { recordAuditLog } from '../../services/audit.service';
 import { emitToAdmin, emitToSession } from '../../sockets/socket.service';
 import { ExportService } from '../export/export.service';
 import { parsePagination } from '../../utils/pagination';
+import { normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 
 const router = Router();
 
@@ -227,6 +228,8 @@ router.get('/sessions/:id/records', requireScopedAccountOrDevice, requirePermiss
   const search = String(req.query.search || '').trim();
   const roundId = String(req.query.roundId || '').trim();
 
+  const normSearch = search ? normalizeVietnamese(search) : '';
+  const normSno = search ? normalizeStudentNo(search) : '';
   const where = {
     sessionId: String(req.params.id),
     ...(roundId ? { roundId } : {}),
@@ -235,7 +238,10 @@ router.get('/sessions/:id/records', requireScopedAccountOrDevice, requirePermiss
           student: {
             OR: [
               { studentNo: { contains: search, mode: 'insensitive' as const } },
+              ...(normSno ? [{ studentNoNormalized: { contains: normSno, mode: 'insensitive' as const } }] : []),
               { fullName: { contains: search, mode: 'insensitive' as const } },
+              ...(normSearch ? [{ fullNameNormalized: { contains: normSearch, mode: 'insensitive' as const } }] : []),
+              { department: { contains: search, mode: 'insensitive' as const } },
             ],
           },
         }

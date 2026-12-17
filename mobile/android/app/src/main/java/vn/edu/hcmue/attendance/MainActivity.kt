@@ -1,22 +1,35 @@
 ﻿package vn.edu.hcmue.attendance
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.nfc.tech.NfcV
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.text.InputType
+import android.os.VibratorManager
+import android.provider.Settings
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.TextUtils
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,28 +37,35 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
-import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.drawerlayout.widget.DrawerLayout
-import org.json.JSONObject
+import androidx.lifecycle.Lifecycle
+import java.util.Locale
 
 class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
     companion object {
-        private const val KEY_ROUTE = "current_route"
         private const val KEY_UPDATE_CHECKED = "update_checked"
+        private const val KEY_NOTIF_REQUESTED = "notif_requested"
     }
 
-    override val activity: AppCompatActivity get() = this
+    override val ctx: AppCompatActivity get() = this
     override lateinit var api: ApiClient
 
+    private val nfcLock = Any()
+    private val toneLock = Any()
+    private var toneGenerator: ToneGenerator? = null
     private var nfcAdapter: NfcAdapter? = null
+    private var nfcReceiverRegistered = false
+
+    @Volatile
     private var nfcHandler: ((String) -> Unit)? = null
-    private var qrCallback: ((String) -> Unit)? = null
     private var continuousQrClosedCallback: ((Int) -> Unit)? = null
     private var pendingCameraAction: (() -> Unit)? = null
 
@@ -53,101 +73,136 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
     private var lastNfcTime = 0L
     private var lastBackPressTime = 0L
     private var updateChecked = false
-    private var mustChangeDialogShowing = false
+    private var notifRequested = false
+    @Volatile
+    private var changePasswordDialogShowing = false
+    private var qrLaunchInFlight = false
+    private var isLoggingOut = false
 
-    private var drawerLayout: DrawerLayout? = null
     private var contentContainer: FrameLayout? = null
-    private var toolbarTitle: TextView? = null
-    private var drawerMenuBox: LinearLayout? = null
-    private var drawerNameTv: TextView? = null
-    private var drawerUserTv: TextView? = null
     private var currentScreen: FeatureScreen? = null
-    private var currentRoute: NavRoute? = null
+    private val activeDialogs = mutableListOf<AlertDialog>()
+    private var activePopup: PopupMenu? = null
 
-    private val qrLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode == RESULT_OK) {
-            val code = res.data?.getStringExtra("QR_RESULT")?.trim()
-            if (!code.isNullOrEmpty()) {
-                qrCallback?.invoke(code)
+    private val nfcStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != NfcAdapter.ACTION_ADAPTER_STATE_CHANGED) return
+            val state = intent.getIntExtra(NfcAdapter.EXTRA_ADAPTER_STATE, NfcAdapter.STATE_OFF)
+            if (state == NfcAdapter.STATE_ON) {
+                enableNfcReader()
+            }
+            runOnUiAlive {
+                currentScreen?.onNfcStatusChanged()
             }
         }
-        qrCallback = null
     }
 
-    private val continuousQrLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val count = res.data?.getIntExtra("SCANNED_COUNT", 0) ?: 0
-        continuousQrClosedCallback?.invoke(count)
-        continuousQrClosedCallback = null
-    }
-
-    private val cameraPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val action = pendingCameraAction
-        pendingCameraAction = null
-        if (granted) {
-            action?.invoke()
-        } else {
-            UiKit.toast(this, "Cần cấp quyền Camera để quét mã QR")
+    private val continuousQrLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            qrLaunchInFlight = false
+            val count = res.data?.getIntExtra("SCANNED_COUNT", 0) ?: 0
+            val cb = continuousQrClosedCallback
+            continuousQrClosedCallback = null
+            if (cb != null) {
+                cb.invoke(count)
+            } else {
+                currentScreen?.onQrScannerResult(count)
+            }
         }
-    }
+
+    private val cameraPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val action = pendingCameraAction
+            pendingCameraAction = null
+            if (granted) {
+                action?.invoke()
+            } else {
+                qrLaunchInFlight = false
+                toast("Cần cấp quyền Camera để quét mã QR")
+            }
+        }
+
+    private val notifPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* optional notification permission */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         api = ApiClient.getInstance(this)
         UiKit.darkMode = api.darkMode
-        val desiredNightMode = if (UiKit.darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        val desiredNightMode =
+            if (UiKit.darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
         if (AppCompatDelegate.getDefaultNightMode() != desiredNightMode) {
             AppCompatDelegate.setDefaultNightMode(desiredNightMode)
         }
         super.onCreate(savedInstanceState)
-        applySystemBars()
 
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
+        // Edge-to-edge + display cutout support
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+
+        nfcAdapter = try {
+            NfcAdapter.getDefaultAdapter(this)
+        } catch (_: Exception) {
+            null
+        }
         updateChecked = savedInstanceState?.getBoolean(KEY_UPDATE_CHECKED, false) ?: false
-        val savedRouteName = savedInstanceState?.getString(KEY_ROUTE)
-        val savedRoute = savedRouteName?.let { name -> NavRoute.entries.firstOrNull { it.name == name } }
+        notifRequested = savedInstanceState?.getBoolean(KEY_NOTIF_REQUESTED, false) ?: false
 
         api.onUnauthorized = {
             runOnUiAlive {
-                UiKit.toast(this, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại")
-                onLoggedOut()
+                toast("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại")
+                handleLoggedOutUi()
             }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (drawerLayout?.isDrawerOpen(GravityCompat.START) == true) {
-                    drawerLayout?.closeDrawer(GravityCompat.START)
-                    return
-                }
-                if (currentScreen?.onBackPressed() == true) {
-                    return
-                }
-                val home = homeRoute()
-                if (home != null && currentRoute != null && currentRoute != home) {
-                    navigateTo(home)
-                    return
-                }
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressTime < 2000L) {
                     finish()
                 } else {
                     lastBackPressTime = now
-                    UiKit.toast(this@MainActivity, "Bấm Quay lại lần nữa để thoát")
+                    toast("Bấm Quay lại lần nữa để thoát")
                 }
             }
         })
 
-        // Reuse live in-memory session (e.g. after theme switch recreate) without double-fetching
-        if (api.session != null) {
-            buildMainShell(initialRoute = savedRoute)
+        // Reuse live in-memory session (e.g. after Light/Dark recreate) without redundant network fetch
+        val live = api.session
+        if (live != null) {
+            if (live.canManageAttendance) {
+                buildMainShell()
+            } else {
+                api.logout()
+                toast(ApiClient.NO_ATTENDANCE_PERM_MSG)
+                buildLoginScreen(initialError = ApiClient.NO_ATTENDANCE_PERM_MSG)
+            }
+            return
+        }
+
+        // Cold-start fast-path: skip /auth/me probe when no valid hcmue_session cookie exists
+        if (!api.hasSessionCookies()) {
+            buildLoginScreen()
             return
         }
 
         showSplashLoading()
         api.runAsync {
             val restored = api.restoreSession()
+            if (restored != null && !restored.canManageAttendance) {
+                api.logout()
+                runOnUiAlive {
+                    toast(ApiClient.NO_ATTENDANCE_PERM_MSG)
+                    buildLoginScreen(initialError = ApiClient.NO_ATTENDANCE_PERM_MSG)
+                }
+                return@runAsync
+            }
             runOnUiAlive {
                 if (restored != null) {
-                    buildMainShell(initialRoute = savedRoute)
+                    buildMainShell()
                 } else {
                     buildLoginScreen()
                 }
@@ -157,41 +212,57 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        currentRoute?.let { outState.putString(KEY_ROUTE, it.name) }
         outState.putBoolean(KEY_UPDATE_CHECKED, updateChecked)
+        outState.putBoolean(KEY_NOTIF_REQUESTED, notifRequested)
     }
 
-    private fun applySystemBars() {
+    private fun applySystemBars(lightStatusBar: Boolean, lightNavBar: Boolean = !UiKit.darkMode) {
         try {
-            window.statusBarColor = UiKit.NAVY
-            window.navigationBarColor = UiKit.BG
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
             val controller = WindowInsetsControllerCompat(window, window.decorView)
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = !UiKit.darkMode
+            controller.isAppearanceLightStatusBars = lightStatusBar
+            controller.isAppearanceLightNavigationBars = lightNavBar
         } catch (_: Exception) {
         }
+    }
+
+    private fun toggleTheme() {
+        UiKit.darkMode = !UiKit.darkMode
+        api.darkMode = UiKit.darkMode
+        val targetMode =
+            if (UiKit.darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        AppCompatDelegate.setDefaultNightMode(targetMode)
     }
 
     override fun onResume() {
         super.onResume()
+        registerNfcReceiver()
         enableNfcReader()
+        currentScreen?.onResume()
+        currentScreen?.onNfcStatusChanged()
     }
 
     override fun onPause() {
         super.onPause()
+        unregisterNfcReceiver()
         try {
             nfcAdapter?.disableReaderMode(this)
         } catch (_: Exception) {
         }
+        releaseToneGenerator()
+        currentScreen?.onPause()
     }
 
     override fun onDestroy() {
+        dismissTrackedOverlays()
+        releaseToneGenerator()
         currentScreen?.onDestroy()
         currentScreen = null
         nfcHandler = null
-        qrCallback = null
         continuousQrClosedCallback = null
         pendingCameraAction = null
+        qrLaunchInFlight = false
         if (!isChangingConfigurations) {
             api.onUnauthorized = null
             KeepAliveService.stop(this)
@@ -199,10 +270,80 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         super.onDestroy()
     }
 
+    private fun registerNfcReceiver() {
+        if (nfcReceiverRegistered || nfcAdapter == null) return
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                nfcStateReceiver,
+                IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            nfcReceiverRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterNfcReceiver() {
+        if (!nfcReceiverRegistered) return
+        try {
+            unregisterReceiver(nfcStateReceiver)
+        } catch (_: Exception) {
+        }
+        nfcReceiverRegistered = false
+    }
+
+    private fun trackDialog(dlg: AlertDialog) {
+        activeDialogs.add(dlg)
+        dlg.setOnDismissListener { activeDialogs.remove(dlg) }
+    }
+
+    private fun dismissTrackedOverlays() {
+        try {
+            activePopup?.dismiss()
+        } catch (_: Exception) {
+        }
+        activePopup = null
+        val snapshot = activeDialogs.toList()
+        activeDialogs.clear()
+        for (d in snapshot) {
+            try {
+                if (d.isShowing) d.dismiss()
+            } catch (_: Exception) {
+            }
+        }
+        changePasswordDialogShowing = false
+    }
+
     override fun runOnUiAlive(block: () -> Unit) {
         api.onUi {
             if (!isFinishing && !isDestroyed) {
                 block()
+            }
+        }
+    }
+
+    override fun toast(message: String) {
+        UiKit.toast(this, message)
+    }
+
+    override fun nfcStatus(): NfcStatus {
+        val adapter = nfcAdapter ?: return NfcStatus.UNSUPPORTED
+        return try {
+            if (adapter.isEnabled) NfcStatus.READY else NfcStatus.DISABLED
+        } catch (_: Exception) {
+            NfcStatus.UNSUPPORTED
+        }
+    }
+
+    override fun openNfcSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Exception) {
+                toast("Không thể mở Cài đặt NFC")
             }
         }
     }
@@ -226,27 +367,30 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
     }
 
     override fun onTagDiscovered(tag: Tag?) {
+        if (changePasswordDialogShowing || api.session?.mustChangePassword == true) return
+        val handler = nfcHandler ?: return
         val rawId = tag?.id ?: return
         if (rawId.isEmpty()) return
+
         // NfcV (ISO 15693) returns 8-byte UID in LSB-first order (ending with 0xE0) on Android;
-        // reverse to MSB-first (starting with 0xE0) to match ACR1252U PC/SC output.
-        val isNfcV = tag.techList.any { it.contains("NfcV", ignoreCase = true) }
-        val normalizedBytes = if (
-            rawId.size == 8 &&
-            (isNfcV || rawId[7] == 0xE0.toByte()) &&
-            rawId[0] != 0xE0.toByte()
-        ) {
+        // reverse strictly for NfcV to MSB-first to match ACR1252U PC/SC output without corrupting NfcF IDm.
+        val isNfcV = tag.techList?.any { it == NfcV::class.java.name } == true
+        val normalizedBytes = if (isNfcV && rawId.size == 8 && rawId[7] == 0xE0.toByte()) {
             rawId.reversedArray()
         } else {
             rawId
         }
-        val uid = normalizedBytes.joinToString("") { "%02X".format(it) }
-        val now = System.currentTimeMillis()
-        if (uid == lastNfcUid && now - lastNfcTime < 1500L) return
-        lastNfcUid = uid
-        lastNfcTime = now
+        val uid = normalizedBytes.joinToString("") { "%02X".format(Locale.US, it) }
+        val now = SystemClock.elapsedRealtime()
+        synchronized(nfcLock) {
+            if (uid == lastNfcUid && now - lastNfcTime < 350L) return
+            lastNfcUid = uid
+            lastNfcTime = now
+        }
         runOnUiAlive {
-            nfcHandler?.invoke(uid)
+            if (!changePasswordDialogShowing && api.session?.mustChangePassword != true) {
+                handler.invoke(uid)
+            }
         }
     }
 
@@ -263,13 +407,6 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         }
     }
 
-    override fun launchQrScanner(onResult: (String) -> Unit) {
-        ensureCameraAndRun {
-            qrCallback = onResult
-            qrLauncher.launch(Intent(this, QrScannerActivity::class.java))
-        }
-    }
-
     override fun launchContinuousQrScanner(
         sessionId: String,
         roundId: String?,
@@ -277,6 +414,8 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         roundName: String,
         onClosed: (Int) -> Unit
     ) {
+        if (qrLaunchInFlight) return
+        qrLaunchInFlight = true
         ensureCameraAndRun {
             continuousQrClosedCallback = onClosed
             val intent = Intent(this, QrScannerActivity::class.java).apply {
@@ -285,53 +424,109 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
                 putExtra("sessionName", sessionName)
                 putExtra("roundName", roundName)
             }
-            continuousQrLauncher.launch(intent)
+            try {
+                continuousQrLauncher.launch(intent)
+            } catch (_: Exception) {
+                qrLaunchInFlight = false
+                continuousQrClosedCallback = null
+                toast("Không thể mở Camera quét mã QR")
+            }
         }
     }
 
     override fun vibrate(success: Boolean) {
         try {
-            @Suppress("DEPRECATION")
-            val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-            val ms = if (success) 70L else 220L
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                v.vibrate(ms)
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (success) {
+                        vibrator.vibrate(VibrationEffect.createOneShot(70L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    } else {
+                        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0L, 120L, 60L, 120L), -1))
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (success) vibrator.vibrate(70L) else vibrator.vibrate(longArrayOf(0L, 120L, 60L, 120L), -1)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        playFeedbackTone(success)
+    }
+
+    private fun playFeedbackTone(success: Boolean) {
+        try {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+            synchronized(toneLock) {
+                if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+                val tg = toneGenerator ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65).also {
+                    toneGenerator = it
+                }
+                tg.stopTone()
+                if (success) {
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+                } else {
+                    tg.startTone(ToneGenerator.TONE_PROP_NACK, 180)
+                }
             }
         } catch (_: Exception) {
         }
     }
 
-    override fun onLoggedOut() {
+    private fun releaseToneGenerator() {
+        synchronized(toneLock) {
+            try {
+                toneGenerator?.release()
+            } catch (_: Exception) {
+            }
+            toneGenerator = null
+        }
+    }
+
+    private fun handleLoggedOutUi(initialError: String? = null) {
+        dismissTrackedOverlays()
         KeepAliveService.stop(this)
         currentScreen?.onDestroy()
         currentScreen = null
-        currentRoute = null
         nfcHandler = null
-        mustChangeDialogShowing = false
-        buildLoginScreen()
+        continuousQrClosedCallback = null
+        pendingCameraAction = null
+        qrLaunchInFlight = false
+        contentContainer = null
+        buildLoginScreen(initialError = initialError)
     }
 
-    override fun refreshSessionHeader() {
-        val s = api.session
-        drawerNameTv?.text = s?.fullName ?: ""
-        val sub = buildString {
-            append("@${s?.username ?: ""}")
-            if (!s?.position.isNullOrBlank()) append(" • ${s?.position}")
-        }
-        drawerUserTv?.text = sub
+    private fun performLogout() {
+        if (isLoggingOut) return
+        isLoggingOut = true
+        api.logout()
+        handleLoggedOutUi()
+        isLoggingOut = false
     }
 
     private fun showSplashLoading() {
+        applySystemBars(lightStatusBar = false, lightNavBar = false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(UiKit.NAVY)
-            addView(UiKit.titleText(this@MainActivity, "HCMUE", 26f, UiKit.WHITE))
-            addView(UiKit.spacer(this@MainActivity, 6))
-            addView(UiKit.bodyText(this@MainActivity, "Quản lý Hoạt động Sinh viên", 14f, UiKit.ON_NAVY_SUBTEXT))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                layoutParams = LinearLayout.LayoutParams(
+                    UiKit.dp(this@MainActivity, 64),
+                    UiKit.dp(this@MainActivity, 64)
+                ).apply { bottomMargin = UiKit.dp(this@MainActivity, 12) }
+            })
+            addView(UiKit.titleText(this@MainActivity, "Điểm danh HCMUE", 22f, UiKit.WHITE))
+            addView(UiKit.spacer(this@MainActivity, 4))
+            addView(UiKit.bodyText(this@MainActivity, "Trường Đại học Sư phạm TP.HCM", 13.5f, UiKit.ON_NAVY_SUBTEXT))
             addView(UiKit.spacer(this@MainActivity, 14))
             addView(UiKit.mutedText(this@MainActivity, "Đang kiểm tra phiên đăng nhập...", 12.5f).apply {
                 setTextColor(Color.parseColor("#CBD5E1"))
@@ -340,94 +535,168 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         setContentView(root)
     }
 
-    private fun buildLoginScreen() {
+    private fun boldLabelLine(label: String, value: String): TextView {
+        val sb = SpannableStringBuilder().apply {
+            append(label)
+            setSpan(StyleSpan(Typeface.BOLD), 0, label.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(" ")
+            append(value)
+        }
+        return TextView(this).apply {
+            text = sb
+            textSize = 12.5f
+            setTextColor(UiKit.SLATE_900)
+            setPadding(0, UiKit.dp(this@MainActivity, 2), 0, 0)
+        }
+    }
+
+    private fun buildLoginScreen(initialError: String? = null) {
+        applySystemBars(lightStatusBar = !UiKit.darkMode)
         val scroll = ScrollView(this).apply {
             setBackgroundColor(UiKit.BG)
             isFillViewport = true
+            clipToPadding = false
         }
-        val root = LinearLayout(this).apply {
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            val p = UiKit.dp(this@MainActivity, 24)
-            setPadding(p, p, p, p)
+            val px = UiKit.dp(this@MainActivity, 20)
+            val py = UiKit.dp(this@MainActivity, 14)
+            setPadding(px, py, px, py)
         }
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
 
-        val brandCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = UiKit.roundedBg(UiKit.NAVY, 18, this@MainActivity)
-            val p = UiKit.dp(this@MainActivity, 20)
-            setPadding(p, p, p, p)
+        // Top right theme toggle button
+        val topActionRow = UiKit.hRow(this, Gravity.END).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = UiKit.dp(this@MainActivity, 16) }
+            ).apply { bottomMargin = UiKit.dp(this@MainActivity, 10) }
+        }
+        topActionRow.addView(
+            UiKit.outlineBtn(
+                this,
+                if (UiKit.darkMode) "☀ Sáng" else "☾ Tối",
+                UiKit.ACCENT_TEXT,
+                UiKit.SLATE_200
+            ) { toggleTheme() }
+        )
+        outer.addView(topActionRow)
+
+        val centerBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        val card = UiKit.card(this, 20)
+        val headerBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = UiKit.dp(this@MainActivity, 14) }
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(R.mipmap.ic_launcher)
-                layoutParams = LinearLayout.LayoutParams(UiKit.dp(this@MainActivity, 56), UiKit.dp(this@MainActivity, 56)).apply {
-                    bottomMargin = UiKit.dp(this@MainActivity, 8)
-                }
+                layoutParams = LinearLayout.LayoutParams(
+                    UiKit.dp(this@MainActivity, 64),
+                    UiKit.dp(this@MainActivity, 64)
+                ).apply { bottomMargin = UiKit.dp(this@MainActivity, 10) }
             })
-            addView(UiKit.titleText(this@MainActivity, "HCMUE", 22f, UiKit.WHITE))
-            addView(UiKit.bodyText(this@MainActivity, "Quản lý Hoạt động Sinh viên", 13.5f, UiKit.ON_NAVY_SUBTEXT))
-            addView(UiKit.mutedText(this@MainActivity, "Phiên bản Native Android v${api.appVersion}", 11.5f).apply {
-                setTextColor(Color.parseColor("#CBD5E1"))
-            })
+            addView(UiKit.titleText(this@MainActivity, "Điểm danh HCMUE", 20f, UiKit.ACCENT_TEXT))
+            addView(UiKit.spacer(this@MainActivity, 2))
+            addView(UiKit.mutedText(this@MainActivity, "Trường Đại học Sư phạm TP.HCM", 13f))
         }
-        root.addView(brandCard)
-
-        val formCard = UiKit.card(this, 18)
-        formCard.addView(UiKit.titleText(this, "Đăng nhập hệ thống", 16f))
-        formCard.addView(UiKit.mutedText(this, "Hỗ trợ cả tài khoản Quản trị viên, Cán bộ và Sinh viên (MSSV)"))
-        formCard.addView(UiKit.spacer(this, 12))
+        card.addView(headerBox)
+        card.addView(UiKit.divider(this))
+        card.addView(UiKit.spacer(this, 6))
 
         val userIn = UiKit.input(this, "Tên đăng nhập / MSSV", api.savedUsername).apply {
             imeOptions = EditorInfo.IME_ACTION_NEXT
             setSingleLine(true)
         }
-        val passIn = UiKit.input(this, "Mật khẩu", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).apply {
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            setSingleLine(true)
+        val (passWrap, passIn) = UiKit.passwordInput(this, "Mật khẩu")
+        passIn.imeOptions = EditorInfo.IME_ACTION_DONE
+
+        val errorBanner = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(UiKit.ROSE)
+            background = UiKit.roundedBg(UiKit.ROSE_BG, 10, this@MainActivity, UiKit.ROSE, 1)
+            setPadding(
+                UiKit.dp(this@MainActivity, 12),
+                UiKit.dp(this@MainActivity, 9),
+                UiKit.dp(this@MainActivity, 12),
+                UiKit.dp(this@MainActivity, 9)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = UiKit.dp(this@MainActivity, 2)
+                bottomMargin = UiKit.dp(this@MainActivity, 10)
+            }
+            if (!initialError.isNullOrBlank()) {
+                text = initialError
+                visibility = View.VISIBLE
+            } else {
+                visibility = View.GONE
+            }
         }
-        val statusTv = UiKit.mutedText(this, "", 12.5f).apply { setTextColor(UiKit.ROSE) }
 
-        formCard.addView(userIn)
-        formCard.addView(passIn)
-        formCard.addView(statusTv)
-        formCard.addView(UiKit.spacer(this, 8))
+        fun showError(msg: String?) {
+            if (msg.isNullOrBlank()) {
+                errorBanner.text = ""
+                errorBanner.visibility = View.GONE
+            } else {
+                errorBanner.text = msg
+                errorBanner.visibility = View.VISIBLE
+            }
+        }
 
-        lateinit var loginBtn: android.widget.Button
+        card.addView(userIn)
+        card.addView(passWrap)
+        card.addView(errorBanner)
+
+        lateinit var loginBtn: Button
         fun performLogin() {
             if (!loginBtn.isEnabled) return
             val u = userIn.text.toString().trim()
             val p = passIn.text.toString()
             if (u.isEmpty() || p.isEmpty()) {
-                statusTv.setTextColor(UiKit.ROSE)
-                statusTv.text = "Vui lòng nhập đầy đủ tài khoản và mật khẩu"
+                showError("Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu")
                 return
             }
+            showError(null)
             loginBtn.isEnabled = false
             loginBtn.alpha = 0.6f
             loginBtn.text = "Đang đăng nhập..."
-            statusTv.setTextColor(UiKit.SLATE_500)
-            statusTv.text = "Đang xác thực..."
+
             api.runAsync {
                 val (sess, msg) = api.loginUnified(u, p)
                 runOnUiAlive {
                     if (sess != null) {
-                        UiKit.toast(this, "Xin chào ${sess.fullName}")
+                        toast("Xin chào ${sess.fullName}")
                         buildMainShell()
                     } else {
                         loginBtn.isEnabled = true
                         loginBtn.alpha = 1.0f
                         loginBtn.text = "Đăng nhập"
-                        statusTv.setTextColor(UiKit.ROSE)
-                        statusTv.text = msg
+                        showError(msg)
+                        if (msg == ApiClient.NO_ATTENDANCE_PERM_MSG) {
+                            toast(msg)
+                        }
                     }
                 }
             }
@@ -437,7 +706,7 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            ).apply { topMargin = UiKit.dp(this@MainActivity, 2) }
         }
         passIn.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -447,147 +716,145 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
                 false
             }
         }
-        formCard.addView(loginBtn)
-        root.addView(formCard)
+        card.addView(loginBtn)
 
-        scroll.addView(root)
-        setContentView(scroll)
-    }
-
-    private fun allowedRoutes(): List<NavRoute> {
-        val s = api.session ?: return emptyList()
-        val list = mutableListOf<NavRoute>()
-        if (s.isSuperAdmin) {
-            list.add(NavRoute.DASHBOARD)
-        }
-        if (s.canViewStudentDirectory) {
-            list.add(NavRoute.STUDENTS)
-        }
-        if (s.isRealAdmin && (s.isSuperAdmin || s.canManageAttendance)) {
-            list.add(NavRoute.RFID_HISTORY)
-        }
-        if (s.isSuperAdmin || s.canManageAttendance) {
-            list.add(NavRoute.ATTENDANCE)
-        }
-        if (s.isSuperAdmin || s.canCreateActivity || s.canManageVolunteer) {
-            list.add(NavRoute.ACTIVITIES)
-        }
-        if (s.isSuperAdmin || s.canManageVolunteer) {
-            list.add(NavRoute.VOLUNTEER_RESULTS)
-        }
-        if (!s.isSuperAdmin) {
-            list.add(NavRoute.PORTAL)
-            if (s.isStudent && api.volunteerLookupEnabled) {
-                list.add(NavRoute.VOLUNTEER_LOOKUP)
-            }
-        }
-        if (s.canBookRoom || s.canManageRooms) {
-            list.add(NavRoute.ROOMS)
-        }
-        if (s.isSuperAdmin) {
-            list.add(NavRoute.DEVICES)
-            list.add(NavRoute.AUDIT_LOGS)
-            list.add(NavRoute.ACCOUNTS)
-        }
-        list.add(NavRoute.SETTINGS)
-        return list
-    }
-
-    private fun homeRoute(): NavRoute? {
-        val allowed = allowedRoutes()
-        if (allowed.isEmpty()) return null
-        val s = api.session ?: return allowed.first()
-        if (s.isSuperAdmin && NavRoute.DASHBOARD in allowed) {
-            return NavRoute.DASHBOARD
-        }
-        if (s.isRealAdmin && !s.isSuperAdmin) {
-            val staffPriority = listOf(
-                NavRoute.ATTENDANCE,
-                NavRoute.ACTIVITIES,
-                NavRoute.STUDENTS,
-                NavRoute.VOLUNTEER_RESULTS,
-                NavRoute.ROOMS,
-                NavRoute.PORTAL,
-            )
-            return staffPriority.firstOrNull { it in allowed } ?: allowed.first()
-        }
-        return if (NavRoute.PORTAL in allowed) NavRoute.PORTAL else allowed.first()
-    }
-
-    private fun buildMainShell(initialRoute: NavRoute? = null) {
-        val drawer = DrawerLayout(this)
-        drawerLayout = drawer
-
-        // Main column (Top Bar + Screen Container)
-        val mainCol = LinearLayout(this).apply {
+        // Compact student first-login info card directly below Login button (verbatim copy)
+        val guideCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = DrawerLayout.LayoutParams(
+            background = UiKit.roundedBg(UiKit.SKY_BG, 12, this@MainActivity, UiKit.SKY_BORDER, 1)
+            setPadding(
+                UiKit.dp(this@MainActivity, 13),
+                UiKit.dp(this@MainActivity, 11),
+                UiKit.dp(this@MainActivity, 13),
+                UiKit.dp(this@MainActivity, 11)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = UiKit.dp(this@MainActivity, 12) }
+            addView(UiKit.titleText(this@MainActivity, "Đối với sinh viên đăng nhập lần đầu", 12.5f, UiKit.ACCENT_TEXT))
+            addView(UiKit.spacer(this@MainActivity, 4))
+            addView(boldLabelLine("Tên đăng nhập:", "Mã số sinh viên"))
+            addView(boldLabelLine("Mật khẩu:", "Mã số sinh viên"))
+        }
+        card.addView(guideCard)
+
+        centerBox.addView(card)
+        centerBox.addView(
+            UiKit.mutedText(this, "Phiên bản v${api.appVersion}", 11.5f).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = UiKit.dp(this@MainActivity, 4) }
+            }
+        )
+        outer.addView(centerBox)
+        scroll.addView(outer)
+        setContentView(scroll)
+        ViewCompat.requestApplyInsets(scroll)
+    }
+
+    private fun mountAttendanceScreen() {
+        val container = contentContainer ?: return
+        currentScreen?.onDestroy()
+        currentScreen = null
+        setNfcHandler(null)
+        container.removeAllViews()
+        val screen = AttendanceScreen(this)
+        currentScreen = screen
+        container.addView(screen.buildView())
+    }
+
+    private fun buildMainShell() {
+        applySystemBars(lightStatusBar = false)
+        dismissTrackedOverlays()
+        currentScreen?.onDestroy()
+        currentScreen = null
+        setNfcHandler(null)
+
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !notifRequested &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifRequested = true
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(UiKit.BG)
+            layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(UiKit.BG)
         }
 
+        // Sleek Attendance Top App Bar (zero navigation drawer, zero hamburger icon)
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(UiKit.NAVY)
-            val px = UiKit.dp(this@MainActivity, 12)
-            val py = UiKit.dp(this@MainActivity, 12)
+            val px = UiKit.dp(this@MainActivity, 14)
+            val py = UiKit.dp(this@MainActivity, 8)
             setPadding(px, py, px, py)
         }
-        val menuBtn = TextView(this).apply {
-            text = "☰"
-            textSize = 22f
-            setTextColor(UiKit.WHITE)
-            setPadding(UiKit.dp(this@MainActivity, 6), 0, UiKit.dp(this@MainActivity, 14), 0)
-            setOnClickListener { drawer.openDrawer(GravityCompat.START) }
-        }
-        val titleTv = TextView(this).apply {
-            text = "HCMUE"
-            textSize = 16.5f
-            setTextColor(UiKit.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            setSingleLine(true)
+
+        topBar.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            layoutParams = LinearLayout.LayoutParams(
+                UiKit.dp(this@MainActivity, 34),
+                UiKit.dp(this@MainActivity, 34)
+            ).apply { marginEnd = UiKit.dp(this@MainActivity, 10) }
+        })
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        toolbarTitle = titleTv
+        titleCol.addView(UiKit.titleText(this, "Điểm danh", 16.5f, UiKit.WHITE).apply {
+            setSingleLine(true)
+        })
+        titleCol.addView(TextView(this).apply {
+            text = api.session?.fullName ?: ""
+            textSize = 12f
+            setTextColor(UiKit.ON_NAVY_SUBTEXT)
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        topBar.addView(titleCol)
 
-        topBar.addView(menuBtn)
-        topBar.addView(titleTv)
-
-        if (api.session?.canViewStudentDirectory == true) {
-            val searchBtn = TextView(this).apply {
-                text = "🔍"
-                textSize = 17f
-                setTextColor(UiKit.WHITE)
-                setPadding(UiKit.dp(this@MainActivity, 10), UiKit.dp(this@MainActivity, 2), UiKit.dp(this@MainActivity, 6), UiKit.dp(this@MainActivity, 2))
-                setOnClickListener { showGlobalStudentSearchDialog() }
-            }
-            topBar.addView(searchBtn)
-        }
+        val rippleRes = UiKit.rippleBorderlessRes(this)
+        val iconSize = UiKit.dp(this, 48)
 
         val themeBtn = TextView(this).apply {
             text = if (UiKit.darkMode) "☀" else "☾"
             textSize = 19f
+            gravity = Gravity.CENTER
+            contentDescription = "Chuyển giao diện Sáng / Tối"
             setTextColor(UiKit.WHITE)
-            setPadding(UiKit.dp(this@MainActivity, 10), 0, UiKit.dp(this@MainActivity, 6), 0)
-            setOnClickListener {
-                UiKit.darkMode = !UiKit.darkMode
-                api.darkMode = UiKit.darkMode
-                val targetMode = if (UiKit.darkMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-                val cur = currentRoute
-                applySystemBars()
-                delegate.localNightMode = targetMode
-                AppCompatDelegate.setDefaultNightMode(targetMode)
-                val recreated = delegate.applyDayNight()
-                if (!recreated) {
-                    buildMainShell(initialRoute = cur)
-                }
+            if (rippleRes != 0) setBackgroundResource(rippleRes)
+            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+                marginEnd = UiKit.dp(this@MainActivity, 4)
             }
+            setOnClickListener { toggleTheme() }
         }
         topBar.addView(themeBtn)
-        mainCol.addView(topBar)
+
+        val overflowBtn = TextView(this).apply {
+            text = "⋮"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            contentDescription = "Tùy chọn tài khoản"
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(UiKit.WHITE)
+            if (rippleRes != 0) setBackgroundResource(rippleRes)
+            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+            setOnClickListener { anchor -> showOverflowMenu(anchor) }
+        }
+        topBar.addView(overflowBtn)
+        root.addView(topBar)
 
         val container = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -597,324 +864,188 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
             )
         }
         contentContainer = container
-        mainCol.addView(container)
-        drawer.addView(mainCol)
+        root.addView(container)
 
-        // Drawer Side Panel
-        val drawerScroll = ScrollView(this).apply {
-            setBackgroundColor(UiKit.SURFACE)
-            layoutParams = DrawerLayout.LayoutParams(
-                UiKit.dp(this@MainActivity, 286),
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                GravityCompat.START
-            )
-        }
-        val drawerCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        val s = api.session
-        val drawerHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(UiKit.NAVY)
-            val p = UiKit.dp(this@MainActivity, 18)
-            setPadding(p, UiKit.dp(this@MainActivity, 24), p, p)
-            val brandRow = UiKit.hRow(this@MainActivity)
-            brandRow.addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.mipmap.ic_launcher)
-                layoutParams = LinearLayout.LayoutParams(UiKit.dp(this@MainActivity, 38), UiKit.dp(this@MainActivity, 38)).apply {
-                    marginEnd = UiKit.dp(this@MainActivity, 10)
-                }
-            })
-            val brandTexts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            brandTexts.addView(UiKit.titleText(this@MainActivity, "HCMUE", 17f, UiKit.WHITE))
-            brandTexts.addView(UiKit.mutedText(this@MainActivity, "Quản lý Hoạt động Sinh viên", 11f).apply {
-                setTextColor(UiKit.ON_NAVY_SUBTEXT)
-            })
-            brandRow.addView(brandTexts)
-            addView(brandRow)
-            addView(UiKit.spacer(this@MainActivity, 12))
-            val nameTv = UiKit.titleText(this@MainActivity, s?.fullName ?: "", 14f, UiKit.WHITE)
-            drawerNameTv = nameTv
-            addView(nameTv)
-            val subText = buildString {
-                append("@${s?.username ?: ""}")
-                if (!s?.position.isNullOrBlank()) append(" • ${s?.position}")
-            }
-            val userTv = UiKit.mutedText(this@MainActivity, subText, 12f).apply {
-                setTextColor(Color.parseColor("#CBD5E1"))
-            }
-            drawerUserTv = userTv
-            addView(userTv)
-        }
-        drawerCol.addView(drawerHeader)
-
-        val menuList = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = UiKit.dp(this@MainActivity, 10)
-            setPadding(p, p, p, p)
-        }
-        drawerMenuBox = menuList
-        drawerCol.addView(menuList)
-        drawerScroll.addView(drawerCol)
-        drawer.addView(drawerScroll)
-
-        // Apply edge-to-edge / system bar & IME insets cleanly
-        val baseTopBarPad = UiKit.dp(this, 12)
-        val baseHeaderPad = UiKit.dp(this, 18)
-        val baseHeaderTop = UiKit.dp(this, 24)
-        ViewCompat.setOnApplyWindowInsetsListener(drawer) { _, insets ->
-            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        val baseTopX = UiKit.dp(this, 14)
+        val baseTopY = UiKit.dp(this, 8)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomPad = maxOf(sysBars.bottom, ime.bottom)
-            topBar.setPadding(baseTopBarPad + sysBars.left, baseTopBarPad + sysBars.top, baseTopBarPad + sysBars.right, baseTopBarPad)
-            drawerHeader.setPadding(baseHeaderPad + sysBars.left, baseHeaderTop + sysBars.top, baseHeaderPad, baseHeaderPad)
+            topBar.setPadding(baseTopX + sysBars.left, baseTopY + sysBars.top, baseTopX + sysBars.right, baseTopY)
             container.setPadding(sysBars.left, 0, sysBars.right, bottomPad)
-            menuList.setPadding(UiKit.dp(this, 10), UiKit.dp(this, 10), UiKit.dp(this, 10), UiKit.dp(this, 10) + sysBars.bottom)
             insets
         }
 
-        setContentView(drawer)
-
-        val routes = allowedRoutes()
-        val target = if (initialRoute != null && initialRoute in routes) initialRoute else homeRoute()
-        if (target != null) {
-            navigateTo(target)
-        }
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
 
         if (api.session?.mustChangePassword == true) {
-            showMustChangePasswordModal()
+            // Defer mounting AttendanceScreen until mandatory first-login password change completes
+            val lockBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                val p = UiKit.dp(this@MainActivity, 24)
+                setPadding(p, p, p, p)
+                addView(UiKit.titleText(this@MainActivity, "Yêu cầu đổi mật khẩu lần đầu", 16f))
+                addView(UiKit.spacer(this@MainActivity, 6))
+                addView(UiKit.mutedText(this@MainActivity, "Vui lòng đổi mật khẩu mặc định trước khi bắt đầu điểm danh.", 13f).apply {
+                    gravity = Gravity.CENTER
+                })
+                addView(UiKit.spacer(this@MainActivity, 14))
+                addView(UiKit.primaryBtn(this@MainActivity, "Đổi mật khẩu ngay") {
+                    showChangePasswordDialog(forced = true)
+                })
+            }
+            container.addView(lockBox)
+            showChangePasswordDialog(forced = true)
+        } else {
+            mountAttendanceScreen()
         }
 
         if (!updateChecked) {
             updateChecked = true
-            AppUpdater(this).checkForUpdate(silent = true)
+            AppUpdater.checkForUpdates(this, api, silent = true)
         }
     }
 
-    private fun showGlobalStudentSearchDialog() {
-        val searchIn = UiKit.input(this, "Nhập MSSV, họ tên, CCCD, RFID...").apply {
-            setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
+    private fun showOverflowMenu(anchor: View) {
+        try {
+            activePopup?.dismiss()
+        } catch (_: Exception) {
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(this@MainActivity, 18), UiKit.dp(this@MainActivity, 10), UiKit.dp(this@MainActivity, 18), 0)
-            addView(searchIn)
+        val popup = PopupMenu(this, anchor)
+        activePopup = popup
+        popup.menu.add(0, 1, 0, "Đổi mật khẩu")
+        popup.menu.add(0, 2, 1, "Kiểm tra cập nhật (v${api.appVersion})")
+        popup.menu.add(0, 3, 2, "Đăng xuất")
+        popup.setOnDismissListener {
+            if (activePopup === popup) activePopup = null
         }
-        val dlg = UiKit.dialogBuilder(this)
-            .setTitle("Tìm kiếm sinh viên toàn trường")
-            .setView(box)
-            .setPositiveButton("Tìm kiếm") { _, _ ->
-                val q = searchIn.text.toString().trim()
-                navigateTo(NavRoute.STUDENTS, initialQuery = q)
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    showChangePasswordDialog(forced = false)
+                    true
+                }
+                2 -> {
+                    AppUpdater.checkForUpdates(this, api, silent = false)
+                    true
+                }
+                3 -> {
+                    performLogout()
+                    true
+                }
+                else -> false
             }
-            .setNegativeButton("Đóng", null)
-            .create()
-        searchIn.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                val q = searchIn.text.toString().trim()
-                dlg.dismiss()
-                navigateTo(NavRoute.STUDENTS, initialQuery = q)
-                true
-            } else {
-                false
-            }
         }
-        dlg.show()
+        popup.show()
     }
 
-    private fun showMustChangePasswordModal() {
-        if (mustChangeDialogShowing) return
+    private fun showChangePasswordDialog(forced: Boolean) {
+        if (changePasswordDialogShowing) return
         val sess = api.session ?: return
-        mustChangeDialogShowing = true
-        val isPureStudent = sess.isStudent && !sess.isDelegatedStudent
-        val minLen = if (isPureStudent) 6 else 8
+        changePasswordDialogShowing = true
 
-        val curIn = UiKit.input(this, "Mật khẩu hiện tại", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val newIn = UiKit.input(this, "Mật khẩu mới (tối thiểu $minLen ký tự)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val confIn = UiKit.input(this, "Xác nhận mật khẩu mới", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        val errTv = UiKit.mutedText(this, "", 12f).apply { setTextColor(UiKit.ROSE) }
+        val (curWrap, curIn) = UiKit.passwordInput(this, "Mật khẩu hiện tại")
+        val (newWrap, newIn) = UiKit.passwordInput(this, "Mật khẩu mới (tối thiểu 8 ký tự)")
+        val (confWrap, confIn) = UiKit.passwordInput(this, "Xác nhận mật khẩu mới")
+        val errTv = UiKit.mutedText(this, "", 12.5f).apply {
+            setTextColor(UiKit.ROSE)
+            visibility = View.GONE
+        }
 
-        val box = LinearLayout(this).apply {
+        val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(UiKit.dp(this@MainActivity, 20), UiKit.dp(this@MainActivity, 10), UiKit.dp(this@MainActivity, 20), 0)
-            addView(UiKit.bodyText(this@MainActivity, "Tài khoản ${sess.fullName} (${sess.username}) đang sử dụng mật khẩu mặc định. Vui lòng đổi mật khẩu để tiếp tục sử dụng.", 12.5f))
-            addView(UiKit.spacer(this@MainActivity, 10))
-            addView(curIn); addView(newIn); addView(confIn); addView(errTv)
+            if (forced) {
+                addView(
+                    UiKit.bodyText(
+                        this@MainActivity,
+                        "Tài khoản ${sess.fullName} (${sess.username}) đang sử dụng mật khẩu mặc định. Vui lòng đổi mật khẩu mới để tiếp tục sử dụng.",
+                        12.5f
+                    )
+                )
+                addView(UiKit.spacer(this@MainActivity, 10))
+            }
+            addView(curWrap)
+            addView(newWrap)
+            addView(confWrap)
+            addView(errTv)
+        }
+        val scrollBox = ScrollView(this).apply { addView(inner) }
+
+        val builder = UiKit.dialogBuilder(this)
+            .setTitle(if (forced) "Yêu cầu đổi mật khẩu lần đầu" else "Đổi mật khẩu")
+            .setView(scrollBox)
+            .setCancelable(!forced)
+            .setPositiveButton("Đổi mật khẩu", null)
+
+        if (forced) {
+            builder.setNegativeButton("Đăng xuất") { _, _ ->
+                changePasswordDialogShowing = false
+                performLogout()
+            }
+        } else {
+            builder.setNegativeButton("Hủy", null)
         }
 
-        val dlg = UiKit.dialogBuilder(this)
-            .setTitle("Yêu cầu đổi mật khẩu lần đầu")
-            .setView(box)
-            .setCancelable(false)
-            .setPositiveButton("Đổi mật khẩu", null)
-            .setNegativeButton("Đăng xuất") { _, _ ->
-                mustChangeDialogShowing = false
-                api.runAsync {
-                    api.logout()
-                    runOnUiAlive { onLoggedOut() }
-                }
-            }
-            .create()
+        val dlg = builder.create()
+        trackDialog(dlg)
+        dlg.setOnDismissListener {
+            activeDialogs.remove(dlg)
+            changePasswordDialogShowing = false
+        }
         dlg.show()
 
-        val posBtn = dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+        val posBtn = dlg.getButton(AlertDialog.BUTTON_POSITIVE)
         posBtn.setOnClickListener {
             val cur = curIn.text.toString()
             val nw = newIn.text.toString()
             val cf = confIn.text.toString()
             if (cur.isBlank()) {
+                errTv.setTextColor(UiKit.ROSE)
                 errTv.text = "Vui lòng nhập mật khẩu hiện tại"
+                errTv.visibility = View.VISIBLE
                 return@setOnClickListener
             }
-            if (nw.length < minLen) {
-                errTv.text = "Mật khẩu mới phải có ít nhất $minLen ký tự"
+            if (nw.trim().length < 8) {
+                errTv.setTextColor(UiKit.ROSE)
+                errTv.text = "Mật khẩu mới phải có ít nhất 8 ký tự (không tính khoảng trắng thừa)"
+                errTv.visibility = View.VISIBLE
                 return@setOnClickListener
             }
             if (nw != cf) {
+                errTv.setTextColor(UiKit.ROSE)
                 errTv.text = "Xác nhận mật khẩu không khớp"
+                errTv.visibility = View.VISIBLE
                 return@setOnClickListener
             }
             posBtn.isEnabled = false
             errTv.setTextColor(UiKit.SLATE_500)
             errTv.text = "Đang cập nhật..."
-            val path = if (isPureStudent) "/auth/student/change-password" else "/auth/change-password"
+            errTv.visibility = View.VISIBLE
             api.runAsync {
-                val r = api.post(path, JSONObject().put("currentPassword", cur).put("newPassword", nw))
-                if (r.ok) {
-                    api.restoreSession()
-                }
+                val r = api.changePassword(cur, nw.trim())
                 runOnUiAlive {
                     if (r.ok) {
-                        mustChangeDialogShowing = false
-                        dlg.dismiss()
-                        UiKit.toast(this, r.message)
+                        changePasswordDialogShowing = false
+                        try {
+                            if (dlg.isShowing) dlg.dismiss()
+                        } catch (_: Exception) {
+                        }
+                        toast(r.message)
+                        if (forced && currentScreen == null) {
+                            mountAttendanceScreen()
+                        }
                     } else {
                         posBtn.isEnabled = true
                         errTv.setTextColor(UiKit.ROSE)
                         errTv.text = r.message
+                        errTv.visibility = View.VISIBLE
                     }
                 }
             }
         }
-    }
-
-    private fun refreshDrawerMenu() {
-        val box = drawerMenuBox ?: return
-        box.removeAllViews()
-        val s = api.session
-        val isSuper = s?.isSuperAdmin == true
-        val allowed = allowedRoutes().toSet()
-
-        val groups = mutableListOf(
-            "TỔNG QUAN" to listOf(NavRoute.DASHBOARD to NavRoute.DASHBOARD.title),
-            "SINH VIÊN" to listOf(
-                NavRoute.STUDENTS to NavRoute.STUDENTS.title,
-                NavRoute.RFID_HISTORY to NavRoute.RFID_HISTORY.title
-            ),
-            "ĐIỂM DANH" to listOf(NavRoute.ATTENDANCE to NavRoute.ATTENDANCE.title),
-            "TÌNH NGUYỆN" to listOf(
-                NavRoute.ACTIVITIES to NavRoute.ACTIVITIES.title,
-                NavRoute.VOLUNTEER_RESULTS to NavRoute.VOLUNTEER_RESULTS.title,
-                NavRoute.PORTAL to NavRoute.PORTAL.title,
-                NavRoute.VOLUNTEER_LOOKUP to NavRoute.VOLUNTEER_LOOKUP.title,
-            ),
-            "TIỆN ÍCH" to listOf(NavRoute.ROOMS to NavRoute.ROOMS.title),
-        )
-        if (isSuper) {
-            groups.add(
-                "QUẢN TRỊ" to listOf(
-                    NavRoute.DEVICES to NavRoute.DEVICES.title,
-                    NavRoute.AUDIT_LOGS to NavRoute.AUDIT_LOGS.title,
-                    NavRoute.ACCOUNTS to NavRoute.ACCOUNTS.title,
-                    NavRoute.SETTINGS to "Cài đặt hệ thống",
-                )
-            )
-        } else {
-            groups.add(
-                "TÀI KHOẢN" to listOf(
-                    NavRoute.SETTINGS to "Tài khoản & Đổi mật khẩu",
-                )
-            )
-        }
-
-        for ((sectionTitle, items) in groups) {
-            val visible = items.filter { it.first in allowed }
-            if (visible.isEmpty()) continue
-            box.addView(TextView(this).apply {
-                text = sectionTitle
-                textSize = 10.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(UiKit.SLATE_500)
-                setPadding(UiKit.dp(this@MainActivity, 12), UiKit.dp(this@MainActivity, 10), 0, UiKit.dp(this@MainActivity, 4))
-            })
-            for ((route, label) in visible) {
-                val active = route == currentRoute
-                val item = TextView(this).apply {
-                    text = label
-                    textSize = 13.5f
-                    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-                    setTextColor(if (active) UiKit.WHITE else UiKit.SLATE_700)
-                    background = if (active) UiKit.roundedBg(if (UiKit.darkMode) UiKit.SKY else UiKit.NAVY, 10, this@MainActivity) else null
-                    val px = UiKit.dp(this@MainActivity, 12)
-                    val py = UiKit.dp(this@MainActivity, 10)
-                    setPadding(px, py, px, py)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = UiKit.dp(this@MainActivity, 3) }
-                    setOnClickListener {
-                        drawerLayout?.closeDrawer(GravityCompat.START)
-                        navigateTo(route)
-                    }
-                }
-                box.addView(item)
-            }
-        }
-        box.addView(UiKit.divider(this))
-        val logoutItem = TextView(this).apply {
-            text = "Đăng xuất"
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(UiKit.ROSE)
-            val px = UiKit.dp(this@MainActivity, 12)
-            val py = UiKit.dp(this@MainActivity, 11)
-            setPadding(px, py, px, py)
-            setOnClickListener {
-                drawerLayout?.closeDrawer(GravityCompat.START)
-                api.runAsync {
-                    api.logout()
-                    runOnUiAlive { onLoggedOut() }
-                }
-            }
-        }
-        box.addView(logoutItem)
-    }
-
-    override fun navigateTo(route: NavRoute, initialQuery: String?) {
-        currentScreen?.onDestroy()
-        setNfcHandler(null)
-        currentRoute = route
-        val isSuper = api.session?.isSuperAdmin == true
-        toolbarTitle?.text = if (route == NavRoute.SETTINGS && !isSuper) "Tài khoản & Đổi mật khẩu" else route.title
-
-        val screen: FeatureScreen = when (route) {
-            NavRoute.DASHBOARD -> DashboardScreen(this)
-            NavRoute.STUDENTS -> StudentsScreen(this, initialQuery)
-            NavRoute.RFID_HISTORY -> RfidHistoryScreen(this)
-            NavRoute.ATTENDANCE -> AttendanceScreen(this)
-            NavRoute.ACTIVITIES -> ActivitiesScreen(this)
-            NavRoute.VOLUNTEER_RESULTS -> VolunteerResultsScreen(this)
-            NavRoute.PORTAL -> StudentPortalScreen(this)
-            NavRoute.VOLUNTEER_LOOKUP -> VolunteerLookupScreen(this)
-            NavRoute.ROOMS -> RoomsScreen(this)
-            NavRoute.DEVICES -> DevicesScreen(this)
-            NavRoute.AUDIT_LOGS -> AuditLogsScreen(this)
-            NavRoute.ACCOUNTS -> AccountsScreen(this)
-            NavRoute.SETTINGS -> SettingsScreen(this)
-        }
-        currentScreen = screen
-        contentContainer?.removeAllViews()
-        contentContainer?.addView(screen.buildView())
-        refreshDrawerMenu()
     }
 }

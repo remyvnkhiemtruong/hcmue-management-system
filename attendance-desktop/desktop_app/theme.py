@@ -1,24 +1,24 @@
-"""100% Light-Mode Only Design System, QSS, Floating Toasts, and Reusable Native Widgets."""
+"""100% Light-Mode Only Design System, QSS, Global Light Titlebar, Vietnamese Dialogs, and Floating Toasts."""
 
 from __future__ import annotations
 
+import ctypes
 import os
-import re
+import sys
 from typing import Callable, Optional
 
 from PyQt6 import sip
-from PyQt6.QtCore import QDate, QEvent, QObject, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPalette
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QCheckBox,
-    QDateEdit,
     QDialog,
     QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -43,10 +43,52 @@ NAVY = "#1E3A5F"
 NAVY_HOVER = "#162D4A"
 NAVY_SOFT = "#E0F2FE"
 
+_dwm_fn = None
+if sys.platform == "win32":
+    try:
+        from ctypes import wintypes
+
+        _dwm_fn = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        _dwm_fn.argtypes = [wintypes.HWND, wintypes.DWORD, wintypes.LPCVOID, wintypes.DWORD]
+        _dwm_fn.restype = ctypes.c_long
+    except Exception:
+        _dwm_fn = None
+
+
+def force_light_titlebar(widget: QWidget) -> None:
+    """Force Windows 10/11 Light title bar on any top-level window/dialog regardless of OS dark mode."""
+    if _dwm_fn is None or sip.isdeleted(widget) or not widget.isWindow():
+        return
+    try:
+        hwnd = int(widget.winId())
+        if not hwnd:
+            return
+        light_val = ctypes.c_int(0)
+        res = _dwm_fn(hwnd, 20, ctypes.byref(light_val), ctypes.sizeof(light_val))
+        if res != 0:
+            _dwm_fn(hwnd, 19, ctypes.byref(light_val), ctypes.sizeof(light_val))
+    except Exception:
+        pass
+
+
+class _LightTitleBarFilter(QObject):
+    """App-level filter ensuring every QDialog, QMessageBox, and QProgressDialog gets a Light title bar."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
+            force_light_titlebar(obj)
+        return False
+
 
 def build_light_qss() -> str:
     check_svg = resource_path(os.path.join("assets", "check_white.svg")).replace("\\", "/")
     check_img_css = f'image: url("{check_svg}");' if os.path.exists(check_svg) else ""
+    chevron_svg = resource_path(os.path.join("assets", "chevron_down.svg")).replace("\\", "/")
+    chevron_css = (
+        f'image: url("{chevron_svg}"); width: 12px; height: 12px; border: none;'
+        if os.path.exists(chevron_svg)
+        else "width: 0px; height: 0px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #64748B;"
+    )
     return f"""
     QMainWindow, QDialog {{
         background-color: {BG_PAGE};
@@ -62,42 +104,46 @@ def build_light_qss() -> str:
         background: transparent;
     }}
 
-    /* Shell Chrome */
-    QFrame#Sidebar {{
-        background-color: {BG_SURFACE};
-        border-right: 1px solid {BORDER};
-    }}
-    QFrame#SidebarBrand {{
+    /* Attendance Top Bar Chrome */
+    QFrame#AppTopBar {{
         background-color: {BG_SURFACE};
         border-bottom: 1px solid {BORDER};
     }}
-    QFrame#SidebarFooter {{
-        background-color: {BG_SURFACE};
-        border-top: 1px solid {BORDER};
+    QLabel#VersionPill {{
+        background-color: {BG_SUBTLE};
+        color: #475569;
+        border: 1px solid {BORDER};
+        border-radius: 10px;
+        padding: 2px 9px;
+        font-size: 11px;
+        font-weight: 600;
     }}
-    QFrame#TopBar {{
+    QPushButton#UserMenuBtn {{
+        text-align: left;
+        padding: 4px 10px 4px 6px;
+        border-radius: 10px;
+        border: 1px solid {BORDER};
         background-color: {BG_SURFACE};
-        border-bottom: 1px solid {BORDER};
+        color: {TEXT_PRIMARY};
     }}
-    QFrame#FooterBar {{
-        background-color: {BG_SURFACE};
-        border-top: 1px solid {BORDER};
+    QPushButton#UserMenuBtn:hover {{
+        background-color: {BG_PAGE};
+        border-color: {BORDER_STRONG};
+    }}
+    QPushButton#UserMenuBtn:pressed {{
+        background-color: {BG_SUBTLE};
+    }}
+    QPushButton#UserMenuBtn:disabled {{
+        background-color: {BG_SUBTLE};
+        border-color: {BORDER};
+        color: #64748B;
     }}
 
-    /* Cards */
+    /* Cards & Alerts */
     QFrame#Card {{
         background-color: {BG_SURFACE};
         border: 1px solid {BORDER};
         border-radius: 12px;
-    }}
-    QFrame#CardInteractive {{
-        background-color: {BG_SURFACE};
-        border: 1px solid {BORDER};
-        border-radius: 12px;
-    }}
-    QFrame#CardInteractive:hover {{
-        border: 1px solid {BORDER_STRONG};
-        background-color: #FCFDFE;
     }}
     QFrame#SoftCard {{
         background-color: {BG_PAGE};
@@ -109,11 +155,6 @@ def build_light_qss() -> str:
         border: 1px solid {BORDER};
         border-radius: 14px;
     }}
-    QFrame#NavyHero {{
-        background-color: {NAVY};
-        border: none;
-        border-radius: 14px;
-    }}
     QFrame#AlertError {{
         background-color: #FFF1F2;
         border: 1px solid #FECDD3;
@@ -122,11 +163,6 @@ def build_light_qss() -> str:
     QFrame#AlertWarning {{
         background-color: #FFFBEB;
         border: 1px solid #FDE68A;
-        border-radius: 9px;
-    }}
-    QFrame#AlertSuccess {{
-        background-color: #ECFDF5;
-        border: 1px solid #A7F3D0;
         border-radius: 9px;
     }}
     QFrame#AlertInfo {{
@@ -142,65 +178,13 @@ def build_light_qss() -> str:
         color: {TEXT_PRIMARY};
     }}
     QLabel#SectionTitle {{
-        font-size: 13.5px;
+        font-size: 13px;
         font-weight: 700;
         color: {TEXT_PRIMARY};
     }}
     QLabel#Muted {{
         color: {TEXT_MUTED};
         font-size: 12px;
-    }}
-    QLabel#NavGroup {{
-        color: #94A3B8;
-        font-size: 10.5px;
-        font-weight: 700;
-        padding: 10px 10px 4px 10px;
-    }}
-
-    /* Sidebar Navigation */
-    QPushButton#NavItem {{
-        text-align: left;
-        padding: 8px 11px;
-        border-radius: 8px;
-        border: none;
-        background: transparent;
-        color: {TEXT_SECONDARY};
-        font-size: 13px;
-        font-weight: 500;
-    }}
-    QPushButton#NavItem:hover {{
-        background-color: {BG_SUBTLE};
-        color: {TEXT_PRIMARY};
-    }}
-    QPushButton#NavItem[active="true"] {{
-        background-color: {NAVY};
-        color: #FFFFFF;
-        font-weight: 600;
-    }}
-    QPushButton#SidebarLogoutBtn {{
-        text-align: left;
-        padding: 9px 12px;
-        border-radius: 10px;
-        border: none;
-        background: transparent;
-        color: #E11D48;
-        font-size: 13px;
-        font-weight: 600;
-    }}
-    QPushButton#SidebarLogoutBtn:hover {{
-        background-color: #FFF1F2;
-        color: #BE123C;
-    }}
-    QPushButton#ProfileBtn {{
-        text-align: left;
-        padding: 5px 10px;
-        border-radius: 9px;
-        border: none;
-        background: transparent;
-        color: {TEXT_PRIMARY};
-    }}
-    QPushButton#ProfileBtn:hover {{
-        background-color: {BG_SUBTLE};
     }}
 
     /* Primary & Utility Buttons */
@@ -211,7 +195,7 @@ def build_light_qss() -> str:
         border-radius: 8px;
         padding: 7px 14px;
         font-weight: 600;
-        font-size: 12.5px;
+        font-size: 12px;
         min-height: 18px;
     }}
     QPushButton#PrimaryBtn:hover {{
@@ -222,9 +206,9 @@ def build_light_qss() -> str:
         background-color: #10233B;
     }}
     QPushButton#PrimaryBtn:disabled {{
-        background-color: #CBD5E1;
+        background-color: #E2E8F0;
         border-color: #CBD5E1;
-        color: #64748B;
+        color: #475569;
     }}
 
     QPushButton#OutlineBtn {{
@@ -232,9 +216,9 @@ def build_light_qss() -> str:
         color: {TEXT_SECONDARY};
         border: 1px solid {BORDER_STRONG};
         border-radius: 8px;
-        padding: 7px 13px;
+        padding: 7px 12px;
         font-weight: 600;
-        font-size: 12.5px;
+        font-size: 12px;
         min-height: 18px;
     }}
     QPushButton#OutlineBtn:hover {{
@@ -245,7 +229,7 @@ def build_light_qss() -> str:
     QPushButton#OutlineBtn:disabled {{
         background-color: {BG_SUBTLE};
         border-color: {BORDER};
-        color: #94A3B8;
+        color: #64748B;
     }}
 
     QPushButton#DangerBtn {{
@@ -264,9 +248,9 @@ def build_light_qss() -> str:
         color: #FFFFFF;
     }}
     QPushButton#DangerBtn:disabled {{
-        background-color: #F8FAFC;
+        background-color: {BG_SUBTLE};
         border-color: {BORDER};
-        color: #94A3B8;
+        color: #64748B;
     }}
 
     QPushButton#SuccessBtn {{
@@ -280,17 +264,17 @@ def build_light_qss() -> str:
         min-height: 18px;
     }}
     QPushButton#SuccessBtn:hover {{
-        background-color: #059669;
-        border-color: #059669;
+        background-color: #047857;
+        border-color: #047857;
         color: #FFFFFF;
     }}
     QPushButton#SuccessBtn:disabled {{
-        background-color: #F8FAFC;
+        background-color: {BG_SUBTLE};
         border-color: {BORDER};
-        color: #94A3B8;
+        color: #64748B;
     }}
 
-    /* Compact Table Action Buttons (never clipped inside 44px rows) */
+    /* Compact Table Action Buttons */
     QPushButton#TableBtn {{
         background-color: {BG_SURFACE};
         color: {TEXT_SECONDARY};
@@ -298,7 +282,7 @@ def build_light_qss() -> str:
         border-radius: 6px;
         padding: 3px 9px;
         font-weight: 600;
-        font-size: 11.5px;
+        font-size: 11px;
         min-height: 20px;
     }}
     QPushButton#TableBtn:hover {{
@@ -307,7 +291,7 @@ def build_light_qss() -> str:
     }}
     QPushButton#TableBtn:disabled {{
         background-color: {BG_PAGE};
-        color: #94A3B8;
+        color: #64748B;
         border-color: {BORDER};
     }}
     QPushButton#TableDangerBtn {{
@@ -317,13 +301,18 @@ def build_light_qss() -> str:
         border-radius: 6px;
         padding: 3px 9px;
         font-weight: 600;
-        font-size: 11.5px;
+        font-size: 11px;
         min-height: 20px;
     }}
     QPushButton#TableDangerBtn:hover {{
         background-color: #E11D48;
         border-color: #E11D48;
         color: #FFFFFF;
+    }}
+    QPushButton#TableDangerBtn:disabled {{
+        background-color: {BG_PAGE};
+        color: #64748B;
+        border-color: {BORDER};
     }}
     QPushButton#TableSuccessBtn {{
         background-color: #ECFDF5;
@@ -332,13 +321,18 @@ def build_light_qss() -> str:
         border-radius: 6px;
         padding: 3px 9px;
         font-weight: 600;
-        font-size: 11.5px;
+        font-size: 11px;
         min-height: 20px;
     }}
     QPushButton#TableSuccessBtn:hover {{
-        background-color: #059669;
-        border-color: #059669;
+        background-color: #047857;
+        border-color: #047857;
         color: #FFFFFF;
+    }}
+    QPushButton#TableSuccessBtn:disabled {{
+        background-color: {BG_PAGE};
+        color: #64748B;
+        border-color: {BORDER};
     }}
 
     QPushButton#PillBtn {{
@@ -359,21 +353,14 @@ def build_light_qss() -> str:
         color: #FFFFFF;
         border-color: {NAVY};
     }}
-
-    QPushButton#GhostIconBtn {{
-        background: transparent;
-        border: none;
-        border-radius: 6px;
-        padding: 4px;
-        color: {TEXT_MUTED};
-    }}
-    QPushButton#GhostIconBtn:hover {{
+    QPushButton#PillBtn:disabled {{
         background-color: {BG_SUBTLE};
-        color: {TEXT_PRIMARY};
+        color: #64748B;
+        border-color: {BORDER};
     }}
 
-    /* Form Controls: Clean White inputs vs Slate-100 SearchInput */
-    QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox {{
+    /* Form Controls */
+    QLineEdit, QPlainTextEdit, QComboBox {{
         background-color: {BG_SURFACE};
         color: {TEXT_PRIMARY};
         border: 1px solid {BORDER_STRONG};
@@ -382,41 +369,26 @@ def build_light_qss() -> str:
         font-size: 13px;
         min-height: 20px;
     }}
-    QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
-    QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QComboBox:focus {{
-        border: 1.5px solid {NAVY};
+    QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
+        border: 2px solid {NAVY};
         background-color: {BG_SURFACE};
     }}
     QLineEdit:read-only {{
         background-color: {BG_PAGE};
         color: {TEXT_MUTED};
     }}
-    QLineEdit:disabled, QComboBox:disabled, QDateEdit:disabled,
-    QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled {{
         background-color: {BG_SUBTLE};
-        color: #94A3B8;
+        color: #64748B;
         border-color: {BORDER};
-    }}
-
-    QLineEdit#SearchInput {{
-        background-color: {BG_SUBTLE};
-        border: 1px solid transparent;
-        border-radius: 8px;
-        padding: 6px 10px;
-        color: {TEXT_PRIMARY};
-        font-size: 12.5px;
-    }}
-    QLineEdit#SearchInput:focus {{
-        background-color: {BG_SURFACE};
-        border: 1.5px solid {NAVY};
     }}
 
     /* ComboBox Dropdown & Popup */
     QComboBox {{
-        padding-right: 26px;
+        padding-right: 6px;
     }}
     QComboBox::drop-down {{
-        subcontrol-origin: padding;
+        subcontrol-origin: border;
         subcontrol-position: top right;
         width: 24px;
         border-left: 1px solid {BORDER};
@@ -425,11 +397,7 @@ def build_light_qss() -> str:
         background-color: {BG_PAGE};
     }}
     QComboBox::down-arrow {{
-        width: 0px;
-        height: 0px;
-        border-left: 4px solid transparent;
-        border-right: 4px solid transparent;
-        border-top: 5px solid {TEXT_MUTED};
+        {chevron_css}
     }}
     QComboBox QAbstractItemView {{
         background-color: {BG_SURFACE};
@@ -447,59 +415,18 @@ def build_light_qss() -> str:
         min-height: 22px;
     }}
 
-    /* DateEdit & Calendar Popup */
-    QDateEdit::drop-down {{
-        subcontrol-origin: padding;
-        subcontrol-position: top right;
-        width: 24px;
-        border-left: 1px solid {BORDER};
-        border-top-right-radius: 8px;
-        border-bottom-right-radius: 8px;
-        background-color: {BG_PAGE};
-    }}
-    QDateEdit::down-arrow {{
-        width: 0px;
-        height: 0px;
-        border-left: 4px solid transparent;
-        border-right: 4px solid transparent;
-        border-top: 5px solid {TEXT_MUTED};
-    }}
-    QCalendarWidget QWidget {{
-        background-color: {BG_SURFACE};
-        color: {TEXT_PRIMARY};
-    }}
-    QCalendarWidget QWidget#qt_calendar_navigationbar {{
-        background-color: {NAVY};
-    }}
-    QCalendarWidget QToolButton {{
-        color: #FFFFFF;
-        background: transparent;
-        font-weight: 600;
-        padding: 4px 8px;
-        border-radius: 4px;
-    }}
-    QCalendarWidget QToolButton:hover {{
-        background-color: rgba(255, 255, 255, 0.16);
-    }}
-    QCalendarWidget QAbstractItemView:enabled {{
-        background-color: {BG_SURFACE};
-        color: {TEXT_PRIMARY};
-        selection-background-color: {NAVY};
-        selection-color: #FFFFFF;
-    }}
-
     /* CheckBox */
     QCheckBox {{
         spacing: 7px;
         color: {TEXT_PRIMARY};
-        font-size: 12.5px;
+        font-size: 12px;
         background: transparent;
     }}
     QCheckBox::indicator {{
         width: 16px;
         height: 16px;
         border-radius: 4px;
-        border: 1.5px solid {BORDER_STRONG};
+        border: 1px solid {BORDER_STRONG};
         background-color: {BG_SURFACE};
     }}
     QCheckBox::indicator:hover {{
@@ -527,7 +454,7 @@ def build_light_qss() -> str:
         outline: none;
     }}
     QTableWidget::item {{
-        padding: 4px 8px;
+        padding: 2px 6px;
         border-bottom: 1px solid #F1F5F9;
     }}
     QTableWidget::item:selected {{
@@ -539,7 +466,7 @@ def build_light_qss() -> str:
         color: {TEXT_MUTED};
         font-weight: 700;
         font-size: 11px;
-        padding: 9px 10px;
+        padding: 8px 8px;
         border: none;
         border-bottom: 1px solid {BORDER};
         text-transform: uppercase;
@@ -556,9 +483,9 @@ def build_light_qss() -> str:
     QTabBar::tab {{
         background: transparent;
         color: {TEXT_MUTED};
-        padding: 9px 16px;
+        padding: 8px 14px;
         font-weight: 600;
-        font-size: 12.5px;
+        font-size: 12px;
         border-bottom: 2px solid transparent;
     }}
     QTabBar::tab:hover {{
@@ -574,16 +501,27 @@ def build_light_qss() -> str:
         background-color: {BG_SURFACE};
         color: {TEXT_PRIMARY};
         border: 1px solid {BORDER_STRONG};
-        border-radius: 8px;
-        padding: 4px;
+        border-radius: 10px;
+        padding: 5px;
     }}
     QMenu::item {{
-        padding: 6px 14px;
-        border-radius: 5px;
+        padding: 7px 14px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 500;
     }}
     QMenu::item:selected {{
         background-color: {BG_SUBTLE};
         color: {NAVY};
+    }}
+    QMenu::item:disabled {{
+        color: #94A3B8;
+        background: transparent;
+    }}
+    QMenu::separator {{
+        height: 1px;
+        background: {BORDER};
+        margin: 4px 8px;
     }}
     QToolTip {{
         background-color: {TEXT_PRIMARY};
@@ -591,7 +529,7 @@ def build_light_qss() -> str:
         border: none;
         border-radius: 6px;
         padding: 5px 9px;
-        font-size: 11.5px;
+        font-size: 11px;
     }}
     QMessageBox {{
         background-color: {BG_SURFACE};
@@ -607,10 +545,26 @@ def build_light_qss() -> str:
         border-radius: 7px;
         padding: 6px 14px;
         font-weight: 600;
-        min-width: 72px;
+        min-width: 76px;
     }}
     QMessageBox QPushButton:hover {{
         background-color: {BG_SUBTLE};
+    }}
+
+    /* High-specificity keyboard focus ring across all button variants */
+    QPushButton:focus,
+    QPushButton#PrimaryBtn:focus,
+    QPushButton#OutlineBtn:focus,
+    QPushButton#DangerBtn:focus,
+    QPushButton#SuccessBtn:focus,
+    QPushButton#UserMenuBtn:focus,
+    QPushButton#PillBtn:focus,
+    QPushButton#TableBtn:focus,
+    QPushButton#TableDangerBtn:focus,
+    QPushButton#TableSuccessBtn:focus,
+    QMessageBox QPushButton:focus {{
+        outline: none;
+        border: 2px solid #2563EB;
     }}
 
     /* Scrollbars without stepper arrows */
@@ -657,11 +611,8 @@ def build_light_qss() -> str:
     """
 
 
-build_qss = build_light_qss
-
-
 def apply_light_theme(app: QApplication) -> None:
-    """Force 100% Light Mode across Qt Fusion, Qt6 ColorScheme, QPalette, icon, and QSS."""
+    """Force 100% Light Mode across Qt Fusion, Qt6 ColorScheme, complete QPalette, Light titlebars, icon, and QSS."""
     app.setStyle("Fusion")
 
     if hasattr(app, "styleHints"):
@@ -676,11 +627,14 @@ def apply_light_theme(app: QApplication) -> None:
     bg_page = QColor(BG_PAGE)
     bg_surface = QColor(BG_SURFACE)
     bg_subtle = QColor(BG_SUBTLE)
+    border_c = QColor(BORDER)
+    border_strong = QColor(BORDER_STRONG)
     text_pri = QColor(TEXT_PRIMARY)
     text_muted = QColor(TEXT_MUTED)
     text_disabled = QColor("#94A3B8")
     navy = QColor(NAVY)
     white = QColor("#FFFFFF")
+    has_accent = hasattr(QPalette.ColorRole, "Accent")
 
     for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
         pal.setColor(group, QPalette.ColorRole.Window, bg_page)
@@ -693,20 +647,37 @@ def apply_light_theme(app: QApplication) -> None:
         pal.setColor(group, QPalette.ColorRole.Button, bg_surface)
         pal.setColor(group, QPalette.ColorRole.ButtonText, text_pri)
         pal.setColor(group, QPalette.ColorRole.BrightText, white)
+        pal.setColor(group, QPalette.ColorRole.Light, white)
+        pal.setColor(group, QPalette.ColorRole.Midlight, bg_subtle)
+        pal.setColor(group, QPalette.ColorRole.Mid, border_c)
+        pal.setColor(group, QPalette.ColorRole.Dark, border_strong)
+        pal.setColor(group, QPalette.ColorRole.Shadow, QColor("#94A3B8"))
         pal.setColor(group, QPalette.ColorRole.Highlight, navy)
         pal.setColor(group, QPalette.ColorRole.HighlightedText, white)
         pal.setColor(group, QPalette.ColorRole.Link, navy)
         pal.setColor(group, QPalette.ColorRole.LinkVisited, QColor("#1D4ED8"))
-        pal.setColor(group, QPalette.ColorRole.PlaceholderText, text_disabled)
+        pal.setColor(group, QPalette.ColorRole.PlaceholderText, text_muted)
+        if has_accent:
+            pal.setColor(group, QPalette.ColorRole.Accent, navy)
 
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Window, bg_page)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, text_disabled)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Base, bg_subtle)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, text_disabled)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, bg_subtle)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, text_muted)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Highlight, QColor("#CBD5E1"))
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.HighlightedText, text_muted)
+    dis = QPalette.ColorGroup.Disabled
+    pal.setColor(dis, QPalette.ColorRole.Window, bg_page)
+    pal.setColor(dis, QPalette.ColorRole.WindowText, text_disabled)
+    pal.setColor(dis, QPalette.ColorRole.Base, bg_subtle)
+    pal.setColor(dis, QPalette.ColorRole.AlternateBase, bg_page)
+    pal.setColor(dis, QPalette.ColorRole.Text, text_disabled)
+    pal.setColor(dis, QPalette.ColorRole.Button, bg_subtle)
+    pal.setColor(dis, QPalette.ColorRole.ButtonText, text_muted)
+    pal.setColor(dis, QPalette.ColorRole.Light, white)
+    pal.setColor(dis, QPalette.ColorRole.Midlight, bg_subtle)
+    pal.setColor(dis, QPalette.ColorRole.Mid, border_c)
+    pal.setColor(dis, QPalette.ColorRole.Dark, border_strong)
+    pal.setColor(dis, QPalette.ColorRole.Shadow, border_strong)
+    pal.setColor(dis, QPalette.ColorRole.Highlight, border_strong)
+    pal.setColor(dis, QPalette.ColorRole.HighlightedText, text_muted)
+    pal.setColor(dis, QPalette.ColorRole.PlaceholderText, text_disabled)
+    if has_accent:
+        pal.setColor(dis, QPalette.ColorRole.Accent, border_strong)
 
     app.setPalette(pal)
 
@@ -715,6 +686,11 @@ def apply_light_theme(app: QApplication) -> None:
         app.setWindowIcon(QIcon(ico))
 
     app.setStyleSheet(build_light_qss())
+
+    if not getattr(app, "_hcmue_light_titlebar_filter", None):
+        flt = _LightTitleBarFilter(app)
+        app.installEventFilter(flt)
+        setattr(app, "_hcmue_light_titlebar_filter", flt)
 
 
 def make_card(pad: int = 16, soft: bool = False) -> tuple[QFrame, QVBoxLayout]:
@@ -726,46 +702,27 @@ def make_card(pad: int = 16, soft: bool = False) -> tuple[QFrame, QVBoxLayout]:
     return frame, lay
 
 
-class ClickableCard(QFrame):
-    clicked = pyqtSignal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("CardInteractive")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(event)
-
-
 def make_kpi_card(
     label: str,
     value: str,
     sub: str = "",
     value_color: str = NAVY,
     icon_name: Optional[str] = None,
-    on_click: Optional[Callable[[], None]] = None,
 ) -> QFrame:
-    if on_click is not None:
-        card: QFrame = ClickableCard()
-        card.clicked.connect(on_click)  # type: ignore[attr-defined]
-    else:
-        card = QFrame()
-        card.setObjectName("Card")
+    card = QFrame()
+    card.setObjectName("Card")
 
     outer = QHBoxLayout(card)
-    outer.setContentsMargins(15, 13, 15, 13)
+    outer.setContentsMargins(14, 11, 14, 11)
     outer.setSpacing(10)
 
     col = QVBoxLayout()
-    col.setSpacing(3)
+    col.setSpacing(2)
 
     lbl = QLabel(label)
     lbl.setStyleSheet("color: #64748B; font-size: 12px; font-weight: 500;")
     val = QLabel(value)
-    val.setStyleSheet(f"font-size: 21px; font-weight: 700; color: {value_color};")
+    val.setStyleSheet(f"font-size: 20px; font-weight: 700; color: {value_color};")
     val.setWordWrap(True)
     sub_lbl = QLabel(sub)
     sub_lbl.setStyleSheet("color: #64748B; font-size: 11px;")
@@ -779,24 +736,24 @@ def make_kpi_card(
 
     if icon_name:
         tile = QFrame()
-        tile.setFixedSize(36, 36)
+        tile.setFixedSize(34, 34)
         tile.setStyleSheet("background-color: #F1F5F9; border: none; border-radius: 9px;")
         tl = QVBoxLayout(tile)
         tl.setContentsMargins(0, 0, 0, 0)
         tl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tl.addWidget(svg_label(icon_name, color="#475569", size=17))
+        tl.addWidget(svg_label(icon_name, color="#475569", size=16))
         outer.addWidget(tile, 0, Qt.AlignmentFlag.AlignTop)
 
+    card._title_label = lbl  # type: ignore[attr-defined]
     card._value_label = val  # type: ignore[attr-defined]
     card._sub_label = sub_lbl  # type: ignore[attr-defined]
     return card
 
 
-def make_badge(text: str, bg: str = "#E0F2FE", fg: str = NAVY, border: Optional[str] = None) -> QLabel:
+def make_badge(text: str, bg: str = "#E0F2FE", fg: str = NAVY) -> QLabel:
     lbl = QLabel(text)
-    b_css = f"border: 1px solid {border};" if border else "border: none;"
     lbl.setStyleSheet(
-        f"background-color: {bg}; color: {fg}; {b_css} border-radius: 10px; "
+        f"background-color: {bg}; color: {fg}; border: none; border-radius: 10px; "
         f"padding: 2px 9px; font-size: 11px; font-weight: 600;"
     )
     lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -809,13 +766,22 @@ def make_btn(
     kind: str = "PrimaryBtn",
     on_click: Optional[Callable] = None,
     icon_name: Optional[str] = None,
-    icon_color: Optional[str] = None,
 ) -> QPushButton:
     btn = QPushButton(label)
     btn.setObjectName(kind)
+    btn.setAutoDefault(False)
+    btn.setDefault(False)
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
     if icon_name:
-        col = icon_color or ("#FFFFFF" if kind == "PrimaryBtn" else "#BE123C" if "Danger" in kind else "#047857" if "Success" in kind else "#475569")
+        col = (
+            "#FFFFFF"
+            if kind == "PrimaryBtn"
+            else "#BE123C"
+            if "Danger" in kind
+            else "#047857"
+            if "Success" in kind
+            else "#475569"
+        )
         btn.setIcon(svg_icon(icon_name, color=col, size=14))
         btn.setIconSize(QSize(14, 14))
     if on_click is not None:
@@ -823,41 +789,16 @@ def make_btn(
     return btn
 
 
-def page_header(
-    title: str,
-    subtitle: str = "",
-    right_widgets: Optional[list[QWidget]] = None,
-) -> QWidget:
-    w = QWidget()
-    row = QHBoxLayout(w)
-    row.setContentsMargins(0, 0, 0, 4)
-    row.setSpacing(10)
-    left = QVBoxLayout()
-    left.setSpacing(2)
-    t = QLabel(title)
-    t.setObjectName("PageTitle")
-    left.addWidget(t)
-    if subtitle:
-        s = QLabel(subtitle)
-        s.setObjectName("Muted")
-        left.addWidget(s)
-    row.addLayout(left, 1)
-    if right_widgets:
-        for rw in right_widgets:
-            row.addWidget(rw)
-    return w
-
-
 def wrap_cell_widget(
     *widgets: QWidget,
     align: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignCenter,
-    spacing: int = 6,
+    spacing: int = 4,
 ) -> QWidget:
     """Wrap badges or action buttons inside a table cell so they never stretch or clip."""
     container = QWidget()
     container.setStyleSheet("background: transparent;")
     lay = QHBoxLayout(container)
-    lay.setContentsMargins(6, 3, 6, 3)
+    lay.setContentsMargins(2, 2, 2, 2)
     lay.setSpacing(spacing)
     lay.setAlignment(align)
     for w in widgets:
@@ -865,7 +806,7 @@ def wrap_cell_widget(
     return container
 
 
-def style_table(tbl: QTableWidget, row_height: int = 44) -> None:
+def style_table(tbl: QTableWidget, row_height: int = 52) -> None:
     tbl.setAlternatingRowColors(True)
     tbl.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     tbl.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -875,6 +816,7 @@ def style_table(tbl: QTableWidget, row_height: int = 44) -> None:
     tbl.verticalHeader().setVisible(False)
     tbl.verticalHeader().setDefaultSectionSize(row_height)
     tbl.horizontalHeader().setHighlightSections(False)
+    tbl.horizontalHeader().setMinimumSectionSize(44)
     tbl.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     tbl.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
     tbl.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -907,15 +849,13 @@ class EmptyStateWidget(QFrame):
         title: str,
         subtitle: str = "",
         icon_name: str = "search",
-        action_label: Optional[str] = None,
-        on_action: Optional[Callable[[], None]] = None,
         parent=None,
     ):
         super().__init__(parent)
         self.setStyleSheet("background: transparent; border: none;")
         lay = QVBoxLayout(self)
         lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.setContentsMargins(24, 32, 24, 32)
+        lay.setContentsMargins(24, 28, 24, 28)
         lay.setSpacing(8)
 
         icon_box = QFrame()
@@ -928,7 +868,7 @@ class EmptyStateWidget(QFrame):
         lay.addWidget(icon_box, 0, Qt.AlignmentFlag.AlignCenter)
 
         t = QLabel(title)
-        t.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #334155;")
+        t.setStyleSheet("font-size: 14px; font-weight: 600; color: #334155;")
         t.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(t)
 
@@ -939,96 +879,74 @@ class EmptyStateWidget(QFrame):
             s.setAlignment(Qt.AlignmentFlag.AlignCenter)
             lay.addWidget(s)
 
-        if action_label and on_action:
-            btn = make_btn(action_label, "OutlineBtn", on_action)
-            lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignCenter)
-
-
-class NullableDateEdit(QWidget):
-    """QDateEdit with calendar popup + optional checkbox so dates can be intentionally empty."""
-
-    changed = pyqtSignal()
-
-    def __init__(self, placeholder: str = "Chọn ngày", checked: bool = False, parent=None):
-        super().__init__(parent)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
-
-        self.cb = QCheckBox(placeholder)
-        self.cb.setChecked(checked)
-        self.date_edit = QDateEdit()
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat("dd/MM/yyyy")
-        self.date_edit.setDate(QDate.currentDate())
-        self.date_edit.setEnabled(checked)
-
-        self.cb.toggled.connect(self._on_toggled)
-        self.date_edit.dateChanged.connect(lambda _: self.changed.emit())
-
-        lay.addWidget(self.cb)
-        lay.addWidget(self.date_edit, 1)
-
-    def _on_toggled(self, on: bool) -> None:
-        self.date_edit.setEnabled(on)
-        self.changed.emit()
-
-    def is_set(self) -> bool:
-        return self.cb.isChecked()
-
-    def iso_date(self) -> Optional[str]:
-        if not self.cb.isChecked():
-            return None
-        return self.date_edit.date().toString("yyyy-MM-dd")
-
-    def vn_dob_text(self) -> Optional[str]:
-        if not self.cb.isChecked():
-            return None
-        return self.date_edit.date().toString("dd/MM/yyyy")
-
-    def clear(self) -> None:
-        self.cb.setChecked(False)
-
-    def set_iso_date(self, raw: Optional[str]) -> None:
-        if not raw:
-            self.cb.setChecked(False)
-            return
-        s = str(raw).strip()
-        m_iso = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", s)
-        m_vn = re.match(r"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$", s)
-        qd = None
-        if m_iso:
-            qd = QDate(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
-        elif m_vn:
-            qd = QDate(int(m_vn.group(3)), int(m_vn.group(2)), int(m_vn.group(1)))
-        if qd and qd.isValid():
-            self.date_edit.setDate(qd)
-            self.cb.setChecked(True)
-        else:
-            self.cb.setChecked(False)
-
-    set_vn_dob = set_iso_date
-
 
 def make_dialog(
     parent: Optional[QWidget],
     title: str,
     width: int = 480,
-    height: Optional[int] = None,
 ) -> tuple[QDialog, QVBoxLayout]:
     dlg = QDialog(parent)
     dlg.setWindowTitle(title)
-    if height:
-        dlg.resize(width, height)
-    else:
-        dlg.setMinimumWidth(width)
+    dlg.setMinimumWidth(width)
     lay = QVBoxLayout(dlg)
     lay.setContentsMargins(20, 18, 20, 18)
     lay.setSpacing(12)
     return dlg, lay
 
 
-# Floating Sonner-style Top-Right Toast Manager
+def confirm_dialog(
+    parent: Optional[QWidget],
+    title: str,
+    text: str,
+    confirm_label: str = "Xác nhận",
+    cancel_label: str = "Hủy",
+    destructive: bool = False,
+) -> bool:
+    """Localized Vietnamese confirmation dialog (zero English Yes/No buttons)."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setIcon(QMessageBox.Icon.Warning if destructive else QMessageBox.Icon.Question)
+    btn_cancel = box.addButton(cancel_label, QMessageBox.ButtonRole.RejectRole)
+    btn_confirm = box.addButton(
+        confirm_label,
+        QMessageBox.ButtonRole.DestructiveRole if destructive else QMessageBox.ButtonRole.AcceptRole,
+    )
+    box.setEscapeButton(btn_cancel)
+    box.setDefaultButton(btn_cancel if destructive else btn_confirm)
+    try:
+        box.exec()
+        return box.clickedButton() == btn_confirm
+    finally:
+        box.deleteLater()
+
+
+def alert_dialog(
+    parent: Optional[QWidget],
+    title: str,
+    text: str,
+    kind: str = "info",
+) -> None:
+    """Localized Vietnamese alert dialog (explicit 'Đóng' button, zero English OK)."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(text)
+    icon_map = {
+        "warning": QMessageBox.Icon.Warning,
+        "error": QMessageBox.Icon.Critical,
+        "info": QMessageBox.Icon.Information,
+    }
+    box.setIcon(icon_map.get(kind, QMessageBox.Icon.Information))
+    btn_close = box.addButton("Đóng", QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(btn_close)
+    box.setEscapeButton(btn_close)
+    try:
+        box.exec()
+    finally:
+        box.deleteLater()
+
+
+# Floating Bottom-Right Toast Manager (never covers top bar or session action buttons)
 class _ToastOverlay(QFrame):
     def __init__(self, parent: QWidget, message: str, kind: str = "success"):
         super().__init__(parent)
@@ -1056,11 +974,13 @@ class _ToastOverlay(QFrame):
 
         lbl = QLabel(message)
         lbl.setWordWrap(True)
-        lbl.setStyleSheet(f"color: {fg}; font-size: 12.5px; font-weight: 600; background: transparent; border: none;")
+        lbl.setStyleSheet(f"color: {fg}; font-size: 12px; font-weight: 600; background: transparent; border: none;")
         lbl.setMaximumWidth(340)
         row.addWidget(lbl, 1)
 
         btn_x = QPushButton()
+        btn_x.setAutoDefault(False)
+        btn_x.setDefault(False)
         btn_x.setIcon(svg_icon("x", color=fg, size=13))
         btn_x.setIconSize(QSize(13, 13))
         btn_x.setFixedSize(22, 22)
@@ -1096,16 +1016,17 @@ def _reposition_toasts(host: QWidget) -> None:
     toasts: list[_ToastOverlay] = [t for t in getattr(host, "_hcmue_toasts", []) if not sip.isdeleted(t)]
     setattr(host, "_hcmue_toasts", toasts)
     margin_r = 18
-    y = 66 if host.height() > 140 else 14
-    for t in toasts:
+    bottom_y = host.height() - 18
+    for t in reversed(toasts):
         t.adjustSize()
         w = min(t.sizeHint().width(), max(220, host.width() - 36))
         t.setFixedWidth(w)
         t.adjustSize()
         x = max(12, host.width() - t.width() - margin_r)
+        y = max(12, bottom_y - t.height())
         t.move(x, y)
         t.raise_()
-        y += t.height() + 8
+        bottom_y = y - 8
 
 
 def show_toast(
@@ -1114,7 +1035,7 @@ def show_toast(
     kind: str = "success",
     duration_ms: int = 3400,
 ) -> None:
-    """Display a floating Sonner-style snackbar at top-right of the host window."""
+    """Display a floating Sonner-style snackbar anchored at bottom-right of the host window."""
     if not message:
         return
     host: Optional[QWidget] = None

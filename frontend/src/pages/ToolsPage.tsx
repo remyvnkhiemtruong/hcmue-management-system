@@ -123,22 +123,22 @@ export default function ToolsPage() {
     );
   }
 
-  const version = versionInfo?.latestVersion || '2.2.0';
+  const version = versionInfo?.latestVersion || '2.3.0';
   const releaseDate = versionInfo?.releaseDate || '';
   const releaseNotes = versionInfo?.releaseNotes || '';
 
   const tools: ToolItem[] = [
     {
       id: 'nfc-portable',
-      name: 'Ứng dụng HCMUE — Máy tính (Đầy đủ tính năng)',
+      name: 'Ứng dụng Điểm danh HCMUE — Máy tính',
       platform: `Windows • macOS • Ubuntu (Native • v${version})`,
       icon: Monitor,
       description:
-        'Ứng dụng máy tính native (PyQt6) với giao diện đồng bộ bản web và đầy đủ tính năng theo quyền tài khoản: Cổng đăng ký & Tra cứu ngày TN, Điểm danh NFC/QR KAW, Quản lý Sinh viên, Hoạt động/Ca/Nhóm/Xét duyệt/Nhật ký, Mượn phòng và Quản trị.',
+        'Ứng dụng máy tính native (PyQt6) tinh gọn chuyên dụng cho công tác Điểm danh: quản lý buổi điểm danh 1 lượt & 2 lượt (Đầu ca / Cuối ca), quét thẻ NFC ACR1252U, máy quét QR 2D KAW (COM / USB HID), nhập MSSV thủ công và xuất báo cáo Excel.',
       highlights: [
-        'Giao diện native thật (Sáng / Tối), không dùng WebView, tốc độ mở và thao tác mượt mà',
-        'Kết nối trực tiếp đầu đọc thẻ NFC ACR1252 và máy quét mã QR 2D KAW (USB & cổng COM)',
-        'Hỗ trợ đăng nhập cho cả Quản trị viên, Đơn vị và Sinh viên đồng bộ 100% với bản web',
+        'Giao diện sáng (Light-Mode) native tốc độ cao, không dùng WebView, tập trung tối đa cho màn hình điểm danh',
+        'Kết nối trực tiếp đầu đọc thẻ NFC ACR1252U, máy quét mã QR 2D KAW (cổng COM & USB HID) và gắn thẻ nhanh',
+        'Đầy đủ khóa/mở lượt điểm danh, tra cứu danh sách tổng hợp/nhật ký quét, xuất Excel và tự động cập nhật',
       ],
       downloads: [
         {
@@ -163,15 +163,15 @@ export default function ToolsPage() {
     },
     {
       id: 'android-apk',
-      name: 'Ứng dụng HCMUE — Android (Đầy đủ tính năng)',
+      name: 'Ứng dụng Điểm danh HCMUE — Android',
       platform: `Android Native (.apk • v${version})`,
       icon: Smartphone,
       description:
-        'Ứng dụng Android native (Kotlin + Material 3) có giao diện & menu nhóm đồng bộ bản web, hỗ trợ Sáng/Tối và đầy đủ tính năng: Cổng đăng ký & Tra cứu ngày TN, Điểm danh NFC & Camera QR, Sinh viên, Hoạt động/Ca/Nhóm/Nhật ký, Mượn phòng và Quản trị.',
+        'Ứng dụng Android native (Kotlin + Material 3) tinh gọn chuyên dụng cho công tác Điểm danh tại hiện trường: quét thẻ NFC trực tiếp trên điện thoại, quét mã QR liên tục bằng CameraX + MLKit, nhập MSSV và xuất chia sẻ Excel.',
       highlights: [
-        'Đăng nhập thống nhất Quản trị viên, Đơn vị & Sinh viên với giao diện native Sáng / Tối',
-        'Đọc thẻ NFC trực tiếp trên điện thoại, quét CameraX QR và xuất Excel buổi điểm danh',
-        'Đầy đủ quản lý ca/nhóm (có ngày TN riêng từng nhóm), xét duyệt và nhật ký hoạt động',
+        'Tập trung hoàn toàn vào màn hình Điểm danh (1 lượt & 2 lượt Vào/Ra), khởi động nhanh, hỗ trợ Sáng / Tối',
+        'Đọc thẻ NFC trực tiếp (hỗ trợ chuẩn thẻ SV NfcV/NfcA) và quét QR liên tục bằng CameraX siêu tốc',
+        'Giữ màn hình/kết nối ổn định khi điểm danh dài giờ, khóa/mở lượt, gắn thẻ nhanh và tự cập nhật OTA',
       ],
       downloads: [
         {
@@ -251,7 +251,7 @@ export default function ToolsPage() {
             Tải công cụ
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Ứng dụng HCMUE bản máy tính và điện thoại Android dành cho mọi tài khoản trong hệ thống
+            Ứng dụng Điểm danh chuyên dụng cho máy tính và điện thoại Android (dành cho tài khoản được cấp quyền Điểm danh)
           </p>
         </div>
         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-xs font-semibold text-[#1e3a5f] dark:text-sky-300">

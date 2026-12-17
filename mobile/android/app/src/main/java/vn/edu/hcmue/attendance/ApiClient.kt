@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -17,21 +18,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class UserSession(
-    val id: String,
     val username: String,
     val fullName: String,
     val role: String,
-    val department: String = "",
-    val cohort: String = "",
-    val staffCode: String = "",
-    val position: String = "",
-    val email: String = "",
-    val phone: String = "",
     val mustChangePassword: Boolean = false,
     val isStudent: Boolean = false,
     val isDelegatedStudent: Boolean = false,
@@ -42,8 +40,8 @@ data class UserSession(
 
     val isSuperAdmin: Boolean
         get() = isRealAdmin && (
-            username.equals("admin", ignoreCase = true) ||
-                role.uppercase() in setOf("ADMIN", "SUPER_ADMIN", "QUAN_TRI")
+            username == "admin" ||
+                role.uppercase(Locale.ROOT) in setOf("ADMIN", "SUPER_ADMIN", "QUAN_TRI")
             )
 
     fun hasPerm(key: String): Boolean = if (isSuperAdmin) true else permissions[key] == true
@@ -51,9 +49,6 @@ data class UserSession(
     val canManageAttendance: Boolean get() = hasPerm("canManageAttendance")
     val canManageVolunteer: Boolean get() = hasPerm("canManageVolunteer")
     val canCreateActivity: Boolean get() = hasPerm("canCreateActivity") || canManageVolunteer
-    val canBookRoom: Boolean get() = isSuperAdmin || hasPerm("canBookRoom")
-    val canManageRooms: Boolean get() = isRealAdmin && (isSuperAdmin || hasPerm("canManageRooms"))
-    val canViewStudentDirectory: Boolean get() = isRealAdmin && (isSuperAdmin || canManageAttendance || canManageVolunteer)
     val canManageStudents: Boolean get() = isRealAdmin && (isSuperAdmin || canManageAttendance)
 }
 
@@ -67,7 +62,10 @@ data class ApiResult(
 class ApiClient private constructor(context: Context) {
     companion object {
         const val DEFAULT_SERVER = "https://tinhnguyen.tmkhiem.id.vn"
-        private const val FALLBACK_VERSION = "2.2.0"
+        private const val FALLBACK_VERSION = "2.3.0"
+        private const val SESSION_COOKIE_NAME = "hcmue_session"
+        const val NO_ATTENDANCE_PERM_MSG =
+            "Tài khoản này chưa được cấp quyền Điểm danh. Vui lòng dùng tài khoản có quyền Điểm danh hoặc truy cập phiên bản Web."
 
         @Volatile
         private var INSTANCE: ApiClient? = null
@@ -80,40 +78,29 @@ class ApiClient private constructor(context: Context) {
 
         private val AUTH_PROBE_PATHS = setOf(
             "/auth/me",
-            "/auth/student/me",
             "/auth/login",
-            "/auth/student/login",
             "/auth/logout",
-            "/auth/student/logout",
         )
     }
 
     private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences("hcmue_attendance", Context.MODE_PRIVATE)
-    private val io = Executors.newFixedThreadPool(4)
+    private val io = Executors.newFixedThreadPool(6)
+    private val scanIo = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val cookieList = mutableListOf<Cookie>()
     private val unauthorizedFired = AtomicBoolean(false)
 
+    val serverUrl: String = DEFAULT_SERVER
     val appVersion: String = resolvePackageVersion(appContext)
 
     @Volatile
     var session: UserSession? = null
 
     @Volatile
-    var volunteerLookupEnabled: Boolean = true
-
-    @Volatile
     var onUnauthorized: (() -> Unit)? = null
-
-    var serverUrl: String
-        get() = prefs.getString("server_url", DEFAULT_SERVER)?.trim()?.trimEnd('/')?.ifEmpty { DEFAULT_SERVER }
-            ?: DEFAULT_SERVER
-        set(value) {
-            prefs.edit().putString("server_url", value.trim().trimEnd('/').ifEmpty { DEFAULT_SERVER }).apply()
-        }
 
     var savedUsername: String
         get() = prefs.getString("saved_username", "") ?: ""
@@ -123,11 +110,25 @@ class ApiClient private constructor(context: Context) {
         get() = prefs.getBoolean("dark_mode", false)
         set(value) = prefs.edit().putBoolean("dark_mode", value).apply()
 
-    var deviceToken: String?
-        get() = prefs.getString("device_token", null)?.takeIf { it.isNotBlank() }
+    var lastSelectedSessionId: String?
+        get() = prefs.getString("last_session_id", null)?.takeIf { it.isNotBlank() }
         set(value) {
-            if (value.isNullOrBlank()) prefs.edit().remove("device_token").apply()
-            else prefs.edit().putString("device_token", value.trim()).apply()
+            if (value.isNullOrBlank()) prefs.edit().remove("last_session_id").apply()
+            else prefs.edit().putString("last_session_id", value).apply()
+        }
+
+    var lastSelectedRoundId: String?
+        get() = prefs.getString("last_round_id", null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove("last_round_id").apply()
+            else prefs.edit().putString("last_round_id", value).apply()
+        }
+
+    var lastActiveTab: String
+        get() = prefs.getString("last_active_tab", "SUMMARY")?.takeIf { it == "SUMMARY" || it == "LOGS" } ?: "SUMMARY"
+        set(value) {
+            val safe = if (value == "LOGS") "LOGS" else "SUMMARY"
+            prefs.edit().putString("last_active_tab", safe).apply()
         }
 
     private fun resolvePackageVersion(ctx: Context): String {
@@ -180,13 +181,38 @@ class ApiClient private constructor(context: Context) {
             .build()
     }
 
-    fun hasSessionCookies(targetUrl: String = serverUrl): Boolean {
-        val httpUrl = "$targetUrl/api/auth/me".toHttpUrlOrNull() ?: return false
-        // Ensure cookies are loaded
+    private val logoutClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun hasSessionCookies(): Boolean {
+        val httpUrl = "$serverUrl/api/auth/me".toHttpUrlOrNull() ?: return false
         client
         synchronized(cookieList) {
             val now = System.currentTimeMillis()
-            return cookieList.any { it.expiresAt > now && it.matches(httpUrl) }
+            val expiredRemoved = cookieList.removeAll { it.expiresAt <= now }
+            if (expiredRemoved) saveCookiesLocked()
+            return cookieList.any {
+                it.name == SESSION_COOKIE_NAME &&
+                    it.value.isNotBlank() &&
+                    it.expiresAt > now &&
+                    it.matches(httpUrl)
+            }
+        }
+    }
+
+    private fun snapshotCookieHeader(): String {
+        val httpUrl = "$serverUrl/api/auth/logout".toHttpUrlOrNull() ?: return ""
+        client
+        synchronized(cookieList) {
+            val now = System.currentTimeMillis()
+            return cookieList
+                .filter { it.expiresAt > now && it.matches(httpUrl) }
+                .joinToString("; ") { "${it.name}=${it.value}" }
         }
     }
 
@@ -243,7 +269,6 @@ class ApiClient private constructor(context: Context) {
                 }
                 return
             }
-            // Legacy migration from v2.1.0 saved_cookies format
             val rawLegacy = prefs.getString("saved_cookies", null) ?: return
             try {
                 val root = JSONObject(rawLegacy)
@@ -281,11 +306,41 @@ class ApiClient private constructor(context: Context) {
         synchronized(cookieList) {
             cookieList.clear()
         }
-        prefs.edit().remove("saved_cookies").remove("saved_cookies_v2").apply()
+        prefs.edit()
+            .remove("saved_cookies")
+            .remove("saved_cookies_v2")
+            .remove("device_token")
+            .remove("last_session_id")
+            .remove("last_round_id")
+            .remove("last_active_tab")
+            .apply()
+        runAsync {
+            try {
+                val exportsDir = File(appContext.cacheDir, "exports")
+                if (exportsDir.isDirectory) {
+                    exportsDir.listFiles()?.forEach { f ->
+                        try {
+                            f.delete()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun runAsync(task: () -> Unit) {
         io.execute {
+            try {
+                task()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun runScanAsync(task: () -> Unit) {
+        scanIo.execute {
             try {
                 task()
             } catch (_: Exception) {
@@ -302,42 +357,33 @@ class ApiClient private constructor(context: Context) {
         return clean in AUTH_PROBE_PATHS
     }
 
-    private fun isStudentOnlyPortalPath(path: String): Boolean {
-        val clean = path.substringBefore("?").trim()
-        return clean == "/activities/public/my-registrations" ||
-            clean.startsWith("/activities/public/shifts/") ||
-            (clean.startsWith("/activities/public/") &&
-                (clean.endsWith("/register") || clean.endsWith("/shifts/register")))
-    }
-
     private fun handleUnauthorizedIfNeeded(path: String) {
         if (isAuthProbePath(path)) return
-        val cur = session ?: return
-        if (cur.isRealAdmin && isStudentOnlyPortalPath(path)) return
+        if (session == null) return
         clearSession()
         if (unauthorizedFired.compareAndSet(false, true)) {
             onUi { onUnauthorized?.invoke() }
         }
     }
 
-    fun request(
-        method: String,
-        path: String,
-        body: JSONObject? = null,
-        extraHeaders: Map<String, String> = emptyMap()
-    ): ApiResult {
+    private fun mapNetworkException(e: Throwable): String {
+        return when (e) {
+            is SocketTimeoutException -> "Hết thời gian chờ máy chủ. Vui lòng thử lại."
+            is UnknownHostException -> "Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi / 4G."
+            is IOException -> "Mất kết nối máy chủ. Vui lòng thử lại."
+            else -> "Không thể kết nối máy chủ. Vui lòng thử lại."
+        }
+    }
+
+    fun request(method: String, path: String, body: JSONObject? = null): ApiResult {
         return try {
             val url = if (path.startsWith("http")) path else "$serverUrl/api$path"
             val builder = Request.Builder().url(url).header("Accept", "application/json")
-            for ((k, v) in extraHeaders) {
-                builder.header(k, v)
-            }
             val reqBody = body?.toString()?.toRequestBody(jsonMedia)
             when (method.uppercase()) {
                 "GET" -> builder.get()
                 "POST" -> builder.post(reqBody ?: "{}".toRequestBody(jsonMedia))
                 "PATCH" -> builder.patch(reqBody ?: "{}".toRequestBody(jsonMedia))
-                "PUT" -> builder.put(reqBody ?: "{}".toRequestBody(jsonMedia))
                 "DELETE" -> if (reqBody != null) builder.delete(reqBody) else builder.delete()
                 else -> builder.get()
             }
@@ -366,7 +412,6 @@ class ApiClient private constructor(context: Context) {
                     JSONObject().put("raw", raw)
                 }
 
-                // Never treat HTML-200 or non-JSON 200 (except 204 No Content) as ok = true
                 if (resp.isSuccessful && resp.code != 204 && (!validJson || contentType.contains("text/html"))) {
                     return ApiResult(
                         false,
@@ -383,51 +428,77 @@ class ApiClient private constructor(context: Context) {
                 ApiResult(ok, resp.code, json, msg)
             }
         } catch (e: Exception) {
-            ApiResult(false, 0, JSONObject(), e.message ?: "Không thể kết nối máy chủ")
+            ApiResult(false, 0, JSONObject(), mapNetworkException(e))
         }
     }
 
     fun get(path: String): ApiResult = request("GET", path)
-    fun post(path: String, body: JSONObject? = null, extraHeaders: Map<String, String> = emptyMap()): ApiResult =
-        request("POST", path, body, extraHeaders)
+    fun post(path: String, body: JSONObject? = null): ApiResult = request("POST", path, body)
     fun patch(path: String, body: JSONObject? = null): ApiResult = request("PATCH", path, body)
-    fun put(path: String, body: JSONObject? = null): ApiResult = request("PUT", path, body)
     fun delete(path: String, body: JSONObject? = null): ApiResult = request("DELETE", path, body)
 
-    fun getBytes(path: String): ByteArray? {
+    fun getBytesResult(path: String): Pair<ByteArray?, String> {
         return try {
             val url = if (path.startsWith("http")) path else "$serverUrl/api$path"
             val req = Request.Builder().url(url).get().build()
             client.newCall(req).execute().use { resp ->
                 if (resp.code == 401) {
                     handleUnauthorizedIfNeeded(path)
-                    return null
+                    return null to "Phiên đăng nhập đã hết hạn"
                 }
-                if (!resp.isSuccessful) return null
+                if (!resp.isSuccessful) {
+                    return null to "Không thể xuất tệp Excel (mã ${resp.code})"
+                }
                 val ct = resp.header("Content-Type").orEmpty().lowercase()
-                if (ct.contains("text/html") || ct.contains("application/json")) return null
-                resp.body?.bytes()
+                if (ct.contains("text/html") || ct.contains("application/json")) {
+                    return null to "Máy chủ trả về dữ liệu Excel không hợp lệ"
+                }
+                val bytes = resp.body?.bytes()
+                if (bytes == null || bytes.isEmpty()) {
+                    null to "Tệp Excel trống"
+                } else {
+                    bytes to "Thành công"
+                }
             }
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            null to mapNetworkException(e)
         }
     }
 
-    fun downloadFile(url: String, destFile: File, onProgress: (Int) -> Unit): Boolean {
+    fun downloadFile(
+        url: String,
+        destFile: File,
+        onCallCreated: ((Call) -> Unit)? = null,
+        onProgress: (Int) -> Unit
+    ): Pair<Boolean, String> {
+        destFile.parentFile?.mkdirs()
+        val tmp = File(destFile.parentFile, "${destFile.name}.part")
         return try {
             val fullUrl = if (url.startsWith("http")) url else "$serverUrl/${url.trimStart('/')}"
             val req = Request.Builder().url(fullUrl).get().build()
             val dlClient = client.newBuilder()
                 .readTimeout(120, TimeUnit.SECONDS)
                 .build()
-            dlClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return false
+            val call = dlClient.newCall(req)
+            onCallCreated?.invoke(call)
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    tmp.delete()
+                    return false to "Không thể tải tệp cập nhật (mã ${resp.code})"
+                }
                 val ct = resp.header("Content-Type").orEmpty().lowercase()
-                if (ct.contains("text/html")) return false
-                val body = resp.body ?: return false
+                if (ct.contains("text/html")) {
+                    tmp.delete()
+                    return false to "Tệp tải về không hợp lệ"
+                }
+                val body = resp.body ?: run {
+                    tmp.delete()
+                    return false to "Không có dữ liệu tệp cập nhật"
+                }
                 val total = body.contentLength()
-                destFile.parentFile?.mkdirs()
-                val tmp = File(destFile.parentFile, "${destFile.name}.part")
+                if (total <= 0L) {
+                    onProgress(-1)
+                }
                 body.byteStream().use { input ->
                     FileOutputStream(tmp).use { out ->
                         val buf = ByteArray(8192)
@@ -438,7 +509,7 @@ class ApiClient private constructor(context: Context) {
                             if (read == -1) break
                             out.write(buf, 0, read)
                             downloaded += read
-                            if (total > 0) {
+                            if (total > 0L) {
                                 val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                                 if (pct != lastPct) {
                                     lastPct = pct
@@ -455,10 +526,14 @@ class ApiClient private constructor(context: Context) {
                     tmp.delete()
                 }
                 onProgress(100)
-                true
+                true to "Thành công"
             }
-        } catch (_: Exception) {
-            false
+        } catch (e: Exception) {
+            try {
+                if (tmp.exists()) tmp.delete()
+            } catch (_: Exception) {
+            }
+            false to mapNetworkException(e)
         }
     }
 
@@ -477,16 +552,9 @@ class ApiClient private constructor(context: Context) {
         val role = adminObj.optStr("role", "ADMIN")
         val delegated = adminObj.optBoolean("isDelegatedStudent", false) || role.equals("SINH_VIEN", ignoreCase = true)
         return UserSession(
-            id = adminObj.optStr("id"),
             username = adminObj.optStr("username"),
             fullName = adminObj.optStr("fullName").ifBlank { adminObj.optStr("username") },
             role = role,
-            department = adminObj.optStr("department"),
-            cohort = adminObj.optStr("cohort"),
-            staffCode = adminObj.optStr("staffCode"),
-            position = adminObj.optStr("position"),
-            email = adminObj.optStr("email"),
-            phone = adminObj.optStr("phone"),
             mustChangePassword = adminObj.optBoolean("mustChangePassword", false),
             isStudent = delegated,
             isDelegatedStudent = delegated,
@@ -494,26 +562,10 @@ class ApiClient private constructor(context: Context) {
         )
     }
 
-    fun parseStudentSession(studentObj: JSONObject): UserSession {
-        return UserSession(
-            id = studentObj.optStr("id"),
-            username = studentObj.optStr("studentNo"),
-            fullName = studentObj.optStr("fullName").ifBlank { studentObj.optStr("studentNo") },
-            role = "SINH_VIEN",
-            department = studentObj.optStr("department"),
-            cohort = studentObj.optStr("cohort"),
-            staffCode = studentObj.optStr("studentNo"),
-            mustChangePassword = !studentObj.optBoolean("hasCustomPassword", true),
-            isStudent = true,
-            isDelegatedStudent = false,
-            permissions = parsePerms(studentObj.optJSONObject("permissions")),
-        )
-    }
-
-    /** Check existing cookie session (admin/delegated first, then student; short-circuit when offline) */
+    /** Check existing hcmue_session cookie via GET /auth/me (short-circuit when offline or transient 5xx) */
     fun restoreSession(): UserSession? {
         val adminRes = get("/auth/me")
-        if (adminRes.code == 0) {
+        if (adminRes.code == 0 || adminRes.code >= 500) {
             return null
         }
         if (adminRes.ok) {
@@ -522,21 +574,6 @@ class ApiClient private constructor(context: Context) {
                 val s = parseAdminSession(a)
                 session = s
                 unauthorizedFired.set(false)
-                refreshLookupFlag()
-                return s
-            }
-        }
-        val stuRes = get("/auth/student/me")
-        if (stuRes.code == 0) {
-            return null
-        }
-        if (stuRes.ok) {
-            val st = stuRes.json.optJSONObject("student")
-            if (st != null) {
-                val s = parseStudentSession(st)
-                session = s
-                unauthorizedFired.set(false)
-                refreshLookupFlag()
                 return s
             }
         }
@@ -545,8 +582,8 @@ class ApiClient private constructor(context: Context) {
     }
 
     /**
-     * Unified login: calls ONLY POST /auth/login (backend handles both Admin/Staff & all Students
-     * including locked-student checks), then immediately fetches canonical GET /auth/me via restoreSession().
+     * Unified login: POST /auth/login then GET /auth/me.
+     * Enforces canManageAttendance gate and only persists savedUsername after gate passes.
      */
     fun loginUnified(username: String, password: String): Pair<UserSession?, String> {
         val cleanUser = username.trim()
@@ -556,35 +593,61 @@ class ApiClient private constructor(context: Context) {
             return null to res.message.ifBlank { "Sai tài khoản hoặc mật khẩu" }
         }
         val canonical = restoreSession()
-        if (canonical != null) {
-            savedUsername = cleanUser
-            unauthorizedFired.set(false)
-            return canonical to "Đăng nhập thành công"
+        if (canonical == null) {
+            clearSession()
+            return null to "Không thể tải thông tin phiên đăng nhập"
         }
-        return null to "Không thể tải thông tin phiên đăng nhập"
+        if (!canonical.canManageAttendance) {
+            logout()
+            return null to NO_ATTENDANCE_PERM_MSG
+        }
+        savedUsername = cleanUser
+        unauthorizedFired.set(false)
+        return canonical to "Đăng nhập thành công"
     }
 
-    fun logout() {
-        try {
-            if (session?.isStudent == true && session?.isDelegatedStudent != true) {
-                post("/auth/student/logout")
-            } else {
-                post("/auth/logout")
-                post("/auth/student/logout")
+    fun changePassword(currentPassword: String, newPassword: String): ApiResult {
+        val payload = JSONObject()
+            .put("currentPassword", currentPassword)
+            .put("newPassword", newPassword)
+        val res = post("/auth/change-password", payload)
+        if (res.ok) {
+            val updated = session?.copy(mustChangePassword = false)
+            session = updated
+            val meRes = get("/auth/me")
+            if (meRes.ok) {
+                meRes.json.optJSONObject("admin")?.let { a ->
+                    session = parseAdminSession(a).copy(mustChangePassword = false)
+                    unauthorizedFired.set(false)
+                }
+            } else if (meRes.code != 401 && updated != null) {
+                session = updated
             }
-        } catch (_: Exception) {
         }
+        return res
+    }
+
+    /**
+     * Instant local logout: snapshots current Cookie header, clears local session/cookies immediately
+     * so re-login or recreate() cannot race, then notifies POST /auth/logout asynchronously.
+     */
+    fun logout() {
+        val cookieHeader = snapshotCookieHeader()
         clearSession()
         unauthorizedFired.set(false)
-    }
-
-    private fun refreshLookupFlag() {
-        try {
-            val res = get("/settings/volunteer-lookup")
-            if (res.ok) {
-                volunteerLookupEnabled = res.json.optBoolean("enabled", true)
+        if (cookieHeader.isNotBlank()) {
+            runAsync {
+                try {
+                    val req = Request.Builder()
+                        .url("$serverUrl/api/auth/logout")
+                        .header("Accept", "application/json")
+                        .header("Cookie", cookieHeader)
+                        .post("{}".toRequestBody(jsonMedia))
+                        .build()
+                    logoutClient.newCall(req).execute().use { /* fire-and-forget server revoke */ }
+                } catch (_: Exception) {
+                }
             }
-        } catch (_: Exception) {
         }
     }
 }

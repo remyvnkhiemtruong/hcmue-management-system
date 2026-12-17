@@ -12,8 +12,10 @@ on:
     paths:
       - 'attendance-desktop/auto_updater.py'
       - 'attendance-desktop/hcmue_nfc_portable.py'
-      - 'attendance-desktop/hcmue_health_desktop.py'
-      - 'attendance-desktop/hcmue_health_entry_desktop.py'
+      - 'attendance-desktop/desktop_app/**'
+      - 'attendance-desktop/assets/**'
+      - 'attendance-desktop/HCMUE-NFC-Portable.spec'
+      - 'attendance-desktop/requirements.txt'
       - '.github/workflows/build-desktop-clients.yml'
 
 jobs:
@@ -37,51 +39,42 @@ jobs:
       - name: Install Python dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install PyQt6 pyscard pyserial pyusb libusb-package requests websocket-client pyinstaller
+          pip install -r attendance-desktop/requirements.txt pyinstaller
 
-      - name: Build 3 Ubuntu Linux executables
+      - name: Build Ubuntu Linux Attendance executable
         working-directory: attendance-desktop
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed \
             --name HCMUE-NFC-Portable \
             --add-data "assets:assets" \
+            --hidden-import PyQt6.QtSvg \
+            --hidden-import PyQt6.QtNetwork \
+            --exclude-module tkinter \
+            --exclude-module PyQt6.QtWebEngineCore \
+            --exclude-module PyQt6.QtWebEngineWidgets \
+            --exclude-module PyQt6.QtWebEngineQuick \
             hcmue_nfc_portable.py
 
-          pyinstaller --noconfirm --clean --onefile --windowed \
-            --name HCMUE-KhamSucKhoe-Desktop \
-            --add-data "assets:assets" \
-            hcmue_health_desktop.py
-
-          pyinstaller --noconfirm --clean --onefile --windowed \
-            --name HCMUE-NhapLieu-KSK \
-            --add-data "assets:assets" \
-            hcmue_health_entry_desktop.py
-
-      - name: Package Ubuntu tar.gz bundles with helper script
+      - name: Package Ubuntu tar.gz bundle with helper script
         working-directory: attendance-desktop
         run: |
-          mkdir -p release-ubuntu
-          cat << 'EOF' > release-ubuntu/install-ubuntu-deps.sh
+          mkdir -p release-ubuntu/HCMUE-NFC-Portable-Ubuntu
+          cat << 'EOF' > release-ubuntu/HCMUE-NFC-Portable-Ubuntu/install-ubuntu-deps.sh
           #!/usr/bin/env bash
           set -e
-          echo "Installing Ubuntu runtime dependencies for HCMUE Desktop (PC/SC NFC + Keyboard Wedge)..."
+          echo "Installing Ubuntu runtime dependencies for HCMUE Attendance Desktop (PC/SC NFC + Qt6)..."
           sudo apt-get update
-          sudo apt-get install -y pcscd libpcsclite1 libxcb-cursor0 xdotool xclip
+          sudo apt-get install -y pcscd libpcsclite1 libxcb-cursor0
           sudo systemctl enable --now pcscd || true
-          echo "Done! You can now run the HCMUE desktop app."
+          echo "Done! You can now run HCMUE-NFC-Portable."
           EOF
-          chmod +x release-ubuntu/install-ubuntu-deps.sh
-
-          for app in HCMUE-NFC-Portable HCMUE-KhamSucKhoe-Desktop HCMUE-NhapLieu-KSK; do
-            mkdir -p "release-ubuntu/${app}-Ubuntu"
-            cp "dist/${app}" "release-ubuntu/${app}-Ubuntu/${app}"
-            chmod +x "release-ubuntu/${app}-Ubuntu/${app}"
-            cp release-ubuntu/install-ubuntu-deps.sh "release-ubuntu/${app}-Ubuntu/"
-            tar -czf "release-ubuntu/${app}-Ubuntu.tar.gz" -C release-ubuntu "${app}-Ubuntu"
-          done
+          chmod +x release-ubuntu/HCMUE-NFC-Portable-Ubuntu/install-ubuntu-deps.sh
+          cp dist/HCMUE-NFC-Portable release-ubuntu/HCMUE-NFC-Portable-Ubuntu/HCMUE-NFC-Portable
+          chmod +x release-ubuntu/HCMUE-NFC-Portable-Ubuntu/HCMUE-NFC-Portable
+          tar -czf release-ubuntu/HCMUE-NFC-Portable-Ubuntu.tar.gz -C release-ubuntu HCMUE-NFC-Portable-Ubuntu
           ls -lh release-ubuntu/*.tar.gz
 
-      - name: Stage packages in a draft release
+      - name: Stage package in a draft release
         if: inputs.staging_release
         shell: bash
         env:
@@ -91,7 +84,7 @@ jobs:
           test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
           gh release upload "$STAGING_RELEASE" attendance-desktop/release-ubuntu/*.tar.gz
 
-      - name: Upload Ubuntu artifacts
+      - name: Upload Ubuntu artifact
         if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
@@ -116,44 +109,38 @@ jobs:
       - name: Install Python dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install PyQt6 pyscard pyserial pyusb libusb-package requests websocket-client pyinstaller
+          pip install -r attendance-desktop/requirements.txt pyinstaller
 
-      - name: Build 3 macOS .app bundles
+      - name: Build macOS Attendance .app bundle
         working-directory: attendance-desktop
         run: |
           pyinstaller --noconfirm --clean --windowed \
             --name HCMUE-NFC-Portable \
             --add-data "assets:assets" \
+            --hidden-import PyQt6.QtSvg \
+            --hidden-import PyQt6.QtNetwork \
+            --exclude-module tkinter \
+            --exclude-module PyQt6.QtWebEngineCore \
+            --exclude-module PyQt6.QtWebEngineWidgets \
+            --exclude-module PyQt6.QtWebEngineQuick \
             hcmue_nfc_portable.py
 
-          pyinstaller --noconfirm --clean --windowed \
-            --name HCMUE-KhamSucKhoe-Desktop \
-            --add-data "assets:assets" \
-            hcmue_health_desktop.py
-
-          pyinstaller --noconfirm --clean --windowed \
-            --name HCMUE-NhapLieu-KSK \
-            --add-data "assets:assets" \
-            hcmue_health_entry_desktop.py
-
-      - name: Package macOS .zip bundles
+      - name: Package macOS .zip bundle
         working-directory: attendance-desktop
         run: |
-          version=$(sed -nE 's/^APP_VERSION = "([^"]+)".*/\1/p' auto_updater.py)
+          version=$(sed -nE 's/^APP_VERSION = "([^"]+)".*/\1/p' desktop_app/__init__.py)
           test -n "$version"
           mkdir -p release-macos
-          for app in HCMUE-NFC-Portable HCMUE-KhamSucKhoe-Desktop HCMUE-NhapLieu-KSK; do
-            bundle="dist/${app}.app"
-            plist="$bundle/Contents/Info.plist"
-            plutil -replace CFBundleShortVersionString -string "$version" "$plist"
-            plutil -replace CFBundleVersion -string "$version" "$plist"
-            codesign --force --sign - "$bundle"
-            codesign --verify --deep --strict "$bundle"
-            ditto -c -k --sequesterRsrc --keepParent "dist/${app}.app" "release-macos/${app}-macOS.zip"
-          done
+          bundle="dist/HCMUE-NFC-Portable.app"
+          plist="$bundle/Contents/Info.plist"
+          plutil -replace CFBundleShortVersionString -string "$version" "$plist"
+          plutil -replace CFBundleVersion -string "$version" "$plist"
+          codesign --force --sign - "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "release-macos/HCMUE-NFC-Portable-macOS.zip"
           ls -lh release-macos/*.zip
 
-      - name: Stage packages in a draft release
+      - name: Stage package in a draft release
         if: inputs.staging_release
         shell: bash
         env:
@@ -163,7 +150,7 @@ jobs:
           test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
           gh release upload "$STAGING_RELEASE" attendance-desktop/release-macos/*.zip
 
-      - name: Upload macOS artifacts
+      - name: Upload macOS artifact
         if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
@@ -185,16 +172,14 @@ jobs:
       - name: Install Python dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install PyQt6 pyscard pyserial pyusb libusb-package requests websocket-client pyinstaller
+          pip install -r attendance-desktop/requirements.txt pyinstaller
 
-      - name: Build 3 Windows Portable .exe files
+      - name: Build Windows Attendance Portable .exe
         working-directory: attendance-desktop
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name HCMUE-NFC-Portable --add-data "assets;assets" --icon "assets/logo_hcmue.ico" hcmue_nfc_portable.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name HCMUE-KhamSucKhoe-Desktop --add-data "assets;assets" --collect-all libusb_package --icon "assets/logo_hcmue.ico" hcmue_health_desktop.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name HCMUE-NhapLieu-KSK --add-data "assets;assets" --icon "assets/logo_hcmue.ico" hcmue_health_entry_desktop.py
+          pyinstaller --noconfirm --clean HCMUE-NFC-Portable.spec
 
-      - name: Stage packages in a draft release
+      - name: Stage package in a draft release
         if: inputs.staging_release
         shell: bash
         env:
@@ -202,14 +187,11 @@ jobs:
           STAGING_RELEASE: ${{ inputs.staging_release }}
         run: |
           test "$(gh release view "$STAGING_RELEASE" --json isDraft --jq .isDraft)" = true
-          gh release upload "$STAGING_RELEASE" attendance-desktop/dist/HCMUE-NFC-Portable.exe attendance-desktop/dist/HCMUE-KhamSucKhoe-Desktop.exe attendance-desktop/dist/HCMUE-NhapLieu-KSK.exe
+          gh release upload "$STAGING_RELEASE" attendance-desktop/dist/HCMUE-NFC-Portable.exe
 
-      - name: Upload Windows artifacts
+      - name: Upload Windows artifact
         if: ${{ !inputs.staging_release }}
         uses: actions/upload-artifact@v4
         with:
           name: hcmue-desktop-windows
-          path: |
-            attendance-desktop/dist/HCMUE-NFC-Portable.exe
-            attendance-desktop/dist/HCMUE-KhamSucKhoe-Desktop.exe
-            attendance-desktop/dist/HCMUE-NhapLieu-KSK.exe
+          path: attendance-desktop/dist/HCMUE-NFC-Portable.exe

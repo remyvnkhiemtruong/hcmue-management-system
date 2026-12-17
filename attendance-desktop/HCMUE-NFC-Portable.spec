@@ -1,27 +1,34 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_submodules
 
-hidden_imports = (
-    collect_submodules('desktop_app')
-    + [
-        'auto_updater',
-        'PyQt6.QtSvg',
-        'PyQt6.QtSvgWidgets',
-        'smartcard',
-        'smartcard.System',
-        'smartcard.util',
-        'smartcard.scard',
-        'smartcard.pcsc',
-        'smartcard.pcsc.PCSCReader',
-        'smartcard.pcsc.PCSCContext',
-        'smartcard.pcsc.PCSCCardConnection',
-        'serial',
-        'serial.tools',
-        'serial.tools.list_ports',
-        'serial.tools.list_ports_windows',
-        'serial.tools.list_ports_posix',
-    ]
-)
+hidden_imports = [
+    'desktop_app',
+    'desktop_app.api',
+    'desktop_app.hardware',
+    'desktop_app.icons',
+    'desktop_app.main_window',
+    'desktop_app.pages_attendance',
+    'desktop_app.theme',
+    'auto_updater',
+    'certifi',
+    'PyQt6.QtSvg',
+    'PyQt6.QtNetwork',
+    'smartcard',
+    'smartcard.System',
+    'smartcard.scard',
+    'smartcard.scard.scard',
+    'smartcard.scard._scard',
+    'smartcard.reader.ReaderFactory',
+    'smartcard.pcsc',
+    'smartcard.pcsc.PCSCReader',
+    'smartcard.pcsc.PCSCReaderGroups',
+    'smartcard.pcsc.PCSCExceptions',
+    'smartcard.pcsc.PCSCCardConnection',
+    'serial',
+    'serial.serialwin32',
+    'serial.tools',
+    'serial.tools.list_ports',
+    'serial.tools.list_ports_windows',
+]
 
 a = Analysis(
     ['hcmue_nfc_portable.py'],
@@ -36,9 +43,16 @@ a = Analysis(
         'tkinter',
         '_tkinter',
         'wx',
+        'cryptography',
+        'OpenSSL',
         'PyQt6.QtWebEngine',
         'PyQt6.QtWebEngineCore',
         'PyQt6.QtWebEngineWidgets',
+        'PyQt6.QtWebEngineQuick',
+        'PyQt6.QtPdf',
+        'PyQt6.QtSql',
+        'PyQt6.QtTest',
+        'PyQt6.QtDesigner',
         'PyQt6.Qt3DCore',
         'PyQt6.QtMultimedia',
         'PyQt6.QtQml',

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Lock, User, Eye, EyeOff } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, Info } from 'lucide-react';
 import { api } from '../services/api';
 import { toast } from 'sonner';
 
@@ -112,6 +112,21 @@ export default function LoginPage() {
             {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
         </form>
+
+        <div className="mt-5 rounded-lg border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/30 px-3.5 py-3 text-xs text-slate-700 dark:text-slate-300">
+          <div className="flex items-center gap-1.5 font-semibold text-[#1e3a5f] dark:text-sky-300 mb-1.5">
+            <Info className="w-3.5 h-3.5 shrink-0" />
+            <span>Đối với sinh viên đăng nhập lần đầu</span>
+          </div>
+          <div className="space-y-0.5 pl-5 text-slate-600 dark:text-slate-300">
+            <p>
+              <span className="font-medium text-slate-800 dark:text-slate-100">Tên đăng nhập:</span> Mã số sinh viên
+            </p>
+            <p>
+              <span className="font-medium text-slate-800 dark:text-slate-100">Mật khẩu:</span> Mã số sinh viên
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );
