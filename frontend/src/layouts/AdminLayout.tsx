@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   Download,
   Loader2,
+  Presentation,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { disconnectSocket } from '../services/socket';
@@ -67,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'ĐIỂM DANH',
     items: [
       { label: 'Buổi điểm danh', path: '#sessions', icon: CalendarCheck, action: 'OPEN_SESSION_MODAL', requiredPerms: ['canManageAttendance'] },
+      { label: 'Hội nghị', path: '/admin/conferences', icon: Presentation, requiredPerms: ['canManageAttendance'] },
     ],
   },
   {
@@ -102,6 +104,7 @@ const PERM_GUARDS: Array<{ prefix: string; perms: string[] }> = [
   { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer'] },
   { prefix: '/admin/rfid-history', perms: ['canManageAttendance'] },
   { prefix: '/admin/attendance', perms: ['canManageAttendance'] },
+  { prefix: '/admin/conferences', perms: ['canManageAttendance'] },
   { prefix: '/admin/activities', perms: ['canCreateActivity', 'canManageVolunteer'] },
   { prefix: '/admin/volunteer', perms: ['canManageVolunteer'] },
   { prefix: '/admin/rooms', perms: ['canBookRoom', 'canManageRooms'] },

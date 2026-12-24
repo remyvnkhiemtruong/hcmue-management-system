@@ -70,6 +70,10 @@ import VolunteerPortalPage from './pages/VolunteerPortalPage';
 import StudentPortalAuthPage from './pages/StudentPortalAuthPage';
 import RoomBookingPage from './pages/RoomBookingPage';
 import ToolsPage from './pages/ToolsPage';
+import ConferencesPage from './pages/ConferencesPage';
+import ConferenceDetailPage from './pages/ConferenceDetailPage';
+import ConferenceScanPage from './pages/ConferenceScanPage';
+import ConferenceSeatsPage from './pages/ConferenceSeatsPage';
 
 import { api } from './services/api';
 import { useVolunteerLookupEnabled } from './hooks/useVolunteerLookupEnabled';
@@ -139,6 +143,10 @@ export default function App() {
             <Route path="students" element={<StudentsPage />} />
             <Route path="students/:studentNo" element={<StudentDetailPage />} />
             <Route path="tools" element={<ToolsPage />} />
+            <Route path="conferences" element={<ConferencesPage />} />
+            <Route path="conferences/:id" element={<ConferenceDetailPage />} />
+            <Route path="conferences/:id/scan" element={<ConferenceScanPage />} />
+            <Route path="conferences/:id/seats" element={<ConferenceSeatsPage />} />
             <Route path="rfid-history" element={<RfidHistoryPage />} />
             <Route path="attendance/:id" element={<AttendanceDetailPage />} />
             <Route path="activities" element={<ActivitiesPage />} />

@@ -20,6 +20,7 @@ import devicesRoutes from './modules/devices/devices.routes';
 import importRoutes from './modules/import/import.routes';
 import systemRoutes from './modules/system/system.routes';
 import roomsRoutes from './modules/rooms/rooms.routes';
+import conferencesRoutes from './modules/conferences/conference.routes';
 import { ExportService } from './modules/export/export.service';
 import { requireAdmin, requirePermission } from './middleware/auth.middleware';
 import { createCorsOriginValidator } from './utils/cors';
@@ -120,6 +121,7 @@ export function createApp() {
   app.use('/api/devices', devicesRoutes);
   app.use('/api/import', importRoutes);
   app.use('/api/rooms', roomsRoutes);
+  app.use('/api/conferences', conferencesRoutes);
   app.get('/api/app-version', (_req, res) => {
     const baseUrl = (process.env.APP_URL || 'https://tinhnguyen.tmkhiem.id.vn').replace(/\/+$/, '');
     const fileNames = {

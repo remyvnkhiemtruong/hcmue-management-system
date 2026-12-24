@@ -59,6 +59,13 @@ enum AttendanceStatus {
   CANCELLED
 }
 
+enum ConferenceStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  ARCHIVED
+}
+
 enum ApprovalStatus {
   PENDING
   APPROVED
@@ -92,6 +99,9 @@ model Student {
   gender              String?
   ethnicity           String?
   cccd                String?
+  birthplace          String?
+  address             String?
+  serviceRegistration String?   @map("service_registration")
   email               String?
   phone               String?
   rfid                String?   @unique
@@ -114,6 +124,7 @@ model Student {
   scanLogs          ScanLog[]
   rfidUpdateLogs    RfidUpdateLog[]
   activityLogs      ActivityLog[]
+  conferenceParticipants ConferenceParticipant[]
 
   @@index([fullNameNormalized])
   @@index([department])
@@ -123,6 +134,70 @@ model Student {
   @@index([ethnicity])
   @@index([rfid])
   @@map("students")
+}
+
+model Conference {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  description String?
+  eventDate   DateTime?        @map("event_date")
+  location    String?
+  status      ConferenceStatus @default(DRAFT)
+  createdBy   String?          @map("created_by")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  participants ConferenceParticipant[]
+  attendanceEvents ConferenceAttendanceEvent[]
+
+  @@index([status, eventDate])
+  @@map("conferences")
+}
+
+model ConferenceParticipant {
+  id                   String   @id @default(cuid())
+  conferenceId         String   @map("conference_id")
+  studentId            String   @map("student_id")
+  employeeCodeSnapshot String?  @map("employee_code_snapshot")
+  fullNameSnapshot     String?  @map("full_name_snapshot")
+  departmentSnapshot   String?  @map("department_snapshot")
+  positionSnapshot     String?  @map("position_snapshot")
+  seatCode             String?  @map("seat_code")
+  checkedInAt          DateTime? @map("checked_in_at")
+  status               String   @default("REGISTERED")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  conference Conference @relation(fields: [conferenceId], references: [id], onDelete: Cascade)
+  student    Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  events     ConferenceAttendanceEvent[]
+
+  @@unique([conferenceId, studentId])
+  @@index([conferenceId, employeeCodeSnapshot])
+  @@index([conferenceId, checkedInAt])
+  @@map("conference_participants")
+}
+
+model ConferenceAttendanceEvent {
+  id           String   @id @default(cuid())
+  conferenceId String   @map("conference_id")
+  participantId String  @map("participant_id")
+  action       String
+  source       String
+  deviceId     String?  @map("device_id")
+  actorId      String?  @map("actor_id")
+  requestId    String?  @unique @map("request_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  conference  Conference           @relation(fields: [conferenceId], references: [id], onDelete: Cascade)
+  participant ConferenceParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  device      Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  actor       Admin?               @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([conferenceId, createdAt])
+  @@index([participantId, createdAt])
+  @@map("conference_attendance_events")
 }
 
 model Admin {
@@ -147,6 +222,8 @@ model Admin {
   importLogs     ImportLog[]
   rfidUpdateLogs RfidUpdateLog[]
   activityLogs   ActivityLog[]
+  conferenceAttendanceEvents ConferenceAttendanceEvent[]
+
 
   @@map("admins")
 }
@@ -501,6 +578,7 @@ model Device {
   attendanceRecords AttendanceRecord[]
   scanLogs          ScanLog[]
   rfidUpdateLogs    RfidUpdateLog[]
+  conferenceAttendanceEvents ConferenceAttendanceEvent[]
 
   @@index([isActive])
   @@map("devices")
