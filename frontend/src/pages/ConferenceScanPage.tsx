@@ -1,31 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   Armchair,
   CheckCircle2,
   Clock,
+  CreditCard,
+  Crown,
   Maximize2,
   Minimize2,
+  PackageCheck,
   Play,
   Radio,
   ScanLine,
   Search,
+  Sparkles,
   UserCheck,
   UserPlus,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { AdminOutletContext } from '../layouts/AdminLayout';
 import NfcHardwareBar from '../components/NfcHardwareBar';
+import { DELEGATE_ROLE_META, isStaffType, normalizeDelegateRole } from '../utils/conferenceHall';
 import { api } from '../services/api';
 import { formatDateTimeVN, playBeep, vnLabel } from '../utils/format';
 import { getSocket } from '../services/socket';
 import { toast } from 'sonner';
 
-const isStaffType = (pt?: string | null) => pt === 'CAN_BO' || pt === 'GIANG_VIEN_CBNV';
-
 export default function ConferenceScanPage() {
+  const outlet = useOutletContext<AdminOutletContext | null>();
+  const canUpdateRfid = Boolean(!outlet?.isDelegatedStudent);
   const { id = '' } = useParams();
   const navigate = useNavigate();
 
@@ -40,6 +46,13 @@ export default function ConferenceScanPage() {
   const [addingWalkIn, setAddingWalkIn] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Quick seat assignment & RFID binding on scan result
+  const [quickSeatVal, setQuickSeatVal] = useState('');
+  const [savingQuickSeat, setSavingQuickSeat] = useState(false);
+  const [bindCodeVal, setBindCodeVal] = useState('');
+  const [bindingRfid, setBindingRfid] = useState(false);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
 
@@ -57,30 +70,76 @@ export default function ConferenceScanPage() {
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
     const socket = getSocket();
-    const refresh = (payload: any) => {
-      if (!payload?.conferenceId || payload.conferenceId === id) loadData();
+    const joinRoom = () => {
+      if (id) socket.emit('join:conference', id);
     };
+    if (socket.connected) joinRoom();
+    socket.on('connect', joinRoom);
+
+    let fullTimer: number | null = null;
+    const scheduleFullReload = (payload: any) => {
+      if (payload?.conferenceId && payload.conferenceId !== id) return;
+      if (fullTimer) window.clearTimeout(fullTimer);
+      fullTimer = window.setTimeout(() => void loadData(), 600);
+    };
+
+    // Incremental patch on single check-in / cancel (avoids 2,034-row HTTP storms!)
+    const onCheckedIn = (payload: any) => {
+      if (payload?.conferenceId && payload.conferenceId !== id) return;
+      const pid = payload?.participantId || payload?.participant?.id;
+      if (!pid) return;
+      setParticipants((prev) =>
+        prev.map((p) => (p.id === pid ? { ...p, checkedInAt: payload.checkedInAt || new Date().toISOString(), status: 'CHECKED_IN' } : p))
+      );
+    };
+
+    const onCancelled = (payload: any) => {
+      if (payload?.conferenceId && payload.conferenceId !== id) return;
+      const pid = payload?.participantId;
+      if (!pid) return;
+      setParticipants((prev) => prev.map((p) => (p.id === pid ? { ...p, checkedInAt: null, status: 'REGISTERED' } : p)));
+    };
+
+    const onSeatUpdated = (payload: any) => {
+      if (payload?.conferenceId && payload.conferenceId !== id) return;
+      if (payload?.participantId && payload?.seatCode !== undefined) {
+        setParticipants((prev) =>
+          prev.map((p) => (p.id === payload.participantId ? { ...p, seatCode: payload.seatCode } : p))
+        );
+      } else {
+        scheduleFullReload(payload);
+      }
+    };
+
     const onDeleted = (payload: any) => {
       if (payload?.conferenceId === id) {
         toast.warning('Hội nghị này đã bị xóa');
         navigate('/admin/conferences');
       }
     };
-    const evs = [
-      'conference:opened',
-      'conference:closed',
-      'conference:updated',
-      'conference:participants_updated',
-      'conference:participant_checked_in',
-      'conference:participant_checkin_cancelled',
-      'conference:seats_updated',
-    ];
-    evs.forEach((ev) => socket.on(ev, refresh));
+
+    socket.on('conference:participant_checked_in', onCheckedIn);
+    socket.on('conference:participant_checkin_cancelled', onCancelled);
+    socket.on('conference:seats_updated', onSeatUpdated);
+    socket.on('conference:opened', scheduleFullReload);
+    socket.on('conference:closed', scheduleFullReload);
+    socket.on('conference:updated', scheduleFullReload);
+    socket.on('conference:participants_updated', scheduleFullReload);
     socket.on('conference:deleted', onDeleted);
+
     return () => {
-      evs.forEach((ev) => socket.off(ev, refresh));
+      if (id) socket.emit('leave:conference', id);
+      if (fullTimer) window.clearTimeout(fullTimer);
+      socket.off('connect', joinRoom);
+      socket.off('conference:participant_checked_in', onCheckedIn);
+      socket.off('conference:participant_checkin_cancelled', onCancelled);
+      socket.off('conference:seats_updated', onSeatUpdated);
+      socket.off('conference:opened', scheduleFullReload);
+      socket.off('conference:closed', scheduleFullReload);
+      socket.off('conference:updated', scheduleFullReload);
+      socket.off('conference:participants_updated', scheduleFullReload);
       socket.off('conference:deleted', onDeleted);
     };
   }, [id, navigate]);
@@ -104,11 +163,18 @@ export default function ConferenceScanPage() {
     const stamped = { ...data, method, at: new Date().toISOString() };
     setResultPhotoOk(true);
     setResult(stamped);
-    setHistory((old) => [stamped, ...old].slice(0, 15));
+    setQuickSeatVal(data?.participant?.seatCode || '');
+    setBindCodeVal('');
+    setHistory((old) => [stamped, ...old].slice(0, 20));
     if (data.success) {
       if (soundEnabled) playBeep(data.status === 'DUPLICATE' ? 'warning' : 'success');
       if (navigator.vibrate) navigator.vibrate(data.status === 'DUPLICATE' ? [80, 60, 80] : 100);
-      loadData();
+      const pid = data?.participant?.id;
+      if (pid) {
+        setParticipants((prev) =>
+          prev.map((p) => (p.id === pid ? { ...p, checkedInAt: data.checkedInAt || new Date().toISOString(), status: 'CHECKED_IN' } : p))
+        );
+      }
     } else {
       if (soundEnabled) playBeep('error');
       if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
@@ -126,7 +192,7 @@ export default function ConferenceScanPage() {
       });
       recordOutcome(data, 'NFC');
     } catch (e: any) {
-      recordOutcome(e.data || { success: false, status: 'ERROR', message: e.message || 'Lỗi quét thẻ NFC' }, 'NFC');
+      recordOutcome(e.data || { success: false, status: 'ERROR', uid, message: e.message || 'Lỗi quét thẻ NFC' }, 'NFC');
     } finally {
       window.setTimeout(() => {
         busy.current = false;
@@ -179,24 +245,99 @@ export default function ConferenceScanPage() {
     if (!result?.participant?.personId || addingWalkIn) return;
     setAddingWalkIn(true);
     try {
-      await api.post(`/conferences/${id}/participants`, {
+      const res = await api.post(`/conferences/${id}/participants`, {
         studentIds: [result.participant.personId],
         autoCheckIn: true,
       });
+      const newPid = res?.data?.participantIds?.[0] || res?.data?.checkInResult?.participant?.id || '';
       const updatedOutcome = {
         success: true,
         status: 'RECORDED',
         message: 'Đã thêm vào Hội nghị và điểm danh thành công',
         personType: result.personType || result.participant.personType,
-        participant: result.participant,
+        participant: { ...result.participant, id: newPid },
         checkedInAt: new Date().toISOString(),
       };
       recordOutcome(updatedOutcome, 'MANUAL');
       toast.success(`Đã thêm & điểm danh ${result.participant.fullName}`);
+      void loadData();
     } catch (e: any) {
       toast.error(e.message || 'Không thể thêm đại biểu');
     } finally {
       setAddingWalkIn(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleQuickSeatSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const pid = result?.participant?.id;
+    if (!pid || savingQuickSeat) return;
+    const clean = quickSeatVal.trim().toUpperCase();
+    setSavingQuickSeat(true);
+    try {
+      await api.patch(`/conferences/${id}/participants/${pid}/seat`, { seatCode: clean || null });
+      setResult((prev: any) => (prev ? { ...prev, participant: { ...prev.participant, seatCode: clean || null } } : prev));
+      setParticipants((prev) => prev.map((p) => (p.id === pid ? { ...p, seatCode: clean || null } : p)));
+      toast.success(clean ? `Đã gán ghế ${clean}` : 'Đã xóa mã ghế');
+    } catch (err: any) {
+      const conflict = err?.data?.conflictParticipant;
+      if (conflict && window.confirm(`${err.message}\n\nHoán đổi ghế với ${conflict.fullName}?`)) {
+        await api.patch(`/conferences/${id}/participants/${pid}/seat`, { seatCode: clean, forceSwap: true });
+        setResult((prev: any) => (prev ? { ...prev, participant: { ...prev.participant, seatCode: clean } } : prev));
+        toast.success(`Đã hoán đổi sang ghế ${clean}`);
+        void loadData();
+      } else {
+        toast.error(err.message || 'Không thể gán ghế');
+      }
+    } finally {
+      setSavingQuickSeat(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleToggleMaterials = async () => {
+    const pid = result?.participant?.id;
+    if (!pid) return;
+    const nextVal = !result.participant.materialsReceived;
+    try {
+      await api.patch(`/conferences/${id}/participants/${pid}`, { materialsReceived: nextVal });
+      setResult((prev: any) => (prev ? { ...prev, participant: { ...prev.participant, materialsReceived: nextVal } } : prev));
+      setParticipants((prev) => prev.map((p) => (p.id === pid ? { ...p, materialsReceived: nextVal } : p)));
+      toast.success(nextVal ? 'Đã đánh dấu nhận tài liệu' : 'Đã bỏ đánh dấu nhận tài liệu');
+    } catch (e: any) {
+      toast.error(e.message || 'Không thể cập nhật');
+    }
+  };
+
+  const handleReplayLive = async () => {
+    const pid = result?.participant?.id;
+    if (!pid) return;
+    try {
+      await api.post(`/conferences/${id}/participants/${pid}/spotlight`);
+      toast.success('Đã chiếu hiệu ứng chào mừng lên Màn hình Live');
+    } catch (e: any) {
+      toast.error(e.message || 'Không thể gửi tín hiệu lên Màn hình Live');
+    }
+  };
+
+  const handleBindRfid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!result?.uid || !bindCodeVal.trim() || bindingRfid) return;
+    setBindingRfid(true);
+    try {
+      const res = await api.post(`/conferences/${id}/bind-rfid`, {
+        uid: result.uid,
+        code: bindCodeVal.trim(),
+        addIfMissing: true,
+      });
+      recordOutcome(res, 'NFC');
+      toast.success('Đã liên kết thẻ NFC & điểm danh thành công');
+      void loadData();
+    } catch (err: any) {
+      toast.error(err.message || 'Không thể liên kết thẻ NFC');
+    } finally {
+      setBindingRfid(false);
       inputRef.current?.focus();
     }
   };
@@ -258,6 +399,8 @@ export default function ConferenceScanPage() {
   }, [participants, manualInput]);
 
   const isStaffResult = isStaffType(result?.personType || result?.participant?.personType);
+  const resultRole = normalizeDelegateRole(result?.participant?.delegateRole);
+  const isVipResult = result?.success && resultRole === 'VIP';
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -302,7 +445,7 @@ export default function ConferenceScanPage() {
           >
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
-          {conference && conference.status !== 'OPEN' && (
+          {conference && conference.status !== 'OPEN' && canUpdateRfid && (
             <button
               type="button"
               disabled={opening}
@@ -324,23 +467,23 @@ export default function ConferenceScanPage() {
         </div>
       </div>
 
-      {/* Live Attendance Progress Bar + Staff / Student Breakdown */}
+      {/* Live Attendance Progress Bar */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3.5 text-xs">
           <div className="flex items-center gap-1.5">
             <UserCheck className="h-4 w-4 text-emerald-600" />
             <span>Đã điểm danh:</span>
-            <strong className="text-base text-emerald-600 tabular-nums">{liveStats.checked}</strong>
-            <span className="text-slate-400">/ {liveStats.total}</span>
+            <strong className="text-base text-emerald-600 tabular-nums">{liveStats.checked.toLocaleString('vi-VN')}</strong>
+            <span className="text-slate-400">/ {liveStats.total.toLocaleString('vi-VN')}</span>
           </div>
           {liveStats.staffTotal > 0 && (
             <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold tabular-nums">
-              Cán bộ: {liveStats.staffChecked}/{liveStats.staffTotal}
+              Cán bộ: {liveStats.staffChecked.toLocaleString('vi-VN')}/{liveStats.staffTotal.toLocaleString('vi-VN')}
             </span>
           )}
           {liveStats.svTotal > 0 && (
             <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold tabular-nums">
-              Sinh viên: {liveStats.svChecked}/{liveStats.svTotal}
+              Sinh viên: {liveStats.svChecked.toLocaleString('vi-VN')}/{liveStats.svTotal.toLocaleString('vi-VN')}
             </span>
           )}
         </div>
@@ -352,93 +495,178 @@ export default function ConferenceScanPage() {
         </div>
       </div>
 
-      {/* Hero Scan Result Card */}
+      {/* Hero Scan Result Card (VIP Gold / Success Emerald / Duplicate Amber / Error Rose) */}
       {result && (
         <div
-          className={`rounded-2xl border-2 p-5 shadow-sm transition-all ${
+          className={`rounded-2xl border-2 p-5 shadow-sm transition-all space-y-4 ${
             !result.success
               ? 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100'
               : result.status === 'DUPLICATE'
               ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
+              : isVipResult
+              ? 'border-amber-400 bg-gradient-to-br from-amber-50 via-yellow-50/70 to-emerald-50 text-amber-950 dark:border-amber-500 dark:from-amber-950/50 dark:to-emerald-950/40 dark:text-amber-50 shadow-md'
               : 'border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-black/10 dark:border-white/10">
             <div className="flex items-center gap-2 text-base font-bold">
-              {result.success ? <CheckCircle2 className="h-6 w-6 shrink-0" /> : <AlertTriangle className="h-6 w-6 shrink-0" />}
-              <span>{result.message}</span>
+              {isVipResult ? (
+                <Crown className="h-6 w-6 text-amber-500 shrink-0" />
+              ) : result.success ? (
+                <CheckCircle2 className="h-6 w-6 shrink-0" />
+              ) : (
+                <AlertTriangle className="h-6 w-6 shrink-0" />
+              )}
+              <span>{isVipResult ? `ĐÓN TIẾP VIP — ${result.message}` : result.message}</span>
             </div>
             <span className="text-xs font-semibold opacity-80">{formatDateTimeVN(result.checkedInAt || result.at)}</span>
           </div>
 
-          {result.participant && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                {/* Only render student ID card photo for SINH_VIEN (never for staff!) */}
-                {!isStaffResult && resultPhotoOk && result.participant.personCode && (
-                  <img
-                    src={`/api/students/photo/${encodeURIComponent(result.participant.personCode)}`}
-                    alt={result.participant.fullName}
-                    onError={() => setResultPhotoOk(false)}
-                    className="w-16 h-20 rounded-xl object-cover border border-black/10 shrink-0 bg-white"
-                  />
-                )}
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xl font-bold leading-tight">{result.participant.fullName}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                        isStaffResult
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-sky-600 text-white'
-                      }`}
-                    >
-                      {isStaffResult ? 'Cán bộ / Giảng viên' : `Sinh viên${result.participant.cohort ? ` (${result.participant.cohort})` : ''}`}
-                    </span>
-                  </div>
-                  <div className="text-xs opacity-90">
-                    Mã định danh: <strong className="font-mono">{result.participant.personCode}</strong>
-                  </div>
-                  <div className="text-xs opacity-90">
-                    {result.participant.department || 'Chưa rõ đơn vị'}
-                    {isStaffResult && result.participant.position ? ` · ${result.participant.position}` : ''}
-                  </div>
-                  {result.rfidUpdated && (
-                    <div className="inline-block mt-1 px-2 py-0.5 rounded bg-sky-600 text-white text-[11px] font-bold">
-                      {result.rfidUpdateType === 'AUTO_REGISTER'
-                        ? 'Đã tự động liên kết thẻ NFC mới'
-                        : 'Đã tự động cập nhật thẻ NFC thay thế'}
-                    </div>
+          {result.participant ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4 min-w-0">
+                  {/* Only render student ID card photo for SINH_VIEN (never for staff!) */}
+                  {!isStaffResult && resultPhotoOk && result.participant.personCode && (
+                    <img
+                      src={`/api/students/photo/${encodeURIComponent(result.participant.personCode)}`}
+                      alt={result.participant.fullName}
+                      onError={() => setResultPhotoOk(false)}
+                      className="w-16 h-20 rounded-xl object-cover border border-black/10 shrink-0 bg-white"
+                    />
                   )}
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xl font-bold leading-tight">{result.participant.fullName}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                          isStaffResult ? 'bg-indigo-600 text-white' : 'bg-sky-600 text-white'
+                        }`}
+                      >
+                        {isStaffResult ? 'Cán bộ / Giảng viên' : `Sinh viên${result.participant.cohort ? ` (${result.participant.cohort})` : ''}`}
+                      </span>
+                      {resultRole !== 'DELEGATE' && (
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${DELEGATE_ROLE_META[resultRole].badgeClass}`}>
+                          {DELEGATE_ROLE_META[resultRole].label}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs opacity-90">
+                      Mã định danh: <strong className="font-mono">{result.participant.personCode}</strong>
+                    </div>
+                    <div className="text-xs opacity-90">
+                      {result.participant.department || 'Chưa rõ đơn vị'}
+                      {isStaffResult && result.participant.position ? ` · ${result.participant.position}` : ''}
+                    </div>
+                    {result.participant.notes && (
+                      <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Ghi chú: {result.participant.notes}</div>
+                    )}
+                    {result.rfidUpdated && (
+                      <div className="inline-block mt-1 px-2 py-0.5 rounded bg-sky-600 text-white text-[11px] font-bold">
+                        {result.rfidUpdateType === 'AUTO_REGISTER'
+                          ? 'Đã tự động liên kết thẻ NFC mới'
+                          : 'Đã cập nhật liên kết thẻ NFC'}
+                      </div>
+                    )}
+                  </div>
                 </div>
+
+                {result.success ? (
+                  <div className="rounded-2xl bg-[#1e3a5f] text-white px-6 py-3.5 text-center shadow-md min-w-[145px]">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-200 flex items-center justify-center gap-1">
+                      <Armchair className="h-3.5 w-3.5" /> Vị trí ghế ngồi
+                    </div>
+                    <div className="mt-0.5 text-3xl font-black font-mono tracking-wide">
+                      {result.participant.seatCode || 'Tự do'}
+                    </div>
+                  </div>
+                ) : result.status === 'PERSON_NOT_REGISTERED_FOR_CONFERENCE' && result.participant.personId && conference?.status === 'OPEN' ? (
+                  <button
+                    type="button"
+                    disabled={addingWalkIn}
+                    onClick={handleWalkInAddAndCheckIn}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] px-4 py-3 text-xs font-bold text-white shadow-md disabled:opacity-50"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    {addingWalkIn ? 'Đang thêm...' : 'Thêm vào Hội nghị & Điểm danh ngay'}
+                  </button>
+                ) : null}
               </div>
 
-              {result.success ? (
-                <div className="rounded-2xl bg-[#1e3a5f] text-white px-6 py-3.5 text-center shadow-md min-w-[145px]">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-200 flex items-center justify-center gap-1">
-                    <Armchair className="h-3.5 w-3.5" /> Vị trí ghế ngồi
-                  </div>
-                  <div className="mt-0.5 text-3xl font-black font-mono tracking-wide">
-                    {result.participant.seatCode || 'Tự do'}
+              {/* Reception Desk Quick Actions: Quick Seat Assign + Materials Toggle + Replay on Live */}
+              {result.success && result.participant.id && (
+                <div className="pt-3 border-t border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <form onSubmit={handleQuickSeatSave} className="flex items-center gap-1.5">
+                    <span className="font-semibold opacity-80">Gán/đổi ghế nhanh:</span>
+                    <input
+                      value={quickSeatVal}
+                      onChange={(e) => setQuickSeatVal(e.target.value.toUpperCase())}
+                      placeholder="VD: A01"
+                      className="w-24 rounded-lg border border-black/15 dark:border-white/20 bg-white/90 dark:bg-slate-900 px-2.5 py-1 font-mono font-bold text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingQuickSeat}
+                      className="rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white px-2.5 py-1 font-semibold disabled:opacity-50"
+                    >
+                      {savingQuickSeat ? '...' : 'Lưu ghế'}
+                    </button>
+                  </form>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleMaterials}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+                        result.participant.materialsReceived
+                          ? 'bg-teal-600 text-white'
+                          : 'bg-white/80 dark:bg-slate-900 border border-black/15 dark:border-white/20 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" />
+                      {result.participant.materialsReceived ? 'Đã nhận tài liệu ✓' : 'Đánh dấu nhận tài liệu'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReplayLive}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 font-semibold"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Chiếu lên Màn hình Live
+                    </button>
                   </div>
                 </div>
-              ) : result.status === 'PERSON_NOT_REGISTERED_FOR_CONFERENCE' && result.participant.personId && conference?.status === 'OPEN' ? (
-                <button
-                  type="button"
-                  disabled={addingWalkIn}
-                  onClick={handleWalkInAddAndCheckIn}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#1e3a5f] hover:bg-[#162d4a] px-4 py-3 text-xs font-bold text-white shadow-md disabled:opacity-50"
-                >
-                  <UserPlus className="h-4 w-4" />
-                  {addingWalkIn ? 'Đang thêm...' : 'Thêm vào Hội nghị & Điểm danh ngay'}
-                </button>
-              ) : null}
+              )}
             </div>
+          ) : (
+            /* Unknown NFC card -> quick 1-step bind RFID & check-in! */
+            result.status === 'NOT_FOUND' &&
+            result.uid &&
+            canUpdateRfid &&
+            conference?.status === 'OPEN' && (
+              <form onSubmit={handleBindRfid} className="pt-2 flex flex-wrap items-center gap-2 text-xs">
+                <CreditCard className="h-4 w-4 shrink-0" />
+                <span className="font-semibold">
+                  Thẻ NFC <span className="font-mono">{result.uid}</span> chưa liên kết — nhập MSSV / Mã CB để gán &amp; điểm danh ngay:
+                </span>
+                <input
+                  value={bindCodeVal}
+                  onChange={(e) => setBindCodeVal(e.target.value)}
+                  placeholder="Nhập MSSV hoặc Mã CB..."
+                  className="rounded-lg border border-rose-300 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-slate-900 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={bindingRfid || !bindCodeVal.trim()}
+                  className="rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white px-3.5 py-1.5 font-semibold disabled:opacity-50"
+                >
+                  {bindingRfid ? 'Đang gán...' : 'Gán thẻ & Điểm danh'}
+                </button>
+              </form>
+            )
           )}
         </div>
       )}
 
-      {/* Unified Single Scan Stream (NFC + QR + Mã CB / MSSV + Name Lookup; Mobile NFC button only on phones) */}
+      {/* Unified Single Scan Stream */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
           <ScanLine className="h-4 w-4 text-[#1e3a5f] dark:text-sky-400" /> Quét điểm danh (NFC / QR / MSSV / Mã CB)

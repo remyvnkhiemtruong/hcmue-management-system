@@ -40,6 +40,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       const deviceToken =
         (socket.handshake.auth?.deviceToken as string | undefined) ||
         (socket.handshake.headers['x-device-token'] as string | undefined);
+      const conferenceLiveToken =
+        (socket.handshake.auth?.conferenceLiveToken as string | undefined) ||
+        (typeof socket.handshake.query?.conferenceLiveToken === 'string'
+          ? socket.handshake.query.conferenceLiveToken
+          : undefined);
 
       if (adminToken) {
         const payload = verifyAdminToken(adminToken);
@@ -99,6 +104,18 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         }
       }
 
+      if (conferenceLiveToken && conferenceLiveToken.length >= 16 && conferenceLiveToken.length <= 128) {
+        const conf = await prisma.conference.findUnique({
+          where: { liveDisplayToken: conferenceLiveToken },
+          select: { id: true },
+        });
+        if (conf) {
+          socket.data.role = 'CONFERENCE_LIVE_DISPLAY';
+          socket.data.liveConferenceId = conf.id;
+          return next();
+        }
+      }
+
       return next(new Error('Unauthorized socket connection'));
     } catch {
       return next(new Error('Socket authentication error'));
@@ -108,6 +125,8 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   io.on('connection', async (socket: Socket) => {
     if (socket.data.role === 'ADMIN' && (socket.data.isSuperAdmin || socket.data.canManageAttendance)) {
       socket.join('admin');
+    } else if (socket.data.role === 'CONFERENCE_LIVE_DISPLAY' && socket.data.liveConferenceId) {
+      socket.join(`conference:${socket.data.liveConferenceId}`);
     } else if (socket.data.role === 'DEVICE' && socket.data.deviceId) {
       socket.join(`device:${socket.data.deviceId}`);
       await prisma.device
@@ -124,6 +143,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     }
 
     socket.on('join:session', (sessionId: string) => {
+      if (socket.data.role === 'CONFERENCE_LIVE_DISPLAY') return;
       const canJoinSession =
         socket.data.role === 'DEVICE' ||
         Boolean(socket.data.isSuperAdmin || socket.data.canManageAttendance);
@@ -140,6 +160,12 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     });
 
     socket.on('join:conference', (conferenceId: string) => {
+      if (socket.data.role === 'CONFERENCE_LIVE_DISPLAY') {
+        if (conferenceId === socket.data.liveConferenceId) {
+          socket.join(`conference:${conferenceId}`);
+        }
+        return;
+      }
       const canJoin =
         socket.data.role === 'DEVICE' ||
         Boolean(socket.data.isSuperAdmin || socket.data.canManageAttendance);

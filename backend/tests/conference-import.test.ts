@@ -63,4 +63,20 @@ describe('conference workbook parser', () => {
     expect(result.rows[1].code).toBe('52.01.104.040');
     expect(result.rows[1].seatCode).toBe('B01');
   });
+
+  it('parses delegate roles (VIP/Speaker/Organizer) and notes columns cleanly', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Danh sach dai bieu');
+    sheet.addRow(['STT', 'Đối tượng', 'Vai trò (VIP/Đại biểu)', 'Mã CBNV / MSSV', 'Họ và tên', 'Đơn vị', 'Vị trí ngồi', 'Ghi chú']);
+    sheet.addRow([1, 'Cán bộ / GV', 'VIP', 'K001', 'Nguyễn Văn A', 'Ban Giám hiệu', 'A01', 'Đoàn Chủ tọa']);
+    sheet.addRow([2, 'Cán bộ / GV', 'Khách mời', 'K002', 'Trần Thị B', 'Sở GD&ĐT', 'A02', 'Báo cáo chính']);
+    sheet.addRow([3, 'Sinh viên', 'Ban tổ chức', '52.01.104.040', 'Trương Minh Khiêm', 'CNTT', 'B01', 'Hỗ trợ kỹ thuật']);
+    const buf = Buffer.from(await workbook.xlsx.writeBuffer());
+    const result = await parseConferenceWorkbook(buf);
+    expect(result.totalRows).toBe(3);
+    expect(result.rows[0].delegateRole).toBe('VIP');
+    expect(result.rows[0].notes).toBe('Đoàn Chủ tọa');
+    expect(result.rows[1].delegateRole).toBe('SPEAKER');
+    expect(result.rows[2].delegateRole).toBe('ORGANIZER');
+  });
 });

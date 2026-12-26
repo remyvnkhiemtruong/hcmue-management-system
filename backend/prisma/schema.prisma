@@ -137,16 +137,21 @@ model Student {
 }
 
 model Conference {
-  id          String           @id @default(cuid())
-  code        String           @unique
-  name        String
-  description String?
-  eventDate   DateTime?        @map("event_date")
-  location    String?
-  status      ConferenceStatus @default(DRAFT)
-  createdBy   String?          @map("created_by")
-  createdAt   DateTime         @default(now()) @map("created_at")
-  updatedAt   DateTime         @updatedAt @map("updated_at")
+  id               String           @id @default(cuid())
+  code             String           @unique
+  name             String
+  description      String?
+  eventDate        DateTime?        @map("event_date")
+  startTime        String?          @map("start_time")
+  endTime          String?          @map("end_time")
+  location         String?
+  status           ConferenceStatus @default(DRAFT)
+  settings         Json?
+  seatMapConfig    Json?            @map("seat_map_config")
+  liveDisplayToken String?          @unique @map("live_display_token")
+  createdBy        String?          @map("created_by")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
 
   participants ConferenceParticipant[]
   attendanceEvents ConferenceAttendanceEvent[]
@@ -156,18 +161,22 @@ model Conference {
 }
 
 model ConferenceParticipant {
-  id                   String   @id @default(cuid())
-  conferenceId         String   @map("conference_id")
-  studentId            String   @map("student_id")
-  employeeCodeSnapshot String?  @map("employee_code_snapshot")
-  fullNameSnapshot     String?  @map("full_name_snapshot")
-  departmentSnapshot   String?  @map("department_snapshot")
-  positionSnapshot     String?  @map("position_snapshot")
-  seatCode             String?  @map("seat_code")
+  id                   String    @id @default(cuid())
+  conferenceId         String    @map("conference_id")
+  studentId            String    @map("student_id")
+  employeeCodeSnapshot String?   @map("employee_code_snapshot")
+  fullNameSnapshot     String?   @map("full_name_snapshot")
+  departmentSnapshot   String?   @map("department_snapshot")
+  positionSnapshot     String?   @map("position_snapshot")
+  delegateRole         String    @default("DELEGATE") @map("delegate_role")
+  seatCode             String?   @map("seat_code")
   checkedInAt          DateTime? @map("checked_in_at")
-  status               String   @default("REGISTERED")
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @updatedAt @map("updated_at")
+  checkedOutAt         DateTime? @map("checked_out_at")
+  materialsReceived    Boolean   @default(false) @map("materials_received")
+  notes                String?
+  status               String    @default("REGISTERED")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
   conference Conference @relation(fields: [conferenceId], references: [id], onDelete: Cascade)
   student    Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -176,6 +185,7 @@ model ConferenceParticipant {
   @@unique([conferenceId, studentId])
   @@index([conferenceId, employeeCodeSnapshot])
   @@index([conferenceId, checkedInAt])
+  @@index([conferenceId, seatCode])
   @@map("conference_participants")
 }
 

@@ -104,6 +104,7 @@ export function createApp() {
   app.use('/api/auth/student/login', loginLimiter);
   app.use('/api/volunteer/lookup', publicLookupLimiter);
   app.use('/api/activities/public/my-registrations', publicLookupLimiter);
+  app.use('/api/conferences/public', publicLookupLimiter);
   app.use('/api/devices/pair', devicePairLimiter);
   app.use('/api/auth', authRoutes);
   app.get('/api/students/export', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {

@@ -24,15 +24,64 @@ const scanSchema = (body: any) => ({
 
 function handleKnownError(res: Response, err: any) {
   const status = typeof err?.httpStatus === 'number' ? err.httpStatus : 400;
-  res.status(status).json({ success: false, message: err?.message || 'Thao tác không thành công' });
+  res.status(status).json({
+    success: false,
+    message: err?.message || 'Thao tác không thành công',
+    ...(err?.conflictParticipant ? { conflictParticipant: err.conflictParticipant } : {}),
+  });
 }
+
+// =========================================================================
+// PUBLIC / TOKENIZED ENDPOINTS (Must be mounted BEFORE /:id)
+// =========================================================================
+
+router.get('/public/live/:token', async (req: Request, res: Response) => {
+  const board = await ConferenceService.publicLiveBoardByToken(String(req.params.token || ''));
+  if (!board) {
+    res.status(404).json({ success: false, message: 'Liên kết trình chiếu không hợp lệ hoặc đã bị thu hồi' });
+    return;
+  }
+  res.json({ success: true, data: board });
+});
+
+router.get('/public/lookup/:code', async (req: Request, res: Response) => {
+  try {
+    const conf = await ConferenceService.publicLookupConference(String(req.params.code || ''));
+    if (!conf) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+      return;
+    }
+    res.json({ success: true, data: conf });
+  } catch (err: any) {
+    if (err?.httpStatus) return handleKnownError(res, err);
+    throw err;
+  }
+});
+
+router.get('/public/lookup/:code/search', async (req: Request, res: Response) => {
+  try {
+    const data = await ConferenceService.publicSearchSeat(String(req.params.code || ''), String(req.query.q || ''));
+    if (!data) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+      return;
+    }
+    res.json({ success: true, data });
+  } catch (err: any) {
+    if (err?.httpStatus) return handleKnownError(res, err);
+    throw err;
+  }
+});
+
+// =========================================================================
+// AUTHENTICATED CONFERENCE CRUD & MANAGEMENT
+// =========================================================================
 
 router.get('/', requireConferenceScanner, async (_req: Request, res: Response) => {
   res.json({ success: true, data: await ConferenceService.list() });
 });
 
 router.post('/', requireConferenceManager, async (req: Request, res: Response) => {
-  const { code, name, description, eventDate, location, status } = req.body || {};
+  const { code, name, description, eventDate, startTime, endTime, location, status, settings, seatMapConfig } = req.body || {};
   if (typeof code !== 'string' || !code.trim() || typeof name !== 'string' || !name.trim()) {
     res.status(400).json({ success: false, message: 'Mã và tên Hội nghị là bắt buộc' });
     return;
@@ -43,7 +92,18 @@ router.post('/', requireConferenceManager, async (req: Request, res: Response) =
       : undefined;
   try {
     const conference = await ConferenceService.create(
-      { code: code.trim(), name: name.trim(), description, eventDate, location, status: normalizedStatus },
+      {
+        code: code.trim(),
+        name: name.trim(),
+        description,
+        eventDate,
+        startTime,
+        endTime,
+        location,
+        status: normalizedStatus,
+        settings,
+        seatMapConfig,
+      },
       req.admin!.id
     );
     res.status(201).json({ success: true, data: conference });
@@ -54,7 +114,7 @@ router.post('/', requireConferenceManager, async (req: Request, res: Response) =
 });
 
 router.patch('/:id', requireConferenceManager, async (req: Request, res: Response) => {
-  const { code, name, description, eventDate, location, status } = req.body || {};
+  const { code, name, description, eventDate, startTime, endTime, location, status, settings } = req.body || {};
   const normalizedStatus =
     typeof status === 'string' && ['DRAFT', 'OPEN', 'CLOSED', 'ARCHIVED'].includes(status.toUpperCase())
       ? (status.toUpperCase() as ConferenceStatus)
@@ -62,7 +122,7 @@ router.patch('/:id', requireConferenceManager, async (req: Request, res: Respons
   try {
     const updated = await ConferenceService.update(
       String(req.params.id),
-      { code, name, description, eventDate, location, status: normalizedStatus },
+      { code, name, description, eventDate, startTime, endTime, location, status: normalizedStatus, settings },
       req.admin!.id
     );
     if (!updated) {
@@ -74,6 +134,73 @@ router.patch('/:id', requireConferenceManager, async (req: Request, res: Respons
     if (err?.httpStatus) return handleKnownError(res, err);
     throw err;
   }
+});
+
+router.post('/:id/clone', requireConferenceManager, async (req: Request, res: Response) => {
+  const { code, name, eventDate, copyParticipants, copySeats } = req.body || {};
+  if (typeof code !== 'string' || !code.trim() || typeof name !== 'string' || !name.trim()) {
+    res.status(400).json({ success: false, message: 'Vui lòng nhập Mã và Tên cho Hội nghị mới' });
+    return;
+  }
+  try {
+    const result = await ConferenceService.clone(
+      String(req.params.id),
+      {
+        code: code.trim(),
+        name: name.trim(),
+        eventDate: typeof eventDate === 'string' ? eventDate : undefined,
+        copyParticipants: Boolean(copyParticipants),
+        copySeats: Boolean(copySeats),
+      },
+      req.admin!.id
+    );
+    if (!result) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị gốc' });
+      return;
+    }
+    res.status(201).json({
+      success: true,
+      message: `Đã nhân bản Hội nghị${result.copiedParticipants ? ` (${result.copiedParticipants} đại biểu)` : ''}`,
+      data: result,
+    });
+  } catch (err: any) {
+    if (err?.httpStatus) return handleKnownError(res, err);
+    throw err;
+  }
+});
+
+router.put('/:id/seat-map', requireConferenceManager, async (req: Request, res: Response) => {
+  const seatMapConfig = req.body?.seatMapConfig ?? null;
+  if (seatMapConfig !== null) {
+    if (typeof seatMapConfig !== 'object' || !Array.isArray((seatMapConfig as any).sections)) {
+      res.status(400).json({ success: false, message: 'Cấu hình sơ đồ ghế không hợp lệ (cần mảng sections)' });
+      return;
+    }
+  }
+  const updated = await ConferenceService.updateSeatMap(String(req.params.id), seatMapConfig, req.admin!.id);
+  if (!updated) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+    return;
+  }
+  res.json({ success: true, message: 'Đã lưu cấu hình sơ đồ hội trường', data: updated });
+});
+
+router.post('/:id/live-token', requireConferenceManager, async (req: Request, res: Response) => {
+  const token = await ConferenceService.generateLiveDisplayToken(String(req.params.id), req.admin!.id);
+  if (!token) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+    return;
+  }
+  res.json({ success: true, message: 'Đã tạo liên kết trình chiếu Màn hình Live', data: { liveDisplayToken: token } });
+});
+
+router.delete('/:id/live-token', requireConferenceManager, async (req: Request, res: Response) => {
+  const ok = await ConferenceService.revokeLiveDisplayToken(String(req.params.id), req.admin!.id);
+  if (!ok) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+    return;
+  }
+  res.json({ success: true, message: 'Đã thu hồi liên kết trình chiếu Live' });
 });
 
 router.patch('/:id/status', requireConferenceManager, async (req: Request, res: Response) => {
@@ -101,23 +228,20 @@ router.get('/:id/import-template', requireConferenceManager, async (_req: Reques
   const headers = [
     'STT',
     'Đối tượng',
+    'Vai trò (VIP/Đại biểu)',
     'Mã CBNV / MSSV',
     'Họ và tên',
     'Đơn vị / Khoa / Phòng ban',
     'Chức danh / Khóa',
     'Vị trí ngồi',
-    'Ngày sinh',
-    'Giới tính',
-    'Số CCCD',
-    'Số điện thoại',
-    'Email',
+    'Ghi chú',
   ];
   sheet.addRow(headers);
-  sheet.addRow([1, 'Cán bộ / GV', 'K182', 'Nguyễn Sỹ Đông', 'Khoa Địa lý', 'Giảng viên', 'A01', '', 'Nam', '', '', '']);
-  sheet.addRow([2, 'Sinh viên', '52.01.104.040', 'Trương Minh Khiêm', 'Công nghệ Thông tin', 'K52', 'B01', '27/01/2008', 'Nam', '', '', '']);
+  sheet.addRow([1, 'Cán bộ / GV', 'VIP', 'K182', 'Nguyễn Sỹ Đông', 'Khoa Địa lý', 'Giảng viên', 'A01', 'Đoàn Chủ tọa']);
+  sheet.addRow([2, 'Sinh viên', 'Đại biểu', '52.01.104.040', 'Trương Minh Khiêm', 'Công nghệ Thông tin', 'K52', 'B01', '']);
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
-  for (const colIdx of [3, 7, 8, 10, 11]) sheet.getColumn(colIdx).numFmt = '@';
+  for (const colIdx of [4, 8]) sheet.getColumn(colIdx).numFmt = '@';
   sheet.columns.forEach((column) => {
     column.width = 22;
   });
@@ -154,8 +278,18 @@ router.get('/:id/live', requireConferenceScanner, async (req: Request, res: Resp
   res.json({ success: true, data: board });
 });
 
+router.get('/:id/analytics', requireConferenceScanner, async (req: Request, res: Response) => {
+  const data = await ConferenceService.analytics(String(req.params.id));
+  if (!data) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+    return;
+  }
+  res.json({ success: true, data });
+});
+
 router.get('/:id', requireConferenceScanner, async (req: Request, res: Response) => {
-  const conference = await ConferenceService.get(String(req.params.id));
+  const isManager = Boolean(req.admin && !req.admin.isDelegatedStudent && req.admin.role.toUpperCase() !== 'SINH_VIEN');
+  const conference = await ConferenceService.get(String(req.params.id), isManager);
   if (!conference) {
     res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
     return;
@@ -168,6 +302,8 @@ router.get('/:id/participants', requireConferenceScanner, async (req: Request, r
     status: String(req.query.status || ''),
     department: String(req.query.department || ''),
     personType: String(req.query.personType || ''),
+    delegateRole: String(req.query.delegateRole || ''),
+    materials: String(req.query.materials || ''),
   });
   res.json({ success: true, data });
 });
@@ -216,6 +352,26 @@ router.post('/:id/participants/bulk-check-in', requireConferenceManager, async (
   }
 });
 
+router.post('/:id/participants/bulk-update', requireConferenceManager, async (req: Request, res: Response) => {
+  const participantIds = Array.isArray(req.body?.participantIds) ? req.body.participantIds.map(String) : [];
+  if (!participantIds.length) {
+    res.status(400).json({ success: false, message: 'Chưa chọn đại biểu để cập nhật' });
+    return;
+  }
+  const result = await ConferenceService.bulkUpdateParticipants(
+    String(req.params.id),
+    participantIds,
+    {
+      delegateRole: req.body?.delegateRole,
+      status: req.body?.status,
+      materialsReceived: req.body?.materialsReceived,
+      cancelCheckIn: Boolean(req.body?.cancelCheckIn),
+    },
+    req.admin!.id
+  );
+  res.json({ success: true, message: `Đã cập nhật ${result.updated} đại biểu`, data: result });
+});
+
 router.post('/:id/participants/bulk-remove', requireConferenceManager, async (req: Request, res: Response) => {
   const participantIds = Array.isArray(req.body?.participantIds) ? req.body.participantIds.map(String) : [];
   if (!participantIds.length) {
@@ -241,6 +397,25 @@ router.post('/:id/seats/swap', requireConferenceManager, async (req: Request, re
   res.json({ success: true, message: 'Đã hoán đổi vị trí ghế thành công', data: result });
 });
 
+router.patch('/:id/participants/:participantId', requireConferenceScanner, async (req: Request, res: Response) => {
+  try {
+    const updated = await ConferenceService.updateParticipant(
+      String(req.params.id),
+      String(req.params.participantId),
+      req.body || {},
+      req.admin?.id || 'device'
+    );
+    if (!updated) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy đại biểu trong Hội nghị' });
+      return;
+    }
+    res.json({ success: true, message: 'Đã cập nhật thông tin đại biểu', data: updated });
+  } catch (err: any) {
+    if (err?.httpStatus) return handleKnownError(res, err);
+    throw err;
+  }
+});
+
 router.delete('/:id/participants/:participantId', requireConferenceManager, async (req: Request, res: Response) => {
   const removed = await ConferenceService.removeParticipant(String(req.params.id), String(req.params.participantId), req.admin!.id);
   if (!removed) {
@@ -251,7 +426,13 @@ router.delete('/:id/participants/:participantId', requireConferenceManager, asyn
 });
 
 router.post('/:id/participants/:participantId/check-in', requireConferenceScanner, async (req: Request, res: Response) => {
-  const result = await ConferenceService.checkIn(String(req.params.id), String(req.params.participantId), 'MANUAL', req.admin?.id || null, req.device?.id || null);
+  const result = await ConferenceService.checkIn(
+    String(req.params.id),
+    String(req.params.participantId),
+    'MANUAL',
+    req.admin?.id || null,
+    req.device?.id || null
+  );
   if (
     result.status === 'CONFERENCE_NOT_FOUND' ||
     result.status === 'CONFERENCE_CLOSED' ||
@@ -263,18 +444,36 @@ router.post('/:id/participants/:participantId/check-in', requireConferenceScanne
   res.json(result);
 });
 
-router.patch('/:id/participants/:participantId/seat', requireConferenceScanner, async (req: Request, res: Response) => {
-  const participant = await ConferenceService.updateSeat(
-    String(req.params.id),
-    String(req.params.participantId),
-    typeof req.body?.seatCode === 'string' ? req.body.seatCode : null,
-    req.admin?.id || 'device'
-  );
-  if (!participant) {
-    res.status(404).json({ success: false, message: 'Không tìm thấy đại biểu' });
+router.post('/:id/participants/:participantId/spotlight', requireConferenceScanner, async (req: Request, res: Response) => {
+  const payload = await ConferenceService.replaySpotlight(String(req.params.id), String(req.params.participantId));
+  if (!payload) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy đại biểu trong Hội nghị' });
     return;
   }
-  res.json({ success: true, data: participant });
+  res.json({ success: true, message: 'Đã gửi hiệu ứng chào mừng lên Màn hình Live', data: payload });
+});
+
+router.patch('/:id/participants/:participantId/seat', requireConferenceScanner, async (req: Request, res: Response) => {
+  try {
+    const participant = await ConferenceService.updateSeat(
+      String(req.params.id),
+      String(req.params.participantId),
+      typeof req.body?.seatCode === 'string' ? req.body.seatCode : null,
+      req.admin?.id || 'device',
+      {
+        forceSwap: Boolean(req.body?.forceSwap),
+        forceReplace: Boolean(req.body?.forceReplace),
+      }
+    );
+    if (!participant) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy đại biểu' });
+      return;
+    }
+    res.json({ success: true, data: participant });
+  } catch (err: any) {
+    if (err?.httpStatus) return handleKnownError(res, err);
+    throw err;
+  }
 });
 
 router.post('/:id/seats/bulk', requireConferenceManager, async (req: Request, res: Response) => {
@@ -300,9 +499,30 @@ router.delete('/:id/participants/:participantId/check-in', requireConferenceScan
   res.json({ success: true, status: 'CANCELLED', message: 'Đã hủy điểm danh' });
 });
 
-router.get('/:id/events', requireConferenceManager, async (req: Request, res: Response) => {
-  const limit = Number(req.query.limit || 100);
+router.get('/:id/events', requireConferenceScanner, async (req: Request, res: Response) => {
+  const limit = Number(req.query.limit || 150);
   res.json({ success: true, data: await ConferenceService.listEvents(String(req.params.id), limit) });
+});
+
+router.post('/:id/bind-rfid', requireConferenceScanner, async (req: Request, res: Response) => {
+  const uid = typeof req.body?.uid === 'string' ? req.body.uid : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code : '';
+  if (!uid.trim() || !code.trim()) {
+    res.status(400).json({ success: false, message: 'Cần nhập UID thẻ NFC và Mã CB / MSSV' });
+    return;
+  }
+  try {
+    const result = await ConferenceService.bindRfidAndCheckIn(String(req.params.id), uid, code, {
+      actorId: req.admin?.id || null,
+      deviceId: req.device?.id || null,
+      canUpdateRfid: req.admin ? !req.admin.isDelegatedStudent : Boolean(req.device?.canUpdateRfid),
+      addIfMissing: Boolean(req.body?.addIfMissing),
+    });
+    res.json(result);
+  } catch (err: any) {
+    if (err?.httpStatus) return handleKnownError(res, err);
+    throw err;
+  }
 });
 
 router.post('/:id/scan/nfc', requireScopedAccountOrDevice, requirePermissionOrDevice('canManageAttendance'), async (req: Request, res: Response) => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import QRCode from 'qrcode';
 import {
   ArrowLeft,
   Download,
@@ -21,7 +22,29 @@ import {
   History,
   CheckSquare,
   Radio,
+  BarChart3,
+  Crown,
+  Printer,
+  Share2,
+  Copy,
+  KeyRound,
+  RefreshCw,
+  ShieldOff,
+  Sparkles,
+  PackageCheck,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  QrCode,
 } from 'lucide-react';
+import type { AdminOutletContext } from '../layouts/AdminLayout';
+import ConferenceBadgePrintModal from '../components/ConferenceBadgePrintModal';
+import {
+  DELEGATE_ROLE_META,
+  DelegateRole,
+  isStaffType,
+  normalizeDelegateRole,
+} from '../utils/conferenceHall';
 import { api } from '../services/api';
 import { getSocket } from '../services/socket';
 import { formatDateTimeVN, formatDateVN, vnLabel } from '../utils/format';
@@ -34,31 +57,55 @@ const STATUS_BADGE: Record<string, string> = {
   ARCHIVED: 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400',
 };
 
-const isStaffRecord = (p: any) => p?.student?.personType === 'CAN_BO' || p?.student?.personType === 'GIANG_VIEN_CBNV';
+const isStaffRecord = (p: any) => isStaffType(p?.student?.personType);
 
 export default function ConferenceDetailPage() {
+  const outlet = useOutletContext<AdminOutletContext | null>();
+  const isManager = Boolean(!outlet?.isDelegatedStudent);
   const { id = '' } = useParams();
   const navigate = useNavigate();
 
   const [conference, setConference] = useState<any>(null);
   const [participants, setParticipants] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
+  const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'PARTICIPANTS' | 'IMPORT' | 'EVENTS'>('PARTICIPANTS');
+  const [activeTab, setActiveTab] = useState<'PARTICIPANTS' | 'ANALYTICS' | 'IMPORT' | 'EVENTS'>('PARTICIPANTS');
 
-  // Filters
+  // Filters & Pagination (smooth even with 3,000+ delegates!)
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'CHECKED_IN' | 'NOT_CHECKED_IN'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'CHECKED_IN' | 'NOT_CHECKED_IN' | 'EXCUSED'>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CAN_BO' | 'SINH_VIEN'>('ALL');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | DelegateRole>('ALL');
   const [deptFilter, setDeptFilter] = useState('');
+  const [materialsFilter, setMaterialsFilter] = useState<'ALL' | 'RECEIVED' | 'NOT_RECEIVED'>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   // Row selection for bulk actions
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  // Inline seat edit state
+  // Inline seat edit + conflict swap state
   const [editingSeatId, setEditingSeatId] = useState<string | null>(null);
   const [editingSeatVal, setEditingSeatVal] = useState('');
+
+  // Edit single participant modal
+  const [editParticipant, setEditParticipant] = useState<any | null>(null);
+  const [pEditForm, setPEditForm] = useState({
+    fullNameSnapshot: '',
+    departmentSnapshot: '',
+    positionSnapshot: '',
+    delegateRole: 'DELEGATE' as DelegateRole,
+    status: 'REGISTERED',
+    seatCode: '',
+    materialsReceived: false,
+    notes: '',
+  });
+  const [savingParticipant, setSavingParticipant] = useState(false);
+
+  // Print Badges Modal
+  const [printOpen, setPrintOpen] = useState(false);
 
   // Import state
   const fileRef = useRef<HTMLInputElement>(null);
@@ -69,13 +116,29 @@ export default function ConferenceDetailPage() {
   // Actions state
   const [deleting, setDeleting] = useState(false);
   const [busyParticipantId, setBusyParticipantId] = useState<string | null>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [lookupQrUrl, setLookupQrUrl] = useState('');
 
   // Edit conference modal
   const [editOpen, setEditOpen] = useState(false);
-  const [editForm, setEditForm] = useState({ code: '', name: '', eventDate: '', location: '', description: '', status: 'DRAFT' });
+  const [editForm, setEditForm] = useState({
+    code: '',
+    name: '',
+    eventDate: '',
+    startTime: '',
+    endTime: '',
+    location: '',
+    description: '',
+    status: 'DRAFT',
+    welcomeTitle: '',
+    stageLabel: 'SÂN KHẤU / ĐOÀN CHỦ TỌA',
+    enablePublicSeatLookup: true,
+    trackMaterials: false,
+    showLookupQrOnLive: false,
+  });
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Add participants modal (supports BOTH Staff & Students!)
+  // Add participants modal
   const [addOpen, setAddOpen] = useState(false);
   const [addMode, setAddMode] = useState<'PICK' | 'DEPT' | 'MANUAL'>('PICK');
   const [candType, setCandType] = useState<'ALL' | 'CAN_BO' | 'SINH_VIEN'>('ALL');
@@ -83,6 +146,7 @@ export default function ConferenceDetailPage() {
   const [candidates, setCandidates] = useState<any[]>([]);
   const [loadingCands, setLoadingCands] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [addRole, setAddRole] = useState<DelegateRole>('DELEGATE');
   const [deptOptions, setDeptOptions] = useState<string[]>([]);
   const [cohortOptions, setCohortOptions] = useState<string[]>([]);
   const [bulkGroupType, setBulkGroupType] = useState<'CAN_BO' | 'SINH_VIEN'>('CAN_BO');
@@ -95,6 +159,8 @@ export default function ConferenceDetailPage() {
     position: '',
     cohort: '',
     seatCode: '',
+    delegateRole: 'DELEGATE' as DelegateRole,
+    notes: '',
     email: '',
     phone: '',
     personType: 'CAN_BO' as 'CAN_BO' | 'SINH_VIEN',
@@ -109,7 +175,7 @@ export default function ConferenceDetailPage() {
       const [c, p, ev] = await Promise.all([
         api.get(`/conferences/${id}`),
         api.get(`/conferences/${id}/participants`),
-        api.get(`/conferences/${id}/events?limit=150`),
+        api.get(`/conferences/${id}/events?limit=150`).catch(() => ({ data: [] })),
       ]);
       setConference(c.data);
       setParticipants(p.data || []);
@@ -121,11 +187,33 @@ export default function ConferenceDetailPage() {
     }
   };
 
+  const loadAnalytics = async () => {
+    if (!id) return;
+    try {
+      const res = await api.get(`/conferences/${id}/analytics`);
+      setAnalytics(res.data || null);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
-    loadAll();
+    void loadAll();
     const socket = getSocket();
+    const joinRoom = () => {
+      if (id) socket.emit('join:conference', id);
+    };
+    if (socket.connected) joinRoom();
+    socket.on('connect', joinRoom);
+
+    let timer: number | null = null;
     const refresh = (payload: any) => {
-      if (!payload?.conferenceId || payload.conferenceId === id) loadAll(true);
+      if (payload?.conferenceId && payload.conferenceId !== id) return;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void loadAll(true);
+        if (activeTab === 'ANALYTICS') void loadAnalytics();
+      }, 450);
     };
     const onDeleted = (payload: any) => {
       if (payload?.conferenceId === id) {
@@ -145,10 +233,29 @@ export default function ConferenceDetailPage() {
     evs.forEach((ev) => socket.on(ev, refresh));
     socket.on('conference:deleted', onDeleted);
     return () => {
+      if (id) socket.emit('leave:conference', id);
+      if (timer) window.clearTimeout(timer);
+      socket.off('connect', joinRoom);
       evs.forEach((ev) => socket.off(ev, refresh));
       socket.off('conference:deleted', onDeleted);
     };
   }, [id, navigate]);
+
+  useEffect(() => {
+    if (activeTab === 'ANALYTICS') void loadAnalytics();
+  }, [activeTab, id]);
+
+  useEffect(() => {
+    if (!conference?.code) return;
+    const url = `${window.location.origin}/conference-seat/${encodeURIComponent(conference.code)}`;
+    QRCode.toDataURL(url, { width: 240, margin: 2 })
+      .then(setLookupQrUrl)
+      .catch(() => setLookupQrUrl(''));
+  }, [conference?.code]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, typeFilter, roleFilter, deptFilter, materialsFilter, pageSize]);
 
   useEffect(() => {
     if (!addOpen || addMode !== 'PICK') return;
@@ -184,6 +291,11 @@ export default function ConferenceDetailPage() {
       .catch(() => {});
   }, [addOpen, addMode, bulkGroupType]);
 
+  const confSettings = useMemo(() => {
+    const raw = conference?.settings;
+    return (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>;
+  }, [conference?.settings]);
+
   const departmentsInConf = useMemo(() => {
     const s = new Set<string>();
     for (const p of participants) {
@@ -198,9 +310,13 @@ export default function ConferenceDetailPage() {
     return participants.filter((p) => {
       if (statusFilter === 'CHECKED_IN' && !p.checkedInAt) return false;
       if (statusFilter === 'NOT_CHECKED_IN' && p.checkedInAt) return false;
+      if (statusFilter === 'EXCUSED' && (p.checkedInAt || p.status !== 'EXCUSED')) return false;
       const staff = isStaffRecord(p);
       if (typeFilter === 'CAN_BO' && !staff) return false;
       if (typeFilter === 'SINH_VIEN' && staff) return false;
+      if (roleFilter !== 'ALL' && normalizeDelegateRole(p.delegateRole) !== roleFilter) return false;
+      if (materialsFilter === 'RECEIVED' && !p.materialsReceived) return false;
+      if (materialsFilter === 'NOT_RECEIVED' && p.materialsReceived) return false;
       const dept = p.departmentSnapshot || p.student?.department || '';
       if (deptFilter && dept !== deptFilter) return false;
       if (!q) return true;
@@ -208,21 +324,39 @@ export default function ConferenceDetailPage() {
       const name = (p.fullNameSnapshot || p.student?.fullName || '').toLowerCase();
       const pos = (p.positionSnapshot || p.student?.position || p.student?.cohort || '').toLowerCase();
       const seat = (p.seatCode || '').toLowerCase();
-      return code.includes(q) || name.includes(q) || dept.toLowerCase().includes(q) || pos.includes(q) || seat.includes(q);
+      const note = (p.notes || '').toLowerCase();
+      return code.includes(q) || name.includes(q) || dept.toLowerCase().includes(q) || pos.includes(q) || seat.includes(q) || note.includes(q);
     });
-  }, [participants, search, statusFilter, typeFilter, deptFilter]);
+  }, [participants, search, statusFilter, typeFilter, roleFilter, deptFilter, materialsFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedParticipants = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredParticipants.slice(start, start + pageSize);
+  }, [filteredParticipants, safePage, pageSize]);
 
   const stats = useMemo(() => {
     let checked = 0;
+    let excused = 0;
     let seats = 0;
     let staffTotal = 0;
     let staffChecked = 0;
     let svTotal = 0;
     let svChecked = 0;
+    let vipTotal = 0;
+    let vipChecked = 0;
+    let materials = 0;
     for (const p of participants) {
       const c = Boolean(p.checkedInAt);
       if (c) checked++;
+      else if (p.status === 'EXCUSED') excused++;
       if (p.seatCode && p.seatCode.trim()) seats++;
+      if (p.materialsReceived) materials++;
+      if (normalizeDelegateRole(p.delegateRole) === 'VIP') {
+        vipTotal++;
+        if (c) vipChecked++;
+      }
       if (isStaffRecord(p)) {
         staffTotal++;
         if (c) staffChecked++;
@@ -234,11 +368,15 @@ export default function ConferenceDetailPage() {
     return {
       total: participants.length,
       checked,
+      excused,
       seats,
       staffTotal,
       staffChecked,
       svTotal,
       svChecked,
+      vipTotal,
+      vipChecked,
+      materials,
       pct: participants.length ? Math.round((checked / participants.length) * 100) : 0,
     };
   }, [participants]);
@@ -255,13 +393,21 @@ export default function ConferenceDetailPage() {
 
   const openEdit = () => {
     if (!conference) return;
+    const s = confSettings;
     setEditForm({
       code: conference.code || '',
       name: conference.name || '',
       eventDate: conference.eventDate ? new Date(conference.eventDate).toISOString().slice(0, 10) : '',
+      startTime: conference.startTime || '',
+      endTime: conference.endTime || '',
       location: conference.location || '',
       description: conference.description || '',
       status: conference.status || 'DRAFT',
+      welcomeTitle: s.welcomeTitle || '',
+      stageLabel: s.stageLabel || 'SÂN KHẤU / ĐOÀN CHỦ TỌA',
+      enablePublicSeatLookup: s.enablePublicSeatLookup !== false,
+      trackMaterials: Boolean(s.trackMaterials),
+      showLookupQrOnLive: Boolean(s.showLookupQrOnLive),
     });
     setEditOpen(true);
   };
@@ -271,7 +417,23 @@ export default function ConferenceDetailPage() {
     if (savingEdit) return;
     setSavingEdit(true);
     try {
-      await api.patch(`/conferences/${id}`, editForm);
+      await api.patch(`/conferences/${id}`, {
+        code: editForm.code,
+        name: editForm.name,
+        eventDate: editForm.eventDate || null,
+        startTime: editForm.startTime || null,
+        endTime: editForm.endTime || null,
+        location: editForm.location,
+        description: editForm.description,
+        status: editForm.status,
+        settings: {
+          welcomeTitle: editForm.welcomeTitle,
+          stageLabel: editForm.stageLabel,
+          enablePublicSeatLookup: editForm.enablePublicSeatLookup,
+          trackMaterials: editForm.trackMaterials,
+          showLookupQrOnLive: editForm.showLookupQrOnLive,
+        },
+      });
       toast.success('Đã cập nhật thông tin Hội nghị');
       setEditOpen(false);
       await loadAll(true);
@@ -286,7 +448,7 @@ export default function ConferenceDetailPage() {
     if (!conference || deleting) return;
     const ok = window.confirm(
       `Xác nhận xóa vĩnh viễn Hội nghị "${conference.name}" (${conference.code})?\n` +
-        `• Toàn bộ ${participants.length} đại biểu và lịch sử điểm danh của Hội nghị này sẽ bị xóa.\n` +
+        `• Toàn bộ ${participants.length.toLocaleString('vi-VN')} đại biểu và lịch sử điểm danh của Hội nghị này sẽ bị xóa.\n` +
         `• Hồ sơ cán bộ/sinh viên và thẻ RFID trong hệ thống vẫn được giữ nguyên.`
     );
     if (!ok) return;
@@ -349,6 +511,26 @@ export default function ConferenceDetailPage() {
     }
   };
 
+  const toggleMaterials = async (p: any) => {
+    try {
+      const nextVal = !p.materialsReceived;
+      await api.patch(`/conferences/${id}/participants/${p.id}`, { materialsReceived: nextVal });
+      setParticipants((prev) => prev.map((x) => (x.id === p.id ? { ...x, materialsReceived: nextVal } : x)));
+      toast.success(nextVal ? 'Đã đánh dấu nhận tài liệu' : 'Đã bỏ đánh dấu nhận tài liệu');
+    } catch (e: any) {
+      toast.error(e.message || 'Không thể cập nhật');
+    }
+  };
+
+  const replaySpotlight = async (p: any) => {
+    try {
+      await api.post(`/conferences/${id}/participants/${p.id}/spotlight`);
+      toast.success(`Đã chiếu chào mừng ${p.fullNameSnapshot || p.student?.fullName} lên Màn hình Live`);
+    } catch (e: any) {
+      toast.error(e.message || 'Không thể gửi tín hiệu lên Màn hình Live');
+    }
+  };
+
   const saveInlineSeat = async (participantId: string) => {
     const clean = editingSeatVal.trim().toUpperCase();
     setEditingSeatId(null);
@@ -357,7 +539,73 @@ export default function ConferenceDetailPage() {
       setParticipants((prev) => prev.map((x) => (x.id === participantId ? { ...x, seatCode: clean || null } : x)));
       toast.success(clean ? `Đã gán ghế ${clean}` : 'Đã bỏ gán ghế');
     } catch (e: any) {
-      toast.error(e.message || 'Không thể cập nhật ghế');
+      const conflict = e?.data?.conflictParticipant;
+      if (conflict && window.confirm(`${e.message}\n\nBạn có muốn HOÁN ĐỔI ghế với ${conflict.fullName} (${conflict.personCode}) không?`)) {
+        try {
+          await api.patch(`/conferences/${id}/participants/${participantId}/seat`, { seatCode: clean, forceSwap: true });
+          toast.success(`Đã hoán đổi ghế ${clean} thành công`);
+          await loadAll(true);
+        } catch (swapErr: any) {
+          toast.error(swapErr.message || 'Không thể hoán đổi ghế');
+        }
+      } else {
+        toast.error(e.message || 'Không thể cập nhật ghế');
+      }
+    }
+  };
+
+  const openEditParticipant = (p: any) => {
+    setEditParticipant(p);
+    setPEditForm({
+      fullNameSnapshot: p.fullNameSnapshot || p.student?.fullName || '',
+      departmentSnapshot: p.departmentSnapshot || p.student?.department || '',
+      positionSnapshot: p.positionSnapshot || (isStaffRecord(p) ? p.student?.position : p.student?.cohort) || '',
+      delegateRole: normalizeDelegateRole(p.delegateRole),
+      status: p.checkedInAt ? 'CHECKED_IN' : p.status || 'REGISTERED',
+      seatCode: p.seatCode || '',
+      materialsReceived: Boolean(p.materialsReceived),
+      notes: p.notes || '',
+    });
+  };
+
+  const saveEditParticipant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editParticipant || savingParticipant) return;
+    setSavingParticipant(true);
+    try {
+      await api.patch(`/conferences/${id}/participants/${editParticipant.id}`, {
+        fullNameSnapshot: pEditForm.fullNameSnapshot,
+        departmentSnapshot: pEditForm.departmentSnapshot,
+        positionSnapshot: pEditForm.positionSnapshot,
+        delegateRole: pEditForm.delegateRole,
+        status: pEditForm.status,
+        seatCode: pEditForm.seatCode.trim().toUpperCase() || null,
+        materialsReceived: pEditForm.materialsReceived,
+        notes: pEditForm.notes,
+      });
+      toast.success('Đã cập nhật thông tin đại biểu');
+      setEditParticipant(null);
+      await loadAll(true);
+    } catch (e: any) {
+      const conflict = e?.data?.conflictParticipant;
+      if (conflict && window.confirm(`${e.message}\n\nHoán đổi ghế với ${conflict.fullName} và lưu thông tin?`)) {
+        try {
+          await api.patch(`/conferences/${id}/participants/${editParticipant.id}`, {
+            ...pEditForm,
+            seatCode: pEditForm.seatCode.trim().toUpperCase() || null,
+            forceSwap: true,
+          });
+          toast.success('Đã hoán đổi ghế và lưu thông tin đại biểu');
+          setEditParticipant(null);
+          await loadAll(true);
+        } catch (err2: any) {
+          toast.error(err2.message || 'Không thể lưu');
+        }
+      } else {
+        toast.error(e.message || 'Không thể cập nhật đại biểu');
+      }
+    } finally {
+      setSavingParticipant(false);
     }
   };
 
@@ -393,6 +641,24 @@ export default function ConferenceDetailPage() {
     }
   };
 
+  const handleBulkUpdate = async (updates: Record<string, any>, label: string) => {
+    if (!selectedRowIds.length || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const res = await api.post(`/conferences/${id}/participants/bulk-update`, {
+        participantIds: selectedRowIds,
+        ...updates,
+      });
+      toast.success(res.message || `Đã ${label}`);
+      setSelectedRowIds([]);
+      await loadAll(true);
+    } catch (e: any) {
+      toast.error(e.message || `Không thể ${label}`);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleBulkRemove = async () => {
     if (!selectedRowIds.length || bulkBusy) return;
     if (!window.confirm(`Xác nhận xóa ${selectedRowIds.length} đại biểu đã chọn khỏi Hội nghị?`)) return;
@@ -421,7 +687,7 @@ export default function ConferenceDetailPage() {
             setAddingParticipants(false);
             return;
           }
-          body = { studentIds: selectedIds };
+          body = { studentIds: selectedIds, delegateRole: addRole };
         } else if (addMode === 'DEPT') {
           if (!selectedDept && !selectedCohort) {
             toast.error('Hãy chọn đơn vị / khoa hoặc khóa cần thêm');
@@ -432,6 +698,7 @@ export default function ConferenceDetailPage() {
             department: selectedDept || undefined,
             cohort: bulkGroupType === 'SINH_VIEN' ? selectedCohort || undefined : undefined,
             personType: bulkGroupType,
+            delegateRole: addRole,
           };
         } else {
           if (!manualForm.code.trim() || !manualForm.fullName.trim()) {
@@ -440,7 +707,10 @@ export default function ConferenceDetailPage() {
             return;
           }
           const { autoCheckIn, ...manual } = manualForm;
-          body = { manual, autoCheckIn };
+          // Never send email/phone for staff
+          const sanitizedManual =
+            manual.personType === 'CAN_BO' ? { ...manual, email: undefined, phone: undefined } : manual;
+          body = { manual: sanitizedManual, autoCheckIn };
         }
       }
       const res = await api.post(`/conferences/${id}/participants`, body);
@@ -453,6 +723,8 @@ export default function ConferenceDetailPage() {
         position: '',
         cohort: '',
         seatCode: '',
+        delegateRole: 'DELEGATE',
+        notes: '',
         email: '',
         phone: '',
         personType: 'CAN_BO',
@@ -464,6 +736,34 @@ export default function ConferenceDetailPage() {
       toast.error(e.message || 'Không thể thêm đại biểu');
     } finally {
       setAddingParticipants(false);
+    }
+  };
+
+  const generateLiveToken = async () => {
+    if (tokenBusy) return;
+    setTokenBusy(true);
+    try {
+      await api.post(`/conferences/${id}/live-token`);
+      toast.success('Đã tạo liên kết trình chiếu Màn hình Live độc lập');
+      await loadAll(true);
+    } catch (e: any) {
+      toast.error(e.message || 'Không thể tạo liên kết trình chiếu');
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+
+  const revokeLiveToken = async () => {
+    if (tokenBusy || !window.confirm('Thu hồi liên kết trình chiếu Live hiện tại? Các màn hình đang dùng link cũ sẽ ngừng cập nhật.')) return;
+    setTokenBusy(true);
+    try {
+      await api.delete(`/conferences/${id}/live-token`);
+      toast.info('Đã thu hồi liên kết trình chiếu Live');
+      await loadAll(true);
+    } catch (e: any) {
+      toast.error(e.message || 'Không thể thu hồi liên kết');
+    } finally {
+      setTokenBusy(false);
     }
   };
 
@@ -482,8 +782,14 @@ export default function ConferenceDetailPage() {
     }
   };
 
-  const allFilteredSelected =
-    filteredParticipants.length > 0 && filteredParticipants.every((p) => selectedRowIds.includes(p.id));
+  const pageIds = pagedParticipants.map((p) => p.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((pid) => selectedRowIds.includes(pid));
+  const livePublicUrl = conference?.liveDisplayToken
+    ? `${window.location.origin}/conference-live/${encodeURIComponent(conference.liveDisplayToken)}`
+    : '';
+  const seatLookupUrl = conference?.code
+    ? `${window.location.origin}/conference-seat/${encodeURIComponent(conference.code)}`
+    : '';
 
   if (loading && !conference) {
     return <div className="py-16 text-center text-sm text-slate-400">Đang tải thông tin Hội nghị…</div>;
@@ -501,6 +807,10 @@ export default function ConferenceDetailPage() {
       </div>
     );
   }
+
+  const timeRangeStr = conference.startTime
+    ? `${conference.startTime}${conference.endTime ? ` – ${conference.endTime}` : ''}`
+    : null;
 
   return (
     <div className="space-y-5">
@@ -520,29 +830,45 @@ export default function ConferenceDetailPage() {
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Ngày tổ chức: <strong>{conference.eventDate ? formatDateVN(conference.eventDate) : 'Chưa đặt'}</strong> · Địa điểm:{' '}
-            <strong>{conference.location || 'Chưa có địa điểm'}</strong>
+            Ngày tổ chức: <strong>{conference.eventDate ? formatDateVN(conference.eventDate) : 'Chưa đặt'}</strong>
+            {timeRangeStr && (
+              <>
+                {' '}· Giờ: <strong>{timeRangeStr}</strong>
+              </>
+            )}
+            {' '}· Địa điểm: <strong>{conference.location || 'Chưa có địa điểm'}</strong>
           </p>
           {conference.description && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{conference.description}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={conference.status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
-          >
-            <option value="DRAFT">Nháp</option>
-            <option value="OPEN">Đang mở điểm danh</option>
-            <option value="CLOSED">Đã kết thúc</option>
-            <option value="ARCHIVED">Đã lưu trữ</option>
-          </select>
+          {isManager && (
+            <>
+              <select
+                value={conference.status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                <option value="DRAFT">Nháp</option>
+                <option value="OPEN">Đang mở điểm danh</option>
+                <option value="CLOSED">Đã kết thúc</option>
+                <option value="ARCHIVED">Đã lưu trữ</option>
+              </select>
+              <button
+                type="button"
+                onClick={openEdit}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Sửa
+              </button>
+            </>
+          )}
           <button
             type="button"
-            onClick={openEdit}
+            onClick={() => setPrintOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
           >
-            <Pencil className="h-3.5 w-3.5" /> Sửa
+            <Printer className="h-3.5 w-3.5" /> In thẻ
           </button>
           <Link
             to={`/admin/conferences/${id}/seats`}
@@ -564,29 +890,33 @@ export default function ConferenceDetailPage() {
           >
             <ScanLine className="h-3.5 w-3.5" /> Màn hình quét
           </Link>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={removeConference}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-400"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> {deleting ? 'Đang xóa…' : 'Xóa Hội nghị'}
-          </button>
+          {isManager && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={removeConference}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> {deleting ? 'Đang xóa…' : 'Xóa'}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* KPI Strip with Staff / Student Breakdown */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Tổng đại biểu</span>
             <Users className="h-4 w-4 text-[#1e3a5f] dark:text-sky-400" />
           </div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{stats.total}</div>
+          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+            {stats.total.toLocaleString('vi-VN')}
+          </div>
           <div className="mt-1 text-[11px] text-slate-500 flex gap-2">
-            <span>CB: <strong>{stats.staffTotal}</strong></span>
+            <span>CB: <strong>{stats.staffTotal.toLocaleString('vi-VN')}</strong></span>
             <span>•</span>
-            <span>SV: <strong>{stats.svTotal}</strong></span>
+            <span>SV: <strong>{stats.svTotal.toLocaleString('vi-VN')}</strong></span>
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
@@ -595,12 +925,12 @@ export default function ConferenceDetailPage() {
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           </div>
           <div className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">
-            {stats.checked} <span className="text-xs font-semibold text-slate-400">({stats.pct}%)</span>
+            {stats.checked.toLocaleString('vi-VN')} <span className="text-xs font-semibold text-slate-400">({stats.pct}%)</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500 flex gap-2">
-            <span>CB: <strong className="text-emerald-600">{stats.staffChecked}</strong></span>
+            <span>CB: <strong className="text-emerald-600">{stats.staffChecked.toLocaleString('vi-VN')}</strong></span>
             <span>•</span>
-            <span>SV: <strong className="text-emerald-600">{stats.svChecked}</strong></span>
+            <span>SV: <strong className="text-emerald-600">{stats.svChecked.toLocaleString('vi-VN')}</strong></span>
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
@@ -608,8 +938,22 @@ export default function ConferenceDetailPage() {
             <span>Chưa điểm danh</span>
             <Clock className="h-4 w-4 text-amber-500" />
           </div>
-          <div className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.total - stats.checked}</div>
-          <div className="mt-1 text-[11px] text-slate-400">Cần quét thẻ / QR hoặc nhập mã</div>
+          <div className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">
+            {(stats.total - stats.checked).toLocaleString('vi-VN')}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-400">
+            {stats.excused > 0 ? `Trong đó ${stats.excused} vắng có phép` : 'Đang chờ tiếp đón'}
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>VIP / Chủ tọa</span>
+            <Crown className="h-4 w-4 text-amber-500" />
+          </div>
+          <div className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+            {stats.vipChecked} <span className="text-xs font-medium text-slate-400">/ {stats.vipTotal}</span>
+          </div>
+          <div className="mt-1 text-[11px] text-slate-400">Hiệu ứng chào mừng VIP vàng kim</div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-500">
@@ -617,7 +961,7 @@ export default function ConferenceDetailPage() {
             <Armchair className="h-4 w-4 text-sky-600" />
           </div>
           <div className="mt-1 text-2xl font-bold text-sky-600 dark:text-sky-400 tabular-nums">
-            {stats.seats} <span className="text-xs font-medium text-slate-400">/ {stats.total}</span>
+            {stats.seats.toLocaleString('vi-VN')} <span className="text-xs font-medium text-slate-400">/ {stats.total.toLocaleString('vi-VN')}</span>
           </div>
           <Link to={`/admin/conferences/${id}/seats`} className="mt-1 inline-block text-[11px] font-semibold text-[#1e3a5f] dark:text-sky-400 hover:underline">
             Mở sơ đồ ghế →
@@ -629,27 +973,31 @@ export default function ConferenceDetailPage() {
       <div className="flex flex-wrap gap-6 border-b border-slate-200 dark:border-slate-800">
         {(
           [
-            ['PARTICIPANTS', `Danh sách đại biểu (${participants.length})`],
-            ['IMPORT', 'Import Excel (Cán bộ & Sinh viên)'],
-            ['EVENTS', `Lịch sử điểm danh (${events.length})`],
+            ['PARTICIPANTS', `Danh sách đại biểu (${participants.length.toLocaleString('vi-VN')})`, Users],
+            ['ANALYTICS', 'Thống kê & Báo cáo', BarChart3],
+            ...(isManager ? [['IMPORT', 'Import Excel (CB & SV)', FileSpreadsheet] as const] : []),
+            ['EVENTS', `Lịch sử & Chia sẻ (${events.length})`, Share2],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, label, Icon]) => (
           <button
             key={key}
             type="button"
-            onClick={() => setActiveTab(key)}
-            className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            onClick={() => setActiveTab(key as any)}
+            className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition inline-flex items-center gap-1.5 ${
               activeTab === key
                 ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
                 : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
+            <Icon className="h-3.5 w-3.5" />
             {label}
           </button>
         ))}
       </div>
 
-      {/* Tab 1: Participants */}
+      {/* =================================================================== */}
+      {/* TAB 1: PARTICIPANTS (Paginated + Roles + Notes + Materials + Bulk)  */}
+      {/* =================================================================== */}
       {activeTab === 'PARTICIPANTS' && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
@@ -659,7 +1007,7 @@ export default function ConferenceDetailPage() {
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm mã, họ tên, đơn vị, ghế..."
+                  placeholder="Tìm mã, họ tên, đơn vị, ghế, ghi chú..."
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-1.5 pl-8 pr-3 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#1e3a5f]"
                 />
               </div>
@@ -673,6 +1021,18 @@ export default function ConferenceDetailPage() {
                 <option value="SINH_VIEN">Sinh viên ({stats.svTotal})</option>
               </select>
               <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value as any)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+              >
+                <option value="ALL">Tất cả vai trò</option>
+                {(Object.keys(DELEGATE_ROLE_META) as DelegateRole[]).map((rk) => (
+                  <option key={rk} value={rk}>
+                    {DELEGATE_ROLE_META[rk].label}
+                  </option>
+                ))}
+              </select>
+              <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
@@ -680,11 +1040,12 @@ export default function ConferenceDetailPage() {
                 <option value="ALL">Tất cả trạng thái</option>
                 <option value="CHECKED_IN">Đã điểm danh</option>
                 <option value="NOT_CHECKED_IN">Chưa điểm danh</option>
+                <option value="EXCUSED">Vắng có phép ({stats.excused})</option>
               </select>
               <select
                 value={deptFilter}
                 onChange={(e) => setDeptFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 max-w-[200px]"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 max-w-[190px]"
               >
                 <option value="">Tất cả đơn vị ({departmentsInConf.length})</option>
                 {departmentsInConf.map((d) => (
@@ -693,6 +1054,17 @@ export default function ConferenceDetailPage() {
                   </option>
                 ))}
               </select>
+              {confSettings.trackMaterials && (
+                <select
+                  value={materialsFilter}
+                  onChange={(e) => setMaterialsFilter(e.target.value as any)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+                >
+                  <option value="ALL">Tài liệu: Tất cả</option>
+                  <option value="RECEIVED">Đã nhận tài liệu</option>
+                  <option value="NOT_RECEIVED">Chưa nhận tài liệu</option>
+                </select>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -711,15 +1083,17 @@ export default function ConferenceDetailPage() {
                 onClick={() => exportFile('xlsx')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5" /> Xuất Excel
+                <FileSpreadsheet className="h-3.5 w-3.5" /> Xuất Excel (4 sheet)
               </button>
-              <button
-                type="button"
-                onClick={() => exportFile('csv')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                <Download className="h-3.5 w-3.5" /> CSV
-              </button>
+              {isManager && (
+                <button
+                  type="button"
+                  onClick={() => exportFile('csv')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" /> CSV
+                </button>
+              )}
             </div>
           </div>
 
@@ -727,29 +1101,85 @@ export default function ConferenceDetailPage() {
           {selectedRowIds.length > 0 && (
             <div className="px-4 py-2.5 bg-sky-50/90 dark:bg-sky-950/40 border-b border-sky-200 dark:border-sky-900 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
-                <CheckSquare className="h-4 w-4" /> Đã chọn {selectedRowIds.length} đại biểu
+                <CheckSquare className="h-4 w-4" /> Đã chọn {selectedRowIds.length.toLocaleString('vi-VN')} đại biểu
+                {selectedRowIds.length < filteredParticipants.length && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRowIds(filteredParticipants.map((p) => p.id))}
+                    className="ml-2 underline text-[#1e3a5f] dark:text-sky-300"
+                  >
+                    Chọn toàn bộ {filteredParticipants.length.toLocaleString('vi-VN')} kết quả lọc
+                  </button>
+                )}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isManager && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkCheckIn}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 font-semibold text-white disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Điểm danh
+                    </button>
+                    <select
+                      defaultValue=""
+                      disabled={bulkBusy}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void handleBulkUpdate({ delegateRole: e.target.value }, `đổi vai trò sang ${e.target.value}`);
+                          e.target.value = '';
+                        }
+                      }}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="">Đổi vai trò…</option>
+                      {(Object.keys(DELEGATE_ROLE_META) as DelegateRole[]).map((rk) => (
+                        <option key={rk} value={rk}>
+                          {DELEGATE_ROLE_META[rk].label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkUpdate({ status: 'EXCUSED' }, 'đánh dấu vắng có phép')}
+                      className="rounded-lg border border-amber-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                    >
+                      Vắng có phép
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkUpdate({ materialsReceived: true }, 'đánh dấu nhận tài liệu')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" /> Nhận tài liệu
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  disabled={bulkBusy}
-                  onClick={handleBulkCheckIn}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+                  onClick={() => setPrintOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
                 >
-                  <Check className="h-3.5 w-3.5" /> Điểm danh đã chọn
+                  <Printer className="h-3.5 w-3.5" /> In thẻ
                 </button>
-                <button
-                  type="button"
-                  disabled={bulkBusy}
-                  onClick={handleBulkRemove}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Xóa đã chọn
-                </button>
+                {isManager && (
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={handleBulkRemove}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Xóa
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedRowIds([])}
-                  className="px-2.5 py-1.5 text-slate-500 hover:text-slate-800"
+                  className="px-2 py-1.5 text-slate-500 hover:text-slate-800"
                 >
                   Bỏ chọn
                 </button>
@@ -758,43 +1188,50 @@ export default function ConferenceDetailPage() {
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-xs border-collapse">
+            <table className="w-full min-w-[1040px] text-left text-xs border-collapse">
               <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px]">
                 <tr>
                   <th className="py-2.5 px-3 w-10 text-center">
                     <input
                       type="checkbox"
-                      checked={allFilteredSelected}
+                      checked={allPageSelected}
                       onChange={(e) => {
-                        if (e.target.checked) setSelectedRowIds(filteredParticipants.map((p) => p.id));
-                        else setSelectedRowIds([]);
+                        if (e.target.checked) {
+                          setSelectedRowIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+                        } else {
+                          const pageSet = new Set(pageIds);
+                          setSelectedRowIds((prev) => prev.filter((x) => !pageSet.has(x)));
+                        }
                       }}
                     />
                   </th>
                   <th className="py-2.5 px-2 w-10 text-center">STT</th>
                   <th className="py-2.5 px-3">Mã định danh</th>
-                  <th className="py-2.5 px-3">Họ và tên / Đối tượng</th>
+                  <th className="py-2.5 px-3">Họ và tên / Vai trò</th>
                   <th className="py-2.5 px-3">Đơn vị / Khoa / Phòng ban</th>
                   <th className="py-2.5 px-3">Chức danh / Khóa</th>
-                  <th className="py-2.5 px-3 text-center">Ghế (bấm sửa)</th>
-                  <th className="py-2.5 px-3">RFID</th>
+                  <th className="py-2.5 px-3 text-center">Ghế</th>
+                  {confSettings.trackMaterials && <th className="py-2.5 px-2 text-center">Tài liệu</th>}
                   <th className="py-2.5 px-3">Trạng thái</th>
                   <th className="py-2.5 px-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredParticipants.length === 0 ? (
+                {pagedParticipants.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-12 text-center text-slate-400">
+                    <td colSpan={confSettings.trackMaterials ? 10 : 9} className="py-12 text-center text-slate-400">
                       {participants.length === 0
                         ? 'Chưa có đại biểu nào. Bấm "Thêm đại biểu" hoặc chuyển sang tab "Import Excel".'
                         : 'Không tìm thấy đại biểu phù hợp bộ lọc.'}
                     </td>
                   </tr>
                 ) : (
-                  filteredParticipants.map((p, idx) => {
+                  pagedParticipants.map((p, idx) => {
+                    const stt = (safePage - 1) * pageSize + idx + 1;
                     const code = p.employeeCodeSnapshot || p.student?.studentNo || '';
                     const isStaff = isStaffRecord(p);
+                    const role = normalizeDelegateRole(p.delegateRole);
+                    const roleMeta = DELEGATE_ROLE_META[role];
                     const profileUrl = isStaff
                       ? `/admin/staff/${encodeURIComponent(code)}`
                       : `/admin/students/${encodeURIComponent(code)}`;
@@ -812,23 +1249,42 @@ export default function ConferenceDetailPage() {
                             }}
                           />
                         </td>
-                        <td className="py-2.5 px-2 text-center text-slate-400 tabular-nums">{idx + 1}</td>
+                        <td className="py-2.5 px-2 text-center text-slate-400 tabular-nums">{stt}</td>
                         <td className="py-2.5 px-3 font-mono font-semibold whitespace-nowrap">
-                          <Link to={profileUrl} className="text-[#1e3a5f] dark:text-sky-400 hover:underline">
-                            {code}
-                          </Link>
+                          {isManager || !isStaff ? (
+                            <Link to={profileUrl} className="text-[#1e3a5f] dark:text-sky-400 hover:underline">
+                              {code}
+                            </Link>
+                          ) : (
+                            <span>{code}</span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="font-semibold text-slate-900 dark:text-white">{p.fullNameSnapshot || p.student?.fullName}</div>
-                          <span
-                            className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                              isStaff
-                                ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
-                                : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300'
-                            }`}
-                          >
-                            {isStaff ? 'Cán bộ / GV' : 'Sinh viên'}
-                          </span>
+                          <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                            <span>{p.fullNameSnapshot || p.student?.fullName}</span>
+                            {role !== 'DELEGATE' && (
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${roleMeta.badgeClass}`}>
+                                {role === 'VIP' && '★ '}
+                                {roleMeta.short}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span
+                              className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                isStaff
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                                  : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300'
+                              }`}
+                            >
+                              {isStaff ? 'Cán bộ / GV' : 'Sinh viên'}
+                            </span>
+                            {p.notes && (
+                              <span className="text-[10px] text-amber-700 dark:text-amber-300 italic truncate max-w-[200px]" title={p.notes}>
+                                • {p.notes}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
                           {p.departmentSnapshot || p.student?.department || '—'}
@@ -868,15 +1324,22 @@ export default function ConferenceDetailPage() {
                             </button>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                          {p.student?.rfid ? (
-                            <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px]">
-                              {p.student.rfid.slice(0, 4)}••{p.student.rfid.slice(-2)}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
+                        {confSettings.trackMaterials && (
+                          <td className="py-2.5 px-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => toggleMaterials(p)}
+                              title={p.materialsReceived ? 'Đã nhận tài liệu (bấm để bỏ)' : 'Đánh dấu đã nhận tài liệu'}
+                              className={`p-1.5 rounded-lg transition ${
+                                p.materialsReceived
+                                  ? 'bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300'
+                                  : 'text-slate-300 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <PackageCheck className="h-4 w-4" />
+                            </button>
+                          </td>
+                        )}
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           {p.checkedInAt ? (
                             <div>
@@ -885,6 +1348,10 @@ export default function ConferenceDetailPage() {
                               </span>
                               <div className="text-[10px] text-slate-400 mt-0.5">{formatDateTimeVN(p.checkedInAt)}</div>
                             </div>
+                          ) : p.status === 'EXCUSED' ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-semibold text-[11px]">
+                              Vắng có phép
+                            </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 text-[11px]">
                               Chưa điểm danh
@@ -892,7 +1359,23 @@ export default function ConferenceDetailPage() {
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => replaySpotlight(p)}
+                              title="Chiếu hiệu ứng chào mừng lên Màn hình Live"
+                              className="p-1.5 rounded-lg text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditParticipant(p)}
+                              title="Sửa vai trò / ghi chú / ghế"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#1e3a5f] hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               type="button"
                               disabled={busyParticipantId === p.id}
@@ -913,15 +1396,17 @@ export default function ConferenceDetailPage() {
                                 </>
                               )}
                             </button>
-                            <button
-                              type="button"
-                              disabled={busyParticipantId === p.id}
-                              onClick={() => removeParticipant(p)}
-                              title="Xóa khỏi Hội nghị"
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {isManager && (
+                              <button
+                                type="button"
+                                disabled={busyParticipantId === p.id}
+                                onClick={() => removeParticipant(p)}
+                                title="Xóa khỏi Hội nghị"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -931,17 +1416,246 @@ export default function ConferenceDetailPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Footer */}
+          {filteredParticipants.length > 0 && (
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+              <div className="flex items-center gap-2">
+                <span>
+                  Hiển thị{' '}
+                  <strong className="text-slate-900 dark:text-white">
+                    {((safePage - 1) * pageSize + 1).toLocaleString('vi-VN')}–
+                    {Math.min(safePage * pageSize, filteredParticipants.length).toLocaleString('vi-VN')}
+                  </strong>{' '}
+                  / {filteredParticipants.length.toLocaleString('vi-VN')} đại biểu
+                </span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-xs"
+                >
+                  <option value={50}>50 / trang</option>
+                  <option value={100}>100 / trang</option>
+                  <option value={200}>200 / trang</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> Trước
+                </button>
+                <span className="px-2 font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                  Trang {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+                >
+                  Sau <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
-      {/* Tab 2: Import Excel (Mixed Staff + Students) */}
-      {activeTab === 'IMPORT' && (
+      {/* =================================================================== */}
+      {/* TAB 2: EXECUTIVE ANALYTICS & DEPARTMENT BREAKDOWN                   */}
+      {/* =================================================================== */}
+      {activeTab === 'ANALYTICS' && (
+        <section className="space-y-4 text-xs">
+          {!analytics ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center text-slate-400">
+              Đang tổng hợp báo cáo thống kê…
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* Breakdown by Delegate Role */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                    <Crown className="h-4 w-4 text-amber-500" /> Phân bổ theo Vai trò
+                  </div>
+                  <div className="space-y-2.5">
+                    {(analytics.roles || []).map((r: any) => {
+                      const meta = DELEGATE_ROLE_META[normalizeDelegateRole(r.role)];
+                      const pct = r.total > 0 ? Math.round((r.checkedIn / r.total) * 100) : 0;
+                      return (
+                        <div key={r.role} className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">{meta.label}</span>
+                            <span className="font-mono font-bold tabular-nums">
+                              <span className="text-emerald-600">{r.checkedIn}</span>/{r.total} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div className="h-full bg-[#1e3a5f] dark:bg-sky-500 rounded-full" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Breakdown by Check-in Method */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                  <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                    <ScanLine className="h-4 w-4 text-emerald-600" /> Phương thức Điểm danh
+                  </div>
+                  {(analytics.sources || []).length === 0 ? (
+                    <div className="py-8 text-center text-slate-400">Chưa có lượt điểm danh nào</div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {(analytics.sources || []).map((s: any) => {
+                        const totalEv = (analytics.sources || []).reduce((acc: number, x: any) => acc + x.count, 0) || 1;
+                        const pct = Math.round((s.count / totalEv) * 100);
+                        return (
+                          <div key={s.source} className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold">{vnLabel(s.source)}</span>
+                              <span className="font-mono font-bold tabular-nums">
+                                {s.count.toLocaleString('vi-VN')} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Velocity Timeline */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between space-y-3">
+                  <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4 text-sky-600" /> Nhịp độ Check-in (khung 5 phút)
+                  </div>
+                  {(analytics.timeline || []).length === 0 ? (
+                    <div className="py-8 text-center text-slate-400">Chưa có dữ liệu check-in</div>
+                  ) : (
+                    <div className="h-36 flex items-end gap-1.5 pt-4">
+                      {(() => {
+                        const tl = analytics.timeline || [];
+                        const maxC = Math.max(1, ...tl.map((x: any) => x.count));
+                        return tl.slice(-12).map((b: any) => (
+                          <div key={b.label} className="flex-1 flex flex-col items-center gap-1 h-full justify-end min-w-0">
+                            <span className="text-[10px] font-bold text-emerald-600 tabular-nums">{b.count}</span>
+                            <div className="w-full flex-1 flex items-end">
+                              <div
+                                className="w-full rounded-t-md bg-gradient-to-t from-[#1e3a5f] to-emerald-500"
+                                style={{ height: `${Math.max(12, Math.round((b.count / maxC) * 100))}%` }}
+                              />
+                            </div>
+                            <span className="text-[9px] font-mono text-slate-400 truncate max-w-full">{b.label}</span>
+                          </div>
+                        ));
+                      })()}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Department Progress Table with 1-click drill-down */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <div className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-[#1e3a5f] dark:text-sky-400" />
+                    Tiến độ tham dự theo Đơn vị ({(analytics.departments || []).length} đơn vị)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => exportFile('xlsx')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" /> Xuất báo cáo Excel
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px]">
+                      <tr>
+                        <th className="py-2.5 px-3 w-12 text-center">#</th>
+                        <th className="py-2.5 px-3">Đơn vị / Khoa / Phòng ban</th>
+                        <th className="py-2.5 px-3 text-center">Cán bộ</th>
+                        <th className="py-2.5 px-3 text-center">Sinh viên</th>
+                        <th className="py-2.5 px-3 text-center">Có mặt / Tổng</th>
+                        <th className="py-2.5 px-3 text-center">Vắng có phép</th>
+                        <th className="py-2.5 px-3 w-48">Tỷ lệ hoàn thành</th>
+                        <th className="py-2.5 px-3 text-right">Xem nhanh</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {(analytics.departments || []).map((d: any, idx: number) => (
+                        <tr key={d.department} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-400">{idx + 1}</td>
+                          <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{d.department}</td>
+                          <td className="py-2.5 px-3 text-center tabular-nums text-slate-600 dark:text-slate-300">
+                            {d.staffCheckedIn}/{d.staffTotal}
+                          </td>
+                          <td className="py-2.5 px-3 text-center tabular-nums text-slate-600 dark:text-slate-300">
+                            {d.studentCheckedIn}/{d.studentTotal}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-bold tabular-nums">
+                            <span className="text-emerald-600">{d.checkedIn}</span> / {d.total}
+                          </td>
+                          <td className="py-2.5 px-3 text-center tabular-nums text-amber-600">{d.excused || 0}</td>
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${d.percent >= 100 ? 'bg-emerald-500' : 'bg-sky-500'}`}
+                                  style={{ width: `${Math.min(100, d.percent)}%` }}
+                                />
+                              </div>
+                              <span className="font-bold tabular-nums w-9 text-right">{d.percent}%</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            {d.checkedIn < d.total ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeptFilter(d.department === 'Chưa phân đơn vị' ? '' : d.department);
+                                  setStatusFilter('NOT_CHECKED_IN');
+                                  setActiveTab('PARTICIPANTS');
+                                }}
+                                className="text-[#1e3a5f] dark:text-sky-400 font-semibold hover:underline"
+                              >
+                                Xem {d.total - d.checkedIn} chưa đến →
+                              </button>
+                            ) : (
+                              <span className="text-emerald-600 font-semibold">Đủ 100%</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 3: IMPORT EXCEL                                                 */}
+      {/* =================================================================== */}
+      {activeTab === 'IMPORT' && isManager && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">Import danh sách đại biểu từ Excel (.xlsx) — Cả Cán bộ &amp; Sinh viên</h2>
               <p className="mt-1 text-slate-500 dark:text-slate-400">
-                Hỗ trợ import chung <strong>Cán bộ / Giảng viên</strong> và <strong>Sinh viên</strong> trong cùng 1 file Excel. Tự nhận diện cột <strong>Mã CBNV / MSSV</strong>, <strong>Họ tên</strong>, <strong>Đơn vị</strong>, <strong>Vị trí ngồi</strong> và tự động khớp với hồ sơ &amp; thẻ RFID/QR đã có.
+                Hỗ trợ import chung <strong>Cán bộ / Giảng viên</strong> và <strong>Sinh viên</strong> trong cùng 1 file Excel. Hỗ trợ các cột: <strong>Đối tượng</strong>, <strong>Vai trò (VIP / Khách mời / Đại biểu / BTC)</strong>, <strong>Mã CBNV / MSSV</strong>, <strong>Họ và tên</strong>, <strong>Đơn vị</strong>, <strong>Vị trí ngồi</strong>, <strong>Ghi chú</strong> — tự kiểm tra trùng ghế trước khi ghi.
               </p>
             </div>
             <a
@@ -1029,8 +1743,8 @@ export default function ConferenceDetailPage() {
                   { label: 'Đại biểu mới', value: importReport.summary.newParticipants, cls: 'text-emerald-600' },
                   { label: 'Cán bộ / GV', value: importReport.summary.matchedStaff ?? 0, cls: 'text-indigo-600' },
                   { label: 'Sinh viên', value: importReport.summary.matchedStudents ?? 0, cls: 'text-sky-600' },
-                  { label: 'Tạo hồ sơ mới', value: importReport.summary.newProfiles, cls: 'text-slate-700 dark:text-slate-200' },
-                  { label: 'Xung đột / Lỗi', value: (importReport.summary.conflictRows || 0) + (importReport.summary.failedRows || 0), cls: 'text-rose-600' },
+                  { label: 'Trùng mã ghế', value: importReport.summary.seatConflicts?.length ?? 0, cls: 'text-amber-600' },
+                  { label: 'Lỗi dòng', value: (importReport.summary.conflictRows || 0) + (importReport.summary.failedRows || 0), cls: 'text-rose-600' },
                 ].map((m) => (
                   <div key={m.label} className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2.5">
                     <div className="text-[11px] text-slate-500">{m.label}</div>
@@ -1039,15 +1753,15 @@ export default function ConferenceDetailPage() {
                 ))}
               </div>
 
-              {importReport.summary.conflicts?.length > 0 && (
-                <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-3 space-y-1.5">
-                  <div className="font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4" /> Xung đột dữ liệu ({importReport.summary.conflicts.length})
+              {importReport.summary.seatConflicts?.length > 0 && (
+                <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-1.5">
+                  <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4" /> Phát hiện trùng vị trí ghế ({importReport.summary.seatConflicts.length})
                   </div>
-                  <div className="max-h-44 overflow-y-auto space-y-1">
-                    {importReport.summary.conflicts.map((c: any, idx: number) => (
-                      <div key={idx} className="text-rose-700 dark:text-rose-300">
-                        Dòng <strong>{c.row}</strong> (<span className="font-mono">{c.personCode}</span>): {c.reason}
+                  <div className="max-h-40 overflow-y-auto space-y-1">
+                    {importReport.summary.seatConflicts.map((c: any, idx: number) => (
+                      <div key={idx} className="text-amber-800 dark:text-amber-300">
+                        Dòng <strong>{c.row}</strong> (<span className="font-mono">{c.personCode}</span> → ghế <strong>{c.seatCode}</strong>): {c.reason}
                       </div>
                     ))}
                   </div>
@@ -1055,13 +1769,11 @@ export default function ConferenceDetailPage() {
               )}
 
               {importReport.summary.warnings?.length > 0 && (
-                <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-1.5">
-                  <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4" /> Cảnh báo ({importReport.summary.warnings.length})
-                  </div>
-                  <div className="max-h-40 overflow-y-auto space-y-1">
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-1.5">
+                  <div className="font-bold text-slate-700 dark:text-slate-300">Cảnh báo ({importReport.summary.warnings.length})</div>
+                  <div className="max-h-36 overflow-y-auto space-y-1">
                     {importReport.summary.warnings.map((w: any, idx: number) => (
-                      <div key={idx} className="text-amber-800 dark:text-amber-300">
+                      <div key={idx} className="text-slate-600 dark:text-slate-400">
                         Dòng <strong>{w.row}</strong>: {w.reason}
                       </div>
                     ))}
@@ -1073,62 +1785,313 @@ export default function ConferenceDetailPage() {
         </section>
       )}
 
-      {/* Tab 3: Events */}
+      {/* =================================================================== */}
+      {/* TAB 4: SHARE LINKS (LED DISPLAY + PUBLIC SEAT LOOKUP) & EVENTS LOG  */}
+      {/* =================================================================== */}
       {activeTab === 'EVENTS' && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden text-xs">
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
-            <History className="h-4 w-4" /> Nhật ký điểm danh Hội nghị (150 sự kiện gần nhất)
+        <div className="space-y-4 text-xs">
+          {/* Share Links & QR Panel */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* 1. Standalone LED / TV Live Display Link */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Radio className="h-4 w-4 text-indigo-600" /> Liên kết Màn hình Live độc lập (TV / LED Hội trường)
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    Mở thẳng màn hình trình chiếu Live trên máy kỹ thuật sân khấu <strong>không cần đăng nhập tài khoản Admin</strong> (chỉ xem, có thể thu hồi ngay bất cứ lúc nào).
+                  </p>
+                </div>
+              </div>
+
+              {livePublicUrl ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      readOnly
+                      value={livePublicUrl}
+                      className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(livePublicUrl);
+                        toast.success('Đã sao chép liên kết trình chiếu Live');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#1e3a5f] text-white px-3 py-2 font-semibold"
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Chép
+                    </button>
+                    <a
+                      href={livePublicUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Mở
+                    </a>
+                  </div>
+                  {isManager && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={tokenBusy}
+                        onClick={generateLiveToken}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Tạo lại mã mới
+                      </button>
+                      <button
+                        type="button"
+                        disabled={tokenBusy}
+                        onClick={revokeLiveToken}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 text-rose-600 px-2.5 py-1.5 font-semibold hover:bg-rose-50"
+                      >
+                        <ShieldOff className="h-3.5 w-3.5" /> Thu hồi link
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3.5 flex items-center justify-between gap-3">
+                  <span className="text-slate-500">Chưa kích hoạt liên kết trình chiếu không cần đăng nhập.</span>
+                  {isManager && (
+                    <button
+                      type="button"
+                      disabled={tokenBusy}
+                      onClick={generateLiveToken}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-semibold text-white shrink-0"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" /> Tạo link trình chiếu
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Public Delegate Seat Lookup QR */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex items-center justify-between gap-4">
+              <div className="space-y-2.5 min-w-0 flex-1">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <QrCode className="h-4 w-4 text-emerald-600" /> Cổng Đại biểu Tự Tra cứu Chỗ ngồi
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    Đặt mã QR này tại sảnh hội trường — đại biểu quét bằng điện thoại, nhập MSSV / Mã CB hoặc họ tên để biết ngay số ghế và vị trí trên sơ đồ.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(seatLookupUrl);
+                      toast.success('Đã sao chép liên kết tra cứu ghế');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 font-semibold"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Chép link tra cứu
+                  </button>
+                  <a
+                    href={seatLookupUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Xem trang tra cứu
+                  </a>
+                  {lookupQrUrl && (
+                    <a
+                      href={lookupQrUrl}
+                      download={`qr-tra-cuu-ghe-${conference.code}.png`}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Tải ảnh QR
+                    </a>
+                  )}
+                </div>
+              </div>
+              {lookupQrUrl && (
+                <img
+                  src={lookupQrUrl}
+                  alt="QR tra cứu ghế"
+                  className="w-24 h-24 rounded-xl border border-slate-200 bg-white p-1 shrink-0"
+                />
+              )}
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px]">
-                <tr>
-                  <th className="py-2.5 px-3">Thời gian</th>
-                  <th className="py-2.5 px-3">Mã định danh</th>
-                  <th className="py-2.5 px-3">Đại biểu</th>
-                  <th className="py-2.5 px-3">Ghế</th>
-                  <th className="py-2.5 px-3">Hành động</th>
-                  <th className="py-2.5 px-3">Phương thức</th>
-                  <th className="py-2.5 px-3">Thiết bị / Người thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {events.length === 0 ? (
+
+          {/* Attendance Events Table */}
+          <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
+              <History className="h-4 w-4" /> Nhật ký điểm danh Hội nghị (150 sự kiện gần nhất)
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-500 uppercase text-[11px]">
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400">
-                      Chưa có sự kiện điểm danh nào.
-                    </td>
+                    <th className="py-2.5 px-3">Thời gian</th>
+                    <th className="py-2.5 px-3">Mã định danh</th>
+                    <th className="py-2.5 px-3">Đại biểu</th>
+                    <th className="py-2.5 px-3">Ghế</th>
+                    <th className="py-2.5 px-3">Hành động</th>
+                    <th className="py-2.5 px-3">Phương thức</th>
+                    <th className="py-2.5 px-3">Thiết bị / Người thao tác</th>
                   </tr>
-                ) : (
-                  events.map((ev) => (
-                    <tr key={ev.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-500">{formatDateTimeVN(ev.createdAt)}</td>
-                      <td className="py-2.5 px-3 font-mono font-semibold">{ev.participant?.employeeCodeSnapshot || '—'}</td>
-                      <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">{ev.participant?.fullNameSnapshot || '—'}</td>
-                      <td className="py-2.5 px-3 font-mono">{ev.participant?.seatCode || '—'}</td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            ev.action === 'CHECK_IN'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300'
-                          }`}
-                        >
-                          {vnLabel(ev.action)}
-                        </span>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {events.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-400">
+                        Chưa có sự kiện điểm danh nào.
                       </td>
-                      <td className="py-2.5 px-3">{vnLabel(ev.source)}</td>
-                      <td className="py-2.5 px-3 text-slate-500">{ev.device?.name || ev.actor?.fullName || 'Hệ thống'}</td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                  ) : (
+                    events.map((ev) => (
+                      <tr key={ev.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="py-2.5 px-3 whitespace-nowrap text-slate-500">{formatDateTimeVN(ev.createdAt)}</td>
+                        <td className="py-2.5 px-3 font-mono font-semibold">{ev.participant?.employeeCodeSnapshot || '—'}</td>
+                        <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">{ev.participant?.fullNameSnapshot || '—'}</td>
+                        <td className="py-2.5 px-3 font-mono">{ev.participant?.seatCode || '—'}</td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              ev.action === 'CHECK_IN'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300'
+                            }`}
+                          >
+                            {vnLabel(ev.action)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">{vnLabel(ev.source)}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{ev.device?.name || ev.actor?.fullName || 'Hệ thống'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
       )}
 
-      {/* Add Participants Modal (Mixed Staff + Students) */}
+      {/* Edit Single Participant Modal */}
+      {editParticipant && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !savingParticipant && setEditParticipant(null)}
+        >
+          <form
+            onSubmit={saveEditParticipant}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Chỉnh sửa đại biểu ({editParticipant.employeeCodeSnapshot || editParticipant.student?.studentNo})
+              </h2>
+              <button type="button" onClick={() => !savingParticipant && setEditParticipant(null)} className="p-1 text-slate-400">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block font-semibold mb-1">Họ và tên hiển thị trong Hội nghị</label>
+                <input
+                  required
+                  value={pEditForm.fullNameSnapshot}
+                  onChange={(e) => setPEditForm({ ...pEditForm, fullNameSnapshot: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Đơn vị / Khoa / Phòng ban</label>
+                <input
+                  value={pEditForm.departmentSnapshot}
+                  onChange={(e) => setPEditForm({ ...pEditForm, departmentSnapshot: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Chức danh / Khóa</label>
+                <input
+                  value={pEditForm.positionSnapshot}
+                  onChange={(e) => setPEditForm({ ...pEditForm, positionSnapshot: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Vai trò đại biểu</label>
+                <select
+                  value={pEditForm.delegateRole}
+                  onChange={(e) => setPEditForm({ ...pEditForm, delegateRole: e.target.value as DelegateRole })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                >
+                  {(Object.keys(DELEGATE_ROLE_META) as DelegateRole[]).map((rk) => (
+                    <option key={rk} value={rk}>
+                      {DELEGATE_ROLE_META[rk].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Vị trí ghế</label>
+                <input
+                  value={pEditForm.seatCode}
+                  onChange={(e) => setPEditForm({ ...pEditForm, seatCode: e.target.value.toUpperCase() })}
+                  placeholder="VD: A01"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Trạng thái tham dự</label>
+                <select
+                  value={pEditForm.status}
+                  onChange={(e) => setPEditForm({ ...pEditForm, status: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                >
+                  <option value="REGISTERED">Chưa điểm danh</option>
+                  {editParticipant.checkedInAt && <option value="CHECKED_IN">Đã điểm danh</option>}
+                  <option value="EXCUSED">Vắng có phép</option>
+                  <option value="ABSENT">Vắng không phép</option>
+                </select>
+              </div>
+              <div className="flex items-end pb-1">
+                <label className="flex items-center gap-2 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={pEditForm.materialsReceived}
+                    onChange={(e) => setPEditForm({ ...pEditForm, materialsReceived: e.target.checked })}
+                  />
+                  <span>Đã nhận tài liệu / quà</span>
+                </label>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold mb-1">Ghi chú đại biểu</label>
+                <input
+                  value={pEditForm.notes}
+                  onChange={(e) => setPEditForm({ ...pEditForm, notes: e.target.value })}
+                  placeholder="VD: Đoàn Chủ tọa, vắng có phép (công tác), nhận tài liệu..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button type="button" onClick={() => setEditParticipant(null)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                Hủy
+              </button>
+              <button type="submit" disabled={savingParticipant} className="px-5 py-2 rounded-xl bg-[#1e3a5f] text-white font-semibold disabled:opacity-50">
+                {savingParticipant ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Add Participants Modal (Mixed Staff + Students; NO Staff PII fields!) */}
       {addOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
@@ -1145,27 +2108,42 @@ export default function ConferenceDetailPage() {
               </button>
             </div>
 
-            <div className="px-5 pt-3 flex flex-wrap gap-3 border-b border-slate-200 dark:border-slate-800">
-              {(
-                [
-                  ['PICK', 'Chọn từ danh sách', Users],
-                  ['DEPT', 'Thêm theo Đơn vị / Khóa', Building2],
-                  ['MANUAL', 'Nhập nhanh đại biểu mới', UserPlus],
-                ] as const
-              ).map(([m, label, Icon]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setAddMode(m)}
-                  className={`inline-flex items-center gap-1.5 pb-2.5 px-1 text-xs font-semibold border-b-2 -mb-px transition ${
-                    addMode === m
-                      ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
+            <div className="px-5 pt-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap gap-3">
+                {(
+                  [
+                    ['PICK', 'Chọn từ danh sách', Users],
+                    ['DEPT', 'Thêm theo Đơn vị / Khóa', Building2],
+                    ['MANUAL', 'Nhập nhanh đại biểu mới', UserPlus],
+                  ] as const
+                ).map(([m, label, Icon]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setAddMode(m)}
+                    className={`inline-flex items-center gap-1.5 pb-2.5 px-1 text-xs font-semibold border-b-2 -mb-px transition ${
+                      addMode === m
+                        ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+                        : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" /> {label}
+                  </button>
+                ))}
+              </div>
+              {addMode !== 'MANUAL' && (
+                <select
+                  value={addRole}
+                  onChange={(e) => setAddRole(e.target.value as DelegateRole)}
+                  className="mb-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px] font-semibold"
                 >
-                  <Icon className="h-3.5 w-3.5" /> {label}
-                </button>
-              ))}
+                  {(Object.keys(DELEGATE_ROLE_META) as DelegateRole[]).map((rk) => (
+                    <option key={rk} value={rk}>
+                      Vai trò: {DELEGATE_ROLE_META[rk].short}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="p-5 overflow-y-auto flex-1 space-y-3">
@@ -1218,7 +2196,7 @@ export default function ConferenceDetailPage() {
                     ) : (
                       candidates.map((c) => {
                         const checked = selectedIds.includes(c.id);
-                        const staff = c.personType === 'CAN_BO' || c.personType === 'GIANG_VIEN_CBNV';
+                        const staff = isStaffType(c.personType);
                         return (
                           <label
                             key={c.id}
@@ -1296,7 +2274,7 @@ export default function ConferenceDetailPage() {
                         disabled={addingParticipants}
                         onClick={() => {
                           if (window.confirm('Thêm toàn bộ Cán bộ / Giảng viên toàn trường vào Hội nghị này?')) {
-                            handleAddParticipants({ allStaff: true });
+                            handleAddParticipants({ allStaff: true, delegateRole: addRole });
                           }
                         }}
                         className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100"
@@ -1340,9 +2318,6 @@ export default function ConferenceDetailPage() {
                       </div>
                     )}
                   </div>
-                  <p className="text-slate-500">
-                    Hệ thống sẽ tự động thêm tất cả {bulkGroupType === 'CAN_BO' ? 'cán bộ / giảng viên' : 'sinh viên'} khớp điều kiện vào Hội nghị (tự bỏ qua người đã có).
-                  </p>
                 </div>
               )}
 
@@ -1357,6 +2332,20 @@ export default function ConferenceDetailPage() {
                     >
                       <option value="CAN_BO">Cán bộ / Giảng viên</option>
                       <option value="SINH_VIEN">Sinh viên</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Vai trò đại biểu</label>
+                    <select
+                      value={manualForm.delegateRole}
+                      onChange={(e) => setManualForm({ ...manualForm, delegateRole: e.target.value as DelegateRole })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                    >
+                      {(Object.keys(DELEGATE_ROLE_META) as DelegateRole[]).map((rk) => (
+                        <option key={rk} value={rk}>
+                          {DELEGATE_ROLE_META[rk].label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -1419,21 +2408,34 @@ export default function ConferenceDetailPage() {
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Email</label>
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Ghi chú</label>
                     <input
-                      value={manualForm.email}
-                      onChange={(e) => setManualForm({ ...manualForm, email: e.target.value })}
+                      value={manualForm.notes}
+                      onChange={(e) => setManualForm({ ...manualForm, notes: e.target.value })}
+                      placeholder="Tùy chọn..."
                       className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
                     />
                   </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Số điện thoại</label>
-                    <input
-                      value={manualForm.phone}
-                      onChange={(e) => setManualForm({ ...manualForm, phone: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2 font-mono"
-                    />
-                  </div>
+                  {manualForm.personType === 'SINH_VIEN' && (
+                    <>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Email (SV)</label>
+                        <input
+                          value={manualForm.email}
+                          onChange={(e) => setManualForm({ ...manualForm, email: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Số điện thoại (SV)</label>
+                        <input
+                          value={manualForm.phone}
+                          onChange={(e) => setManualForm({ ...manualForm, phone: e.target.value })}
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2 font-mono"
+                        />
+                      </div>
+                    </>
+                  )}
                   {conference.status === 'OPEN' && (
                     <label className="sm:col-span-2 flex items-center gap-2 cursor-pointer pt-1">
                       <input
@@ -1477,7 +2479,7 @@ export default function ConferenceDetailPage() {
           <form
             onSubmit={saveEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-4 text-xs"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-4 text-xs"
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">Chỉnh sửa Hội nghị</h2>
@@ -1526,7 +2528,27 @@ export default function ConferenceDetailPage() {
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2.5"
                 />
               </div>
-              <div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Giờ bắt đầu</label>
+                  <input
+                    type="time"
+                    value={editForm.startTime}
+                    onChange={(e) => setEditForm({ ...editForm, startTime: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Giờ kết thúc</label>
+                  <input
+                    type="time"
+                    value={editForm.endTime}
+                    onChange={(e) => setEditForm({ ...editForm, endTime: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2.5"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-2">
                 <label className="block font-semibold mb-1">Địa điểm</label>
                 <input
                   value={editForm.location}
@@ -1537,11 +2559,59 @@ export default function ConferenceDetailPage() {
               <div className="sm:col-span-2">
                 <label className="block font-semibold mb-1">Mô tả</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={editForm.description}
                   onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2.5"
                 />
+              </div>
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+                <div className="font-bold">Cài đặt trình chiếu &amp; vận hành</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Lời chào Màn hình Live</label>
+                    <input
+                      value={editForm.welcomeTitle}
+                      onChange={(e) => setEditForm({ ...editForm, welcomeTitle: e.target.value })}
+                      placeholder="Chào mừng đại biểu tham dự Hội nghị"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">Nhãn khu vực Sân khấu</label>
+                    <input
+                      value={editForm.stageLabel}
+                      onChange={(e) => setEditForm({ ...editForm, stageLabel: e.target.value })}
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editForm.enablePublicSeatLookup}
+                      onChange={(e) => setEditForm({ ...editForm, enablePublicSeatLookup: e.target.checked })}
+                    />
+                    <span>Bật tra cứu vị trí ngồi công khai</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editForm.trackMaterials}
+                      onChange={(e) => setEditForm({ ...editForm, trackMaterials: e.target.checked })}
+                    />
+                    <span>Theo dõi nhận tài liệu / quà</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editForm.showLookupQrOnLive}
+                      onChange={(e) => setEditForm({ ...editForm, showLookupQrOnLive: e.target.checked })}
+                    />
+                    <span>Hiện mã QR tra cứu trên Màn hình Live</span>
+                  </label>
+                </div>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -1554,6 +2624,16 @@ export default function ConferenceDetailPage() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* Printable Delegate Badges / Seat Cards Modal */}
+      {printOpen && (
+        <ConferenceBadgePrintModal
+          conference={conference}
+          participants={filteredParticipants}
+          preselectedIds={selectedRowIds}
+          onClose={() => setPrintOpen(false)}
+        />
       )}
     </div>
   );
