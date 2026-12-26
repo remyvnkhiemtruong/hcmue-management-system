@@ -641,7 +641,7 @@ export default function ConferenceLiveBoardPage() {
                   </div>
                   <div className="text-lg font-bold">Đang chờ đại biểu đầu tiên check-in…</div>
                   <p className={`text-xs max-w-sm mx-auto ${mutedText}`}>
-                    Hệ thống tự động cập nhật trực tiếp ngay khi đại biểu quét thẻ NFC, mã QR hoặc được điểm danh từ Web / Windows / Android / CLI.
+                    Hệ thống sẽ tự động cập nhật trực tiếp ngay khi đại biểu quét thẻ hoặc hoàn tất check-in.
                   </p>
                 </div>
               ) : (
@@ -762,11 +762,6 @@ export default function ConferenceLiveBoardPage() {
                   </div>
                 </div>
               )}
-
-              <div className={`pt-2 border-t text-[11px] flex items-center justify-between ${dark ? 'border-slate-800' : 'border-slate-100'} ${mutedText}`}>
-                <span>Cập nhật tự động qua WebSocket từ Web • Windows • Android • CLI</span>
-                <span className="font-semibold text-emerald-400">HCMUE LIVE</span>
-              </div>
             </div>
 
             {/* Arrival Velocity Chart */}
