@@ -381,8 +381,17 @@ export default function ConferenceSeatsPage() {
       arr.push({ ...p, effectiveSeat: seat });
       groups.set(rowKey, arr);
     }
+    const compareRows = (a: string, b: string) => {
+      const aAlpha = /^[A-Z]+$/.test(a);
+      const bAlpha = /^[A-Z]+$/.test(b);
+      if (aAlpha && bAlpha) {
+        if (a.length !== b.length) return a.length - b.length;
+        return a.localeCompare(b, 'en');
+      }
+      return a.localeCompare(b, 'vi', { numeric: true });
+    };
     const sortedGroups = Array.from(groups.entries())
-      .sort(([a], [b]) => a.localeCompare(b, 'vi', { numeric: true }))
+      .sort(([a], [b]) => compareRows(a, b))
       .map(([rowKey, list]) => [
         rowKey,
         list.sort((x, y) => x.effectiveSeat.localeCompare(y.effectiveSeat, 'vi', { numeric: true })),
@@ -534,54 +543,68 @@ export default function ConferenceSeatsPage() {
             Sân khấu / Đoàn chủ tịch
           </div>
 
-          {groupedByRow.sortedGroups.map(([rowKey, list]) => (
-            <div key={rowKey} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 break-inside-avoid">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-900 dark:text-white">Dãy {rowKey}</span>
-                <span className="text-slate-400">
-                  {list.filter((x) => Boolean(x.checkedInAt)).length}/{list.length} có mặt
-                </span>
+          {groupedByRow.sortedGroups.map(([rowKey, list]) => {
+            const splitIdx = Math.ceil(list.length / 2);
+            const leftWing = list.slice(0, splitIdx);
+            const rightWing = list.slice(splitIdx);
+            const renderCard = (p: any) => {
+              const isDup = duplicateSeats.has(p.effectiveSeat);
+              const staff = isStaffRecord(p);
+              return (
+                <button
+                  type="button"
+                  key={p.id}
+                  onClick={() => openSeatModal(p)}
+                  className={`text-left rounded-xl border p-2 text-xs transition hover:shadow-md hover:-translate-y-0.5 ${
+                    isDup
+                      ? 'border-rose-400 bg-rose-50 dark:border-rose-700 dark:bg-rose-950/40'
+                      : p.checkedInAt
+                      ? 'border-emerald-300 bg-emerald-50/80 dark:border-emerald-800 dark:bg-emerald-950/40'
+                      : staff
+                      ? 'border-indigo-200 bg-indigo-50/40 dark:border-indigo-900/60 dark:bg-indigo-950/20'
+                      : 'border-sky-200 bg-sky-50/50 dark:border-sky-900/60 dark:bg-sky-950/20'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono font-bold text-xs text-[#1e3a5f] dark:text-sky-300">{p.effectiveSeat}</span>
+                    <div className="flex items-center gap-1">
+                      <span className={`px-1 rounded text-[9px] font-bold ${staff ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200' : 'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-200'}`}>
+                        {staff ? 'CB' : 'SV'}
+                      </span>
+                      {p.checkedInAt && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
+                    </div>
+                  </div>
+                  <div className="mt-1 font-semibold text-slate-900 dark:text-white truncate" title={p.fullNameSnapshot || p.student?.fullName}>
+                    {p.fullNameSnapshot || p.student?.fullName}
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate" title={p.departmentSnapshot || p.student?.department || ''}>
+                    {p.departmentSnapshot || p.student?.department || '—'}
+                  </div>
+                </button>
+              );
+            };
+            return (
+              <div key={rowKey} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 break-inside-avoid">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-900 dark:text-white">Dãy {rowKey}</span>
+                  <span className="text-slate-400">
+                    {list.filter((x) => Boolean(x.checkedInAt)).length}/{list.length} có mặt
+                  </span>
+                </div>
+                <div className="flex flex-col lg:flex-row items-stretch gap-3">
+                  <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    {leftWing.map(renderCard)}
+                  </div>
+                  <div className="hidden lg:flex w-8 shrink-0 flex-col items-center justify-center">
+                    <div className="h-full w-px border-l border-dashed border-slate-300 dark:border-slate-700" />
+                  </div>
+                  <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    {rightWing.map(renderCard)}
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                {list.map((p) => {
-                  const isDup = duplicateSeats.has(p.effectiveSeat);
-                  const staff = isStaffRecord(p);
-                  return (
-                    <button
-                      type="button"
-                      key={p.id}
-                      onClick={() => openSeatModal(p)}
-                      className={`text-left rounded-xl border p-2.5 text-xs transition hover:shadow-md hover:-translate-y-0.5 ${
-                        isDup
-                          ? 'border-rose-400 bg-rose-50 dark:border-rose-700 dark:bg-rose-950/40'
-                          : p.checkedInAt
-                          ? 'border-emerald-300 bg-emerald-50/80 dark:border-emerald-800 dark:bg-emerald-950/40'
-                          : staff
-                          ? 'border-indigo-200 bg-indigo-50/40 dark:border-indigo-900/60 dark:bg-indigo-950/20'
-                          : 'border-sky-200 bg-sky-50/50 dark:border-sky-900/60 dark:bg-sky-950/20'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono font-bold text-sm text-[#1e3a5f] dark:text-sky-300">{p.effectiveSeat}</span>
-                        <div className="flex items-center gap-1">
-                          <span className={`px-1 py-0.2 rounded text-[9px] font-bold ${staff ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200' : 'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-200'}`}>
-                            {staff ? 'CB' : 'SV'}
-                          </span>
-                          {p.checkedInAt && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
-                        </div>
-                      </div>
-                      <div className="mt-1 font-semibold text-slate-900 dark:text-white truncate" title={p.fullNameSnapshot || p.student?.fullName}>
-                        {p.fullNameSnapshot || p.student?.fullName}
-                      </div>
-                      <div className="text-[10px] text-slate-500 truncate" title={p.departmentSnapshot || p.student?.department || ''}>
-                        {p.departmentSnapshot || p.student?.department || '—'}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {groupedByRow.unassigned.length > 0 && (
             <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3 print:hidden">

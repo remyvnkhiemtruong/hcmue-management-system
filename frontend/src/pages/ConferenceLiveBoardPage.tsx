@@ -150,6 +150,15 @@ function splitSeatRow(seatCode: string): { row: string; num: number; raw: string
   return { row: clean.slice(0, 1) || '#', num: 9999, raw: clean };
 }
 
+function compareSeatRows(a: string, b: string): number {
+  const isAlphaA = /^[A-Z]+$/.test(a);
+  const isAlphaB = /^[A-Z]+$/.test(b);
+  if (isAlphaA && isAlphaB) {
+    if (a.length !== b.length) return a.length - b.length;
+    return a.localeCompare(b, 'en');
+  }
+  return a.localeCompare(b, 'en', { numeric: true });
+}
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'ĐB';
@@ -530,9 +539,11 @@ export default function ConferenceLiveBoardPage() {
     }
   };
 
-  // Group seats by row letter for the Live Hall Map (ready to plug in custom hall blueprint!)
-  const seatRows = useMemo(() => {
-    if (!board?.seats?.length) return [];
+  // Group seats by row letter (A..Z, then AA..AZ) and split cleanly into symmetric Left & Right wings
+  const seatLayout = useMemo(() => {
+    if (!board?.seats?.length) {
+      return { rows: [] as Array<{ row: string; left: Array<SeatCell & { num: number }>; right: Array<SeatCell & { num: number }> }>, maxLeft: 0, maxRight: 0 };
+    }
     const grouped = new Map<string, Array<SeatCell & { num: number }>>();
     for (const s of board.seats) {
       const parsed = splitSeatRow(s.seatCode);
@@ -540,12 +551,20 @@ export default function ConferenceLiveBoardPage() {
       list.push({ ...s, num: parsed.num });
       grouped.set(parsed.row, list);
     }
-    return Array.from(grouped.entries())
-      .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
-      .map(([row, cells]) => ({
-        row,
-        cells: cells.sort((x, y) => x.num - y.num || x.seatCode.localeCompare(y.seatCode)),
-      }));
+    let maxLeft = 0;
+    let maxRight = 0;
+    const rows = Array.from(grouped.entries())
+      .sort(([a], [b]) => compareSeatRows(a, b))
+      .map(([row, cells]) => {
+        const sorted = cells.sort((x, y) => x.num - y.num || x.seatCode.localeCompare(y.seatCode));
+        const splitIdx = Math.ceil(sorted.length / 2);
+        const left = sorted.slice(0, splitIdx);
+        const right = sorted.slice(splitIdx);
+        if (left.length > maxLeft) maxLeft = left.length;
+        if (right.length > maxRight) maxRight = right.length;
+        return { row, left, right };
+      });
+    return { rows, maxLeft, maxRight };
   }, [board?.seats]);
 
   const filteredDepartments = useMemo(() => {
@@ -782,8 +801,12 @@ export default function ConferenceLiveBoardPage() {
               <Briefcase className="w-4 h-4 text-indigo-400" />
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-2xl font-black text-indigo-400 tabular-nums">{stats.staffCheckedIn}</span>
-              <span className={`text-sm font-semibold tabular-nums ${mutedText}`}>/ {stats.staffTotal}</span>
+              <span className="text-2xl font-black text-indigo-400 tabular-nums">
+                {stats.staffCheckedIn.toLocaleString('vi-VN')}
+              </span>
+              <span className={`text-sm font-semibold tabular-nums ${mutedText}`}>
+                / {stats.staffTotal.toLocaleString('vi-VN')}
+              </span>
             </div>
             <div className="mt-1.5 flex items-center gap-2">
               <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${dark ? 'bg-slate-800' : 'bg-slate-100'}`}>
@@ -799,8 +822,12 @@ export default function ConferenceLiveBoardPage() {
               <GraduationCap className="w-4 h-4 text-sky-400" />
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-2xl font-black text-sky-400 tabular-nums">{stats.studentCheckedIn}</span>
-              <span className={`text-sm font-semibold tabular-nums ${mutedText}`}>/ {stats.studentTotal}</span>
+              <span className="text-2xl font-black text-sky-400 tabular-nums">
+                {stats.studentCheckedIn.toLocaleString('vi-VN')}
+              </span>
+              <span className={`text-sm font-semibold tabular-nums ${mutedText}`}>
+                / {stats.studentTotal.toLocaleString('vi-VN')}
+              </span>
             </div>
             <div className="mt-1.5 flex items-center gap-2">
               <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${dark ? 'bg-slate-800' : 'bg-slate-100'}`}>
@@ -827,8 +854,12 @@ export default function ConferenceLiveBoardPage() {
               <Armchair className="w-4 h-4 text-emerald-400" />
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-2xl font-black text-emerald-400 tabular-nums">{stats.seatedCheckedIn}</span>
-              <span className={`text-sm font-semibold tabular-nums ${mutedText}`}>/ {stats.assignedSeats}</span>
+              <span className="text-2xl font-black text-emerald-400 tabular-nums">
+                {stats.seatedCheckedIn.toLocaleString('vi-VN')}
+              </span>
+              <span className={`text-sm font-semibold tabular-nums ${mutedText}`}>
+                / {stats.assignedSeats.toLocaleString('vi-VN')}
+              </span>
             </div>
             <div className={`mt-1.5 text-[11px] ${mutedText}`}>Đã vào chỗ ngồi</div>
           </div>
@@ -1034,8 +1065,8 @@ export default function ConferenceLiveBoardPage() {
               <div className={`inline-flex p-1 rounded-xl gap-1 ${dark ? 'bg-slate-800/90' : 'bg-slate-100'}`}>
                 {(
                   [
-                    ['SEATS', `Sơ đồ Chỗ ngồi Live (${board.seats.length})`, LayoutGrid],
-                    ['DEPARTMENTS', `Tiến độ Đơn vị (${board.departments.length})`, Building2],
+                    ['SEATS', `Sơ đồ Chỗ ngồi Live (${board.seats.length.toLocaleString('vi-VN')})`, LayoutGrid],
+                    ['DEPARTMENTS', `Tiến độ Đơn vị (${board.departments.length.toLocaleString('vi-VN')})`, Building2],
                     ['TIMELINE', 'Nhịp độ Check-in', Activity],
                   ] as const
                 ).map(([key, label, Icon]) => (
@@ -1088,22 +1119,24 @@ export default function ConferenceLiveBoardPage() {
               )}
             </div>
 
-            {/* TAB 1: LIVE ILLUMINATED SEAT MAP */}
+            {/* TAB 1: LIVE ILLUMINATED SYMMETRIC 2-WING SEAT MAP */}
             {viewTab === 'SEATS' && (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <div className="flex-1 overflow-auto p-4 space-y-4">
+                <div className="flex-1 overflow-auto px-4 py-4">
                   {/* Stage / Podium Banner */}
-                  <div
-                    className={`mx-auto max-w-lg py-2 px-5 rounded-xl text-center text-xs font-black tracking-[0.2em] uppercase border ${
-                      dark
-                        ? 'bg-gradient-to-r from-sky-500/10 via-sky-400/20 to-sky-500/10 border-sky-400/40 text-sky-300'
-                        : 'bg-[#1e3a5f]/10 border-[#1e3a5f]/30 text-[#1e3a5f]'
-                    }`}
-                  >
-                    SÂN KHẤU / ĐOÀN CHỦ TỌA
+                  <div className="mx-auto max-w-2xl mb-4">
+                    <div
+                      className={`py-2.5 px-6 rounded-2xl text-center text-xs font-black tracking-[0.22em] uppercase border shadow-sm ${
+                        dark
+                          ? 'bg-gradient-to-r from-sky-500/10 via-sky-400/20 to-sky-500/10 border-sky-400/40 text-sky-200'
+                          : 'bg-[#1e3a5f]/10 border-[#1e3a5f]/30 text-[#1e3a5f]'
+                      }`}
+                    >
+                      SÂN KHẤU / ĐOÀN CHỦ TỌA
+                    </div>
                   </div>
 
-                  {seatRows.length === 0 ? (
+                  {seatLayout.rows.length === 0 ? (
                     <div className="py-16 text-center space-y-3">
                       <Armchair className={`w-10 h-10 mx-auto ${mutedText}`} />
                       <div className="text-sm font-bold">Chưa có sơ đồ chỗ ngồi cho Hội nghị này</div>
@@ -1118,96 +1151,163 @@ export default function ConferenceLiveBoardPage() {
                       </Link>
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {seatRows.map(({ row, cells }) => (
-                        <div key={row} className="flex items-start gap-2.5">
-                          <div
-                            className={`w-8 h-12 rounded-xl flex items-center justify-center font-mono text-xs font-black shrink-0 border ${
-                              dark
-                                ? 'bg-slate-800/90 border-slate-700 text-sky-300'
-                                : 'bg-slate-200 border-slate-300 text-slate-700'
-                            }`}
-                          >
-                            {row}
-                          </div>
-                          <div className="flex flex-wrap gap-2 flex-1">
-                            {cells.map((cell) => {
-                              const seatKey = cell.seatCode.trim().toUpperCase();
-                              const litInfo = localLitSeats[seatKey];
-                              const checked = Boolean(cell.checkedInAt || litInfo);
-                              const isImpacting = impactSeatCode === seatKey;
-                              const isRecentGlow = Boolean(
-                                recentGlowSeats[seatKey] && Date.now() - recentGlowSeats[seatKey] < 35000
-                              );
-                              const displayShortName = getShortDisplayName(litInfo?.fullName || cell.fullName);
-
-                              return (
-                                <button
-                                  key={cell.id}
-                                  ref={(el) => {
-                                    if (el) seatRefs.current.set(seatKey, el);
-                                    else seatRefs.current.delete(seatKey);
-                                  }}
-                                  type="button"
-                                  onMouseEnter={() => setHoveredSeat(cell)}
-                                  onClick={() => {
-                                    setHoveredSeat(cell);
-                                    enqueueCheckInAnimation({
-                                      id: cell.id,
-                                      personCode: cell.personCode,
-                                      fullName: cell.fullName,
-                                      department: cell.department,
-                                      position: null,
-                                      cohort: null,
-                                      personType: cell.personType,
-                                      seatCode: cell.seatCode,
-                                      checkedInAt: cell.checkedInAt || new Date().toISOString(),
-                                      source: 'NFC',
-                                    });
-                                  }}
-                                  className={`relative px-2 py-1.5 min-w-[74px] max-w-[96px] rounded-xl border text-center transition-all duration-500 ${
-                                    isImpacting
-                                      ? 'animate-hcmue-seat-impact z-20 bg-gradient-to-b from-amber-300 via-emerald-400 to-emerald-500 text-slate-950 border-amber-200 shadow-[0_0_28px_rgba(52,211,153,0.95)]'
-                                      : isRecentGlow && checked
-                                      ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 text-white border-amber-300 ring-2 ring-amber-400/80 shadow-[0_0_20px_rgba(16,185,129,0.75)]'
-                                      : checked
-                                      ? 'bg-emerald-500/90 text-white border-emerald-300/80 shadow-[0_0_14px_rgba(16,185,129,0.45)] hover:bg-emerald-400'
-                                      : dark
-                                      ? 'bg-slate-800/60 text-slate-400 border-slate-700/80 hover:border-slate-500'
-                                      : 'bg-slate-100 text-slate-500 border-slate-200 hover:border-slate-400'
-                                  }`}
-                                  title={`${cell.seatCode} — ${cell.fullName} (${cell.department})`}
-                                >
-                                  {/* Expanding shockwave burst on seat landing */}
-                                  {isImpacting && (
-                                    <>
-                                      <span className="pointer-events-none absolute inset-0 rounded-xl border-2 border-amber-300 animate-hcmue-ripple" />
-                                      <span
-                                        className="pointer-events-none absolute inset-0 rounded-xl border-2 border-emerald-300 animate-hcmue-ripple"
-                                        style={{ animationDelay: '140ms' }}
-                                      />
-                                    </>
-                                  )}
-                                  <div className="font-mono text-xs font-black leading-tight">{cell.seatCode}</div>
-                                  <div
-                                    className={`text-[10px] font-semibold truncate mt-0.5 leading-tight ${
-                                      isImpacting
-                                        ? 'text-slate-950'
-                                        : checked
-                                        ? 'text-emerald-50'
-                                        : dark
-                                        ? 'text-slate-500'
-                                        : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {displayShortName}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
+                    <div className="w-full min-w-max flex flex-col items-center">
+                      {/* Wing Headers: DÃY TRÁI | LỐI ĐI GIỮA | DÃY PHẢI */}
+                      <div className="w-full max-w-[1180px] flex items-center gap-3 mb-2.5 px-1">
+                        <div className="w-9 shrink-0" />
+                        <div
+                          className={`flex-1 text-center text-[10px] font-bold uppercase tracking-[0.18em] py-1 rounded-lg ${
+                            dark ? 'bg-slate-800/60 text-sky-300/90' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          Khu vực bên trái
                         </div>
-                      ))}
+                        <div className="w-14 shrink-0 text-center text-[9px] font-bold uppercase tracking-widest text-amber-400/80">
+                          Lối đi
+                        </div>
+                        <div
+                          className={`flex-1 text-center text-[10px] font-bold uppercase tracking-[0.18em] py-1 rounded-lg ${
+                            dark ? 'bg-slate-800/60 text-sky-300/90' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          Khu vực bên phải
+                        </div>
+                        <div className="w-9 shrink-0" />
+                      </div>
+
+                      {/* Symmetric 2-Wing Rows */}
+                      <div className="w-full max-w-[1180px] space-y-2 px-1">
+                        {seatLayout.rows.map(({ row, left, right }) => {
+                          const renderSeatBtn = (cell: SeatCell & { num: number }) => {
+                            const seatKey = cell.seatCode.trim().toUpperCase();
+                            const litInfo = localLitSeats[seatKey];
+                            const checked = Boolean(cell.checkedInAt || litInfo);
+                            const isImpacting = impactSeatCode === seatKey;
+                            const isRecentGlow = Boolean(
+                              recentGlowSeats[seatKey] && Date.now() - recentGlowSeats[seatKey] < 35000
+                            );
+                            const displayShortName = getShortDisplayName(litInfo?.fullName || cell.fullName);
+
+                            return (
+                              <button
+                                key={cell.id}
+                                ref={(el) => {
+                                  if (el) seatRefs.current.set(seatKey, el);
+                                  else seatRefs.current.delete(seatKey);
+                                }}
+                                type="button"
+                                onMouseEnter={() => setHoveredSeat(cell)}
+                                onClick={() => {
+                                  setHoveredSeat(cell);
+                                  enqueueCheckInAnimation({
+                                    id: cell.id,
+                                    personCode: cell.personCode,
+                                    fullName: cell.fullName,
+                                    department: cell.department,
+                                    position: null,
+                                    cohort: null,
+                                    personType: cell.personType,
+                                    seatCode: cell.seatCode,
+                                    checkedInAt: cell.checkedInAt || new Date().toISOString(),
+                                    source: 'NFC',
+                                  });
+                                }}
+                                className={`relative w-full h-[46px] px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-all duration-500 ${
+                                  isImpacting
+                                    ? 'animate-hcmue-seat-impact z-20 bg-gradient-to-b from-amber-300 via-emerald-400 to-emerald-500 text-slate-950 border-amber-200 shadow-[0_0_28px_rgba(52,211,153,0.95)]'
+                                    : isRecentGlow && checked
+                                    ? 'bg-gradient-to-b from-emerald-400 to-emerald-600 text-white border-amber-300 ring-2 ring-amber-400/80 shadow-[0_0_20px_rgba(16,185,129,0.75)]'
+                                    : checked
+                                    ? 'bg-emerald-500/90 text-white border-emerald-300/80 shadow-[0_0_14px_rgba(16,185,129,0.45)] hover:bg-emerald-400'
+                                    : dark
+                                    ? 'bg-slate-800/65 text-slate-300 border-slate-700/80 hover:border-sky-400/60 hover:bg-slate-800'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:border-slate-400'
+                                }`}
+                                title={`${cell.seatCode} — ${cell.fullName} (${cell.department})`}
+                              >
+                                {isImpacting && (
+                                  <>
+                                    <span className="pointer-events-none absolute inset-0 rounded-xl border-2 border-amber-300 animate-hcmue-ripple" />
+                                    <span
+                                      className="pointer-events-none absolute inset-0 rounded-xl border-2 border-emerald-300 animate-hcmue-ripple"
+                                      style={{ animationDelay: '140ms' }}
+                                    />
+                                  </>
+                                )}
+                                <div className="font-mono text-[11px] font-black leading-tight">{cell.seatCode}</div>
+                                <div
+                                  className={`text-[10px] font-medium truncate max-w-full leading-tight mt-0.5 ${
+                                    isImpacting
+                                      ? 'text-slate-950 font-bold'
+                                      : checked
+                                      ? 'text-emerald-50'
+                                      : dark
+                                      ? 'text-slate-400'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  {displayShortName}
+                                </div>
+                              </button>
+                            );
+                          };
+
+                          return (
+                            <div key={row} className="flex items-center gap-3">
+                              {/* Left Row Badge */}
+                              <div
+                                className={`w-9 h-[46px] rounded-xl flex items-center justify-center font-mono text-xs font-black shrink-0 border ${
+                                  dark
+                                    ? 'bg-slate-800/90 border-slate-700 text-sky-300'
+                                    : 'bg-slate-200 border-slate-300 text-slate-700'
+                                }`}
+                              >
+                                {row}
+                              </div>
+
+                              {/* Left Wing Grid */}
+                              <div
+                                className="flex-1 grid gap-1.5"
+                                style={{
+                                  gridTemplateColumns: `repeat(${Math.max(1, seatLayout.maxLeft)}, minmax(66px, 1fr))`,
+                                }}
+                              >
+                                {left.map(renderSeatBtn)}
+                              </div>
+
+                              {/* Center Aisle Divider */}
+                              <div className="w-14 shrink-0 flex flex-col items-center justify-center self-stretch">
+                                <div
+                                  className={`h-full w-px border-l border-dashed ${
+                                    dark ? 'border-slate-700/80' : 'border-slate-300'
+                                  }`}
+                                />
+                              </div>
+
+                              {/* Right Wing Grid */}
+                              <div
+                                className="flex-1 grid gap-1.5"
+                                style={{
+                                  gridTemplateColumns: `repeat(${Math.max(1, seatLayout.maxRight)}, minmax(66px, 1fr))`,
+                                }}
+                              >
+                                {right.map(renderSeatBtn)}
+                              </div>
+
+                              {/* Right Row Badge */}
+                              <div
+                                className={`w-9 h-[46px] rounded-xl flex items-center justify-center font-mono text-xs font-black shrink-0 border ${
+                                  dark
+                                    ? 'bg-slate-800/90 border-slate-700 text-sky-300'
+                                    : 'bg-slate-200 border-slate-300 text-slate-700'
+                                }`}
+                              >
+                                {row}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
