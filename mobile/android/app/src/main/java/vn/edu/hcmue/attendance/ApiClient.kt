@@ -62,7 +62,7 @@ data class ApiResult(
 class ApiClient private constructor(context: Context) {
     companion object {
         const val DEFAULT_SERVER = "https://tinhnguyen.tmkhiem.id.vn"
-        private const val FALLBACK_VERSION = "2.3.0"
+        private const val FALLBACK_VERSION = "2.4.0"
         private const val SESSION_COOKIE_NAME = "hcmue_session"
         const val NO_ATTENDANCE_PERM_MSG =
             "Tài khoản này chưa được cấp quyền Điểm danh. Vui lòng dùng tài khoản có quyền Điểm danh hoặc truy cập phiên bản Web."
@@ -129,6 +129,20 @@ class ApiClient private constructor(context: Context) {
         set(value) {
             val safe = if (value == "LOGS") "LOGS" else "SUMMARY"
             prefs.edit().putString("last_active_tab", safe).apply()
+        }
+
+    var lastAppMode: String
+        get() = prefs.getString("last_app_mode", "ATTENDANCE")?.takeIf { it == "ATTENDANCE" || it == "CONFERENCE" } ?: "ATTENDANCE"
+        set(value) {
+            val safe = if (value == "CONFERENCE") "CONFERENCE" else "ATTENDANCE"
+            prefs.edit().putString("last_app_mode", safe).apply()
+        }
+
+    var lastSelectedConferenceId: String?
+        get() = prefs.getString("last_conference_id", null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove("last_conference_id").apply()
+            else prefs.edit().putString("last_conference_id", value).apply()
         }
 
     private fun resolvePackageVersion(ctx: Context): String {
@@ -313,6 +327,8 @@ class ApiClient private constructor(context: Context) {
             .remove("last_session_id")
             .remove("last_round_id")
             .remove("last_active_tab")
+            .remove("last_conference_id")
+            .remove("last_app_mode")
             .apply()
         runAsync {
             try {

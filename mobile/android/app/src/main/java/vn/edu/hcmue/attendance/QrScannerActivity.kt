@@ -93,6 +93,7 @@ class QrScannerActivity : AppCompatActivity() {
     private var torchOn = false
 
     private var sessionId: String = ""
+    private var conferenceId: String = ""
     private var roundId: String? = null
     @Volatile
     private var lastQr = ""
@@ -140,15 +141,17 @@ class QrScannerActivity : AppCompatActivity() {
         }
 
         val sid = intent.getStringExtra("sessionId")?.trim().orEmpty()
-        if (sid.isBlank()) {
-            UiKit.toast(this, "Thiếu thông tin buổi điểm danh")
+        val cid = intent.getStringExtra("conferenceId")?.trim().orEmpty()
+        if (sid.isBlank() && cid.isBlank()) {
+            UiKit.toast(this, "Thiếu thông tin buổi điểm danh / Hội nghị")
             finish()
             return
         }
         sessionId = sid
+        conferenceId = cid
         roundId = intent.getStringExtra("roundId")?.trim()?.takeIf { it.isNotEmpty() }
-        val sessionName = intent.getStringExtra("sessionName") ?: "Đang quét mã QR"
-        val roundName = intent.getStringExtra("roundName") ?: ""
+        val sessionName = intent.getStringExtra("sessionName") ?: if (cid.isNotBlank()) "Điểm danh Hội nghị" else "Đang quét mã QR"
+        val roundName = intent.getStringExtra("roundName") ?: if (cid.isNotBlank()) "Hội nghị (SV & Cán bộ)" else ""
 
         val restoredCount = savedInstanceState?.getInt(KEY_SCANNED_COUNT, 0) ?: 0
         scannedCount.set(restoredCount)
@@ -557,6 +560,65 @@ class QrScannerActivity : AppCompatActivity() {
         api.runScanAsync {
             try {
                 if (isClosing.get() || isFinishing || isDestroyed) return@runScanAsync
+                if (conferenceId.isNotBlank()) {
+                    val payload = JSONObject().apply {
+                        put("input", qrValue)
+                        put("platform", "ANDROID")
+                        put("requestId", UUID.randomUUID().toString())
+                    }
+                    val res = api.post("/conferences/${android.net.Uri.encode(conferenceId)}/scan/auto", payload)
+                    if (isClosing.get() || isFinishing || isDestroyed) return@runScanAsync
+                    if (res.code == 401) {
+                        isClosing.set(true)
+                        uiHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                UiKit.toast(this, "Phiên đăng nhập đã hết hạn")
+                                finishWithCount()
+                            }
+                        }
+                        return@runScanAsync
+                    }
+                    if (res.code == 0) {
+                        lastQr = ""
+                        lastQrTime = 0L
+                        feedback(false)
+                        showStudentOverlayFor3s("NETWORK_ERROR", "Mất kết nối mạng", "", "", res.message)
+                        return@runScanAsync
+                    }
+                    lastQrTime = SystemClock.elapsedRealtime()
+                    val body = res.json
+                    val p = body.optJSONObject("participant")
+                    val pType = p?.optStr("personType").orEmpty().ifBlank { body.optStr("personType") }.uppercase(Locale.ROOT)
+                    val isStaff = pType == "CAN_BO" || pType == "GIANG_VIEN_CBNV"
+                    val rawName = p?.optStr("fullName").orEmpty()
+                    val fullName = if (rawName.isNotBlank() && isStaff) "$rawName [Cán bộ]" else rawName
+                    val code = p?.optStr("personCode").orEmpty()
+                    val dept = p?.optStr("department").orEmpty()
+                    val seat = p?.optStr("seatCode").orEmpty()
+                    val seatPart = if (seat.isNotBlank()) "GHẾ: $seat" else ""
+                    val meta = listOf(seatPart, code, dept).filter { it.isNotBlank() }.joinToString(" • ")
+                    val topUpper = body.optStr("status").uppercase(Locale.ROOT)
+                    val accepted = res.ok && topUpper == "RECORDED"
+                    val effStatus = when {
+                        accepted -> "SUCCESS"
+                        topUpper == "DUPLICATE" -> "DUPLICATE"
+                        topUpper == "PERSON_NOT_REGISTERED_FOR_CONFERENCE" -> "NOT_REGISTERED"
+                        topUpper == "CONFERENCE_CLOSED" -> "SESSION_CLOSED"
+                        topUpper == "CONFERENCE_NOT_FOUND" -> "SESSION_NOT_FOUND"
+                        topUpper == "NOT_FOUND" || topUpper == "PERSON_NOT_IN_DB" -> "NOT_FOUND"
+                        else -> "SERVER_ERROR"
+                    }
+                    val msg = body.optStr("message").ifBlank { res.message }
+                    if (accepted) {
+                        val nextCount = scannedCount.incrementAndGet()
+                        uiHandler.post { if (!isFinishing && !isDestroyed) publishResultCount(nextCount) }
+                        feedback(true)
+                    } else {
+                        feedback(false)
+                    }
+                    showStudentOverlayFor3s(effStatus, fullName, meta, "", msg)
+                    return@runScanAsync
+                }
                 val payload = JSONObject().apply {
                     put("qr", qrValue)
                     put("sessionId", sessionId)
@@ -596,7 +658,9 @@ class QrScannerActivity : AppCompatActivity() {
                 val body = res.json
                 val student = body.optJSONObject("student")
                 val att = body.optJSONObject("attendance")
-                val fullName = student?.optStr("fullName") ?: ""
+                val rawFullName = student?.optStr("fullName") ?: ""
+                val pType = student?.optStr("personType").orEmpty().uppercase(Locale.ROOT)
+                val fullName = if (rawFullName.isNotBlank() && (pType == "CAN_BO" || pType == "GIANG_VIEN_CBNV")) "$rawFullName [Cán bộ]" else rawFullName
                 val studentNo = student?.optStr("studentNo") ?: ""
                 val dept = student?.optStr("department") ?: ""
                 val attUpper = att?.optStr("status").orEmpty().uppercase(Locale.ROOT)

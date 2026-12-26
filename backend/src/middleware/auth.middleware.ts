@@ -3,6 +3,13 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../utils/prisma';
 import { sha256 } from '../utils/normalize';
 
+export const STAFF_PERSON_TYPES = ['CAN_BO', 'GIANG_VIEN_CBNV'] as const;
+
+export function isStaffPersonType(personType?: string | null): boolean {
+  const upper = String(personType || '').toUpperCase();
+  return upper === 'CAN_BO' || upper === 'GIANG_VIEN_CBNV';
+}
+
 export interface AuthAdmin {
   id: string;
   username: string;
@@ -16,6 +23,7 @@ export interface AuthAdmin {
   phone?: string | null;
   mustChangePassword: boolean;
   isDelegatedStudent?: boolean;
+  isStudentTableAccount?: boolean;
 }
 
 export const STUDENT_PERMISSION_KEYS = [
@@ -127,39 +135,47 @@ export async function requireAccount(req: Request, res: Response, next: NextFunc
       where: { id: payload.sub },
       select: {
         id: true,
+        personType: true,
         studentNo: true,
         studentNoNormalized: true,
         fullName: true,
         department: true,
         position: true,
+        email: true,
         phone: true,
         permissions: true,
         passwordHash: true,
       },
     });
     if (!student) {
-      res.status(401).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+      res.status(401).json({ success: false, message: 'Không tìm thấy tài khoản' });
       return;
     }
-    const rawStudentPerms = (student.permissions as Record<string, boolean>) || {};
-    if (rawStudentPerms.isLocked) {
-      res.status(401).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa' });
+    const rawStudentPerms = (student.permissions as Record<string, unknown>) || {};
+    if (rawStudentPerms.isLocked === true) {
+      res.status(401).json({ success: false, message: 'Tài khoản đang bị khóa' });
       return;
     }
     const safeStudentPerms = studentSelfPermissions(rawStudentPerms);
+    const staffAccount = isStaffPersonType(student.personType);
+    const staffUname =
+      staffAccount && typeof rawStudentPerms.staffUsername === 'string' && rawStudentPerms.staffUsername.trim()
+        ? rawStudentPerms.staffUsername.trim()
+        : student.studentNo;
     req.admin = {
       id: student.id,
-      username: student.studentNo,
-      role: 'SINH_VIEN',
+      username: staffAccount ? staffUname : student.studentNo,
+      role: staffAccount ? 'CAN_BO' : 'SINH_VIEN',
       permissions: safeStudentPerms,
       fullName: student.fullName,
       staffCode: student.studentNo,
       position: student.position || null,
       department: student.department,
-      email: `${student.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
+      email: staffAccount ? student.email || null : student.email || `${student.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
       phone: student.phone || null,
       mustChangePassword: !student.passwordHash,
-      isDelegatedStudent: true,
+      isDelegatedStudent: !staffAccount,
+      isStudentTableAccount: true,
     };
     next();
     return;

@@ -11,6 +11,7 @@ import { VinaIdService } from '../../services/vinaid.service';
 import { parseQrContent } from '../../services/qr.service';
 import { SettingsService } from '../../services/settings.service';
 import { emitToAdmin, emitToSession } from '../../sockets/socket.service';
+import { isStaffPersonType } from '../../middleware/auth.middleware';
 
 export interface ScanContext {
   sessionId?: string;
@@ -32,6 +33,8 @@ export interface ScanResultPayload {
     id: string;
     studentNo: string;
     fullName: string;
+    personType?: string;
+    position?: string | null;
     department: string | null;
     cohort: string | null;
     maskedRfid: string | null;
@@ -247,6 +250,8 @@ async function recordAttendanceIfApplicable(
             id: true,
             studentNo: true,
             fullName: true,
+            personType: true,
+            position: true,
             department: true,
             cohort: true,
           },
@@ -263,6 +268,8 @@ async function recordAttendanceIfApplicable(
         id: record.id,
         studentNo: record.student.studentNo,
         fullName: record.student.fullName,
+        personType: record.student.personType,
+        position: record.student.position,
         department: record.student.department,
         cohort: record.student.cohort,
         scanType: record.scanType,
@@ -383,16 +390,19 @@ export class ScanService {
         },
       }).catch(() => {});
 
+      const personLabel = isStaffPersonType(existingStudent.personType) ? 'cán bộ' : 'sinh viên';
       const result: ScanResultPayload = {
         success: true,
         status: 'SUCCESS',
-        message: 'Nhận diện sinh viên thành công',
+        message: `Nhận diện ${personLabel} thành công`,
         source: 'DATABASE',
         rfidUpdated: false,
         student: {
           id: existingStudent.id,
           studentNo: existingStudent.studentNo,
           fullName: existingStudent.fullName,
+          personType: existingStudent.personType,
+          position: existingStudent.position,
           department: existingStudent.department,
           cohort: existingStudent.cohort,
           maskedRfid: maskIdentifier(existingStudent.rfid),
@@ -712,6 +722,8 @@ export class ScanService {
         id: student.id,
         studentNo: student.studentNo,
         fullName: student.fullName,
+        personType: student.personType,
+        position: student.position,
         department: student.department,
         cohort: student.cohort,
         maskedRfid: maskIdentifier(txResult.newRfid),
@@ -789,11 +801,14 @@ export class ScanService {
           student = qrCard.student;
           source = 'QR_FIXED';
         } else {
-          // Also check students.qrBarcode and CCCD fallback
+          // Also check students.qrBarcode, direct studentNoNormalized (supports staff code QR), cardNumber, and CCCD fallback
+          const normRaw = normalizeStudentNo(parsed.rawParam);
           student = await prisma.student.findFirst({
             where: {
               OR: [
                 { qrBarcode: parsed.rawParam },
+                ...(normRaw ? [{ studentNoNormalized: normRaw }] : []),
+                { cardNumber: parsed.rawParam },
                 ...(parsed.source === 'QR_CCCD' ? [{ cccd: parsed.rawParam }] : []),
               ],
             },
@@ -873,16 +888,19 @@ export class ScanService {
       },
     }).catch(() => {});
 
+    const qrPersonLabel = isStaffPersonType(student.personType) ? 'cán bộ' : 'sinh viên';
     const result: ScanResultPayload = {
       success: true,
       status: 'SUCCESS',
-      message: 'Nhận diện sinh viên bằng QR thành công',
+      message: `Nhận diện ${qrPersonLabel} bằng QR thành công`,
       source,
       rfidUpdated: false,
       student: {
         id: student.id,
         studentNo: student.studentNo,
         fullName: student.fullName,
+        personType: student.personType,
+        position: student.position,
         department: student.department,
         cohort: student.cohort,
         maskedRfid: maskIdentifier(student.rfid),
@@ -925,13 +943,14 @@ export class ScanService {
       return {
         success: false,
         status: 'NOT_FOUND',
-        message: `Không tìm thấy sinh viên có MSSV "${studentNoInput}"`,
+        message: `Không tìm thấy hồ sơ có mã "${studentNoInput}"`,
         source: 'MANUAL',
         rfidUpdated: false,
       };
     }
 
     const attendance = await recordAttendanceIfApplicable(student.id, 'MANUAL', 'MANUAL', ctx);
+    const manualPersonLabel = isStaffPersonType(student.personType) ? 'cán bộ' : 'sinh viên';
 
     await prisma.scanLog.create({
       data: {
@@ -946,20 +965,22 @@ export class ScanService {
         source: 'MANUAL',
         status: 'SUCCESS',
         responseTime: Date.now() - startMs,
-        message: 'Điểm danh thủ công theo MSSV',
+        message: `Điểm danh thủ công theo mã (${manualPersonLabel})`,
       },
     }).catch(() => {});
 
     return {
       success: true,
       status: 'SUCCESS',
-      message: 'Nhận diện sinh viên thành công',
+      message: `Nhận diện ${manualPersonLabel} thành công`,
       source: 'MANUAL',
       rfidUpdated: false,
       student: {
         id: student.id,
         studentNo: student.studentNo,
         fullName: student.fullName,
+        personType: student.personType,
+        position: student.position,
         department: student.department,
         cohort: student.cohort,
         maskedRfid: maskIdentifier(student.rfid),

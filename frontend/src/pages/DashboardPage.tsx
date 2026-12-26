@@ -8,6 +8,8 @@ import {
   CalendarCheck,
   HeartHandshake,
   Cpu,
+  Briefcase,
+  Presentation,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { formatDateTimeVN, vnLabel } from '../utils/format';
@@ -82,11 +84,25 @@ export default function DashboardPage() {
       to: '/admin/students',
     },
     {
+      label: 'Cán bộ / Giảng viên',
+      value: (s.totalStaff ?? 0).toLocaleString('vi-VN'),
+      sub: `Đã có RFID: ${(s.staffWithRfid ?? 0).toLocaleString('vi-VN')}`,
+      icon: Briefcase,
+      to: '/admin/staff',
+    },
+    {
       label: 'Đã có thẻ RFID',
       value: s.studentsWithRfid.toLocaleString('vi-VN'),
-      sub: `Tỷ lệ ${rfidPercent}%`,
+      sub: `Tỷ lệ ${rfidPercent}% sinh viên`,
       icon: CreditCard,
       to: '/admin/students',
+    },
+    {
+      label: 'Hội nghị',
+      value: `${s.openConferences ?? 0} đang mở`,
+      sub: `Tổng ${(s.totalConferences ?? 0).toLocaleString('vi-VN')} hội nghị`,
+      icon: Presentation,
+      to: '/admin/conferences',
     },
     {
       label: 'Thẻ cập nhật hôm nay',

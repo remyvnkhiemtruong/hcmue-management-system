@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams, useOutletContext } from 'react-router-dom';
-import { Search, Download, CreditCard, Eye, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { Search, Download, CreditCard, Eye, ChevronLeft, ChevronRight, Plus, X, Trash2 } from 'lucide-react';
 import type { AdminOutletContext } from '../layouts/AdminLayout';
 import { api } from '../services/api';
 import { VN_ETHNICITIES } from '../constants/ethnicities';
@@ -56,33 +56,40 @@ const HCMUE_ALL_UNITS = [
   'Phân hiệu Gia Lai',
 ];
 
-export default function StudentsPage() {
+export default function StudentsPage({ defaultPersonType = 'SINH_VIEN' }: { defaultPersonType?: 'SINH_VIEN' | 'CAN_BO' }) {
   const outlet = useOutletContext<AdminOutletContext | null>();
+  const isSuperAdmin = Boolean(outlet?.isSuperAdmin);
   const canEditStudents = Boolean(
-    outlet?.isSuperAdmin || outlet?.admin?.permissions?.canManageAttendance
+    isSuperAdmin || outlet?.admin?.permissions?.canManageAttendance
   );
   const [searchParams] = useSearchParams();
+  const [personType, setPersonType] = useState<'SINH_VIEN' | 'CAN_BO'>(defaultPersonType);
+  const isStaff = personType === 'CAN_BO';
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [appliedSearch, setAppliedSearch] = useState(searchParams.get('search') || '');
   const [department, setDepartment] = useState('');
   const [cohort, setCohort] = useState('');
+  const [position, setPosition] = useState('');
   const [gender, setGender] = useState('');
   const [ethnicity, setEthnicity] = useState('');
   const [hasRfid, setHasRfid] = useState('');
   const [page, setPage] = useState(1);
   const [students, setStudents] = useState<any[]>([]);
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1 });
-  const [filters, setFilters] = useState<{ departments: string[]; cohorts: string[]; genders?: string[]; ethnicities?: string[] }>({ departments: [], cohorts: [] });
+  const [filters, setFilters] = useState<{ departments: string[]; cohorts: string[]; positions?: string[]; genders?: string[]; ethnicities?: string[] }>({ departments: [], cohorts: [], positions: [] });
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   const [newPersonType, setNewPersonType] = useState('Sinh viên');
   const [newStudentNo, setNewStudentNo] = useState('');
   const [newFullName, setNewFullName] = useState('');
   const [newDepartment, setNewDepartment] = useState('Khoa Công nghệ Thông tin');
+  const [newPosition, setNewPosition] = useState('');
   const [newCohort, setNewCohort] = useState('');
+  const [newDob, setNewDob] = useState('');
   const [newGender, setNewGender] = useState('');
   const [newEthnicity, setNewEthnicity] = useState('Kinh');
   const [newCccd, setNewCccd] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newRfid, setNewRfid] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -90,8 +97,20 @@ export default function StudentsPage() {
   const [savingRfid, setSavingRfid] = useState(false);
 
   useEffect(() => {
-    api.get('/students/filters?personType=SINH_VIEN').then((res) => setFilters(res)).catch(() => {});
-  }, []);
+    setPersonType(defaultPersonType);
+    setDepartment('');
+    setCohort('');
+    setPosition('');
+    setGender('');
+    setEthnicity('');
+    setHasRfid('');
+    setShowAdd(false);
+    setPage(1);
+  }, [defaultPersonType]);
+
+  useEffect(() => {
+    api.get(`/students/filters?personType=${personType}`).then((res) => setFilters(res)).catch(() => {});
+  }, [personType]);
 
   const urlSearch = searchParams.get('search') || '';
   useEffect(() => {
@@ -106,19 +125,20 @@ export default function StudentsPage() {
       const qs = new URLSearchParams({
         page: String(targetPage),
         limit: '25',
-        personType: 'SINH_VIEN',
+        personType,
         ...(overrideSearch.trim() ? { search: overrideSearch.trim() } : {}),
         ...(department ? { department } : {}),
-        ...(cohort ? { cohort } : {}),
+        ...(!isStaff && cohort ? { cohort } : {}),
+        ...(isStaff && position ? { position } : {}),
         ...(gender ? { gender } : {}),
-        ...(ethnicity ? { ethnicity } : {}),
+        ...(!isStaff && ethnicity ? { ethnicity } : {}),
         ...(hasRfid ? { hasRfid } : {}),
       });
       const res = await api.get(`/students?${qs}`);
       setStudents(res.data || []);
       setPagination(res.pagination || { page: 1, total: 0, totalPages: 1 });
     } catch (err: any) {
-      toast.error(err?.message || 'Không thể tải danh sách sinh viên');
+      toast.error(err?.message || (isStaff ? 'Không thể tải danh sách cán bộ' : 'Không thể tải danh sách sinh viên'));
     } finally {
       setLoading(false);
     }
@@ -126,7 +146,7 @@ export default function StudentsPage() {
 
   useEffect(() => {
     loadStudents(page, appliedSearch);
-  }, [page, department, cohort, gender, ethnicity, hasRfid, appliedSearch]);
+  }, [page, personType, department, cohort, position, gender, ethnicity, hasRfid, appliedSearch]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,24 +165,31 @@ export default function StudentsPage() {
     setSubmitting(true);
     try {
       await api.post('/students', {
+        personType: isStaff ? 'CAN_BO' : 'SINH_VIEN',
         studentNo: newStudentNo.trim(),
         fullName: newFullName.trim(),
         department: newDepartment,
-        cohort: newCohort.trim() || newPersonType,
+        position: isStaff ? newPosition.trim() || null : null,
+        cohort: isStaff ? null : newCohort.trim() || newPersonType,
+        dob: isStaff ? null : newDob.trim() || null,
         gender: newGender || null,
-        ethnicity: newEthnicity || null,
-        cccd: newCccd.trim() || null,
-        phone: newPhone.trim() || null,
+        ethnicity: isStaff ? null : newEthnicity || null,
+        cccd: isStaff ? null : newCccd.trim() || null,
+        email: isStaff ? null : newEmail.trim() || null,
+        phone: isStaff ? null : newPhone.trim() || null,
         rfid: newRfid.trim() || null,
       });
-      toast.success(`Đã thêm ${newPersonType}: ${newFullName}`);
+      toast.success(`Đã thêm ${isStaff ? 'cán bộ' : newPersonType}: ${newFullName}`);
       setShowAdd(false);
       setNewStudentNo('');
       setNewFullName('');
+      setNewPosition('');
       setNewCohort('');
+      setNewDob('');
       setNewGender('');
       setNewEthnicity('Kinh');
       setNewCccd('');
+      setNewEmail('');
       setNewPhone('');
       setNewRfid('');
       loadStudents(page, appliedSearch);
@@ -170,6 +197,17 @@ export default function StudentsPage() {
       toast.error(err?.message || 'Không thể thêm hồ sơ');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeletePerson = async (s: any) => {
+    if (!window.confirm(`Xác nhận xóa vĩnh viễn hồ sơ ${isStaff ? 'cán bộ' : 'sinh viên'} "${s.fullName}" (${s.studentNo})?`)) return;
+    try {
+      await api.delete(`/students/${encodeURIComponent(s.studentNo)}`);
+      toast.success(`Đã xóa hồ sơ ${s.fullName}`);
+      loadStudents(page, appliedSearch);
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể xóa hồ sơ');
     }
   };
 
@@ -194,21 +232,21 @@ export default function StudentsPage() {
     }
   };
 
-  const hasFilters = Boolean(search || appliedSearch || department || cohort || gender || ethnicity || hasRfid);
+  const hasFilters = Boolean(search || appliedSearch || department || cohort || position || gender || ethnicity || hasRfid);
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-            Danh sách sinh viên
+            {isStaff ? 'Danh sách cán bộ' : 'Danh sách sinh viên'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">Tổng số: {pagination.total.toLocaleString('vi-VN')} hồ sơ</p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => window.open('/api/students/export', '_blank')}
+            onClick={() => window.open(`/api/students/export?personType=${personType}`, '_blank')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium"
           >
             <Download className="w-3.5 h-3.5" /> Xuất Excel
@@ -219,7 +257,7 @@ export default function StudentsPage() {
               onClick={() => setShowAdd((s) => !s)}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1e3a5f] hover:bg-[#162d4a] text-white text-xs font-medium"
             >
-              <Plus className="w-3.5 h-3.5" /> Thêm hồ sơ
+              <Plus className="w-3.5 h-3.5" /> {isStaff ? 'Thêm cán bộ' : 'Thêm hồ sơ'}
             </button>
           )}
         </div>
@@ -227,34 +265,49 @@ export default function StudentsPage() {
 
       {canEditStudents && showAdd && (
         <form onSubmit={handleAddPerson} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {!isStaff && (
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Đối tượng</label>
+              <select value={newPersonType} onChange={(e) => setNewPersonType(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
+                <option value="Sinh viên">Sinh viên</option>
+                <option value="Nghiên cứu sinh">Nghiên cứu sinh</option>
+                <option value="Học viên cao học">Học viên cao học</option>
+              </select>
+            </div>
+          )}
           <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Đối tượng</label>
-            <select value={newPersonType} onChange={(e) => setNewPersonType(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
-              <option value="Sinh viên">Sinh viên</option>
-              <option value="Nghiên cứu sinh">Nghiên cứu sinh</option>
-              <option value="Học viên cao học">Học viên cao học</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">MSSV *</label>
-            <input required value={newStudentNo} onChange={(e) => setNewStudentNo(e.target.value)} placeholder="Nhập mã số sinh viên" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
+            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">{isStaff ? 'Mã cán bộ *' : 'MSSV *'}</label>
+            <input required value={newStudentNo} onChange={(e) => setNewStudentNo(e.target.value)} placeholder={isStaff ? 'VD: K189 hoặc 0407' : 'Nhập mã số sinh viên'} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono" />
           </div>
           <div>
             <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Họ và tên *</label>
             <input required value={newFullName} onChange={(e) => setNewFullName(e.target.value)} placeholder="Họ và tên" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
           </div>
           <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Khoa / Đơn vị</label>
+            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">{isStaff ? 'Đơn vị / Phòng ban' : 'Khoa / Đơn vị'}</label>
             <select value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
-              {HCMUE_ALL_UNITS.map((u) => (
+              {Array.from(new Set([...HCMUE_ALL_UNITS, ...filters.departments])).map((u) => (
                 <option key={u} value={u}>{u}</option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Khóa</label>
-            <input value={newCohort} onChange={(e) => setNewCohort(e.target.value)} placeholder="VD: K50" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
-          </div>
+          {isStaff ? (
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Chức danh / Chức vụ</label>
+              <input value={newPosition} onChange={(e) => setNewPosition(e.target.value)} placeholder="VD: Giảng viên, Chuyên viên..." className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
+            </div>
+          ) : (
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Khóa</label>
+              <input value={newCohort} onChange={(e) => setNewCohort(e.target.value)} placeholder="VD: K50" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
+            </div>
+          )}
+          {!isStaff && (
+            <div>
+              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Ngày sinh</label>
+              <input type="date" value={newDob} onChange={(e) => setNewDob(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
+            </div>
+          )}
           <div>
             <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Giới tính</label>
             <select value={newGender} onChange={(e) => setNewGender(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
@@ -263,23 +316,27 @@ export default function StudentsPage() {
               <option value="Nữ">Nữ</option>
             </select>
           </div>
-          <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Dân tộc</label>
-            <select value={newEthnicity} onChange={(e) => setNewEthnicity(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
-              <option value="">— Chọn dân tộc —</option>
-              {VN_ETHNICITIES.map((eth) => (
-                <option key={eth} value={eth}>{eth}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số CCCD</label>
-            <input value={newCccd} onChange={(e) => setNewCccd(e.target.value)} placeholder="CCCD 12 số" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono" />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số điện thoại</label>
-            <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="09xxxxxxxx" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono" />
-          </div>
+          {!isStaff && (
+            <>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Dân tộc</label>
+                <select value={newEthnicity} onChange={(e) => setNewEthnicity(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
+                  <option value="">— Chọn dân tộc —</option>
+                  {VN_ETHNICITIES.map((eth) => (
+                    <option key={eth} value={eth}>{eth}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số CCCD</label>
+                <input value={newCccd} onChange={(e) => setNewCccd(e.target.value)} placeholder="CCCD 12 số" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono" />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">Số điện thoại</label>
+                <input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="09xxxxxxxx" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono" />
+              </div>
+            </>
+          )}
           <div>
             <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">RFID (tùy chọn)</label>
             <input value={newRfid} onChange={(e) => setNewRfid(e.target.value)} placeholder="Mã thẻ NFC (nếu có)" className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono" />
@@ -301,7 +358,7 @@ export default function StudentsPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm MSSV, Họ tên, CCCD, SĐT..."
+              placeholder={isStaff ? 'Tìm Mã CB, Họ tên, Đơn vị, Chức danh...' : 'Tìm MSSV, Họ tên, CCCD, SĐT...'}
               className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
             />
             {search && (
@@ -334,21 +391,39 @@ export default function StudentsPage() {
               </option>
             ))}
           </select>
-          <select
-            value={cohort}
-            onChange={(e) => {
-              setCohort(e.target.value);
-              setPage(1);
-            }}
-            className="lg:col-span-1 xl:col-span-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs"
-          >
-            <option value="">Khóa</option>
-            {filters.cohorts.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          {isStaff ? (
+            <select
+              value={position}
+              onChange={(e) => {
+                setPosition(e.target.value);
+                setPage(1);
+              }}
+              className="lg:col-span-2 xl:col-span-3 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs"
+            >
+              <option value="">Tất cả chức danh</option>
+              {(filters.positions || []).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              value={cohort}
+              onChange={(e) => {
+                setCohort(e.target.value);
+                setPage(1);
+              }}
+              className="lg:col-span-1 xl:col-span-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs"
+            >
+              <option value="">Khóa</option>
+              {filters.cohorts.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={gender}
             onChange={(e) => {
@@ -361,21 +436,23 @@ export default function StudentsPage() {
             <option value="Nam">Nam</option>
             <option value="Nữ">Nữ</option>
           </select>
-          <select
-            value={ethnicity}
-            onChange={(e) => {
-              setEthnicity(e.target.value);
-              setPage(1);
-            }}
-            className="lg:col-span-2 xl:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs"
-          >
-            <option value="">Tất cả dân tộc</option>
-            {VN_ETHNICITIES.map((eth) => (
-              <option key={eth} value={eth}>
-                {eth}
-              </option>
-            ))}
-          </select>
+          {!isStaff && (
+            <select
+              value={ethnicity}
+              onChange={(e) => {
+                setEthnicity(e.target.value);
+                setPage(1);
+              }}
+              className="lg:col-span-2 xl:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs"
+            >
+              <option value="">Tất cả dân tộc</option>
+              {VN_ETHNICITIES.map((eth) => (
+                <option key={eth} value={eth}>
+                  {eth}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={hasRfid}
             onChange={(e) => {
@@ -403,6 +480,7 @@ export default function StudentsPage() {
                   setAppliedSearch('');
                   setDepartment('');
                   setCohort('');
+                  setPosition('');
                   setGender('');
                   setEthnicity('');
                   setHasRfid('');
@@ -421,60 +499,69 @@ export default function StudentsPage() {
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 uppercase text-[11px] font-semibold">
                 <th className="py-2.5 px-3 w-12 text-center">STT</th>
-                <th className="py-2.5 px-3">MSSV</th>
+                <th className="py-2.5 px-3">{isStaff ? 'Mã CB / Chức danh' : 'MSSV'}</th>
                 <th className="py-2.5 px-3">Họ và tên</th>
-                <th className="py-2.5 px-3">Khoa / Đơn vị</th>
+                <th className="py-2.5 px-3">{isStaff ? 'Đơn vị / Phòng ban' : 'Khoa / Đơn vị'}</th>
                 <th className="py-2.5 px-3 w-16 text-center">Giới tính</th>
-                <th className="py-2.5 px-3 w-20">Dân tộc</th>
-                <th className="py-2.5 px-3">CCCD / SĐT</th>
+                {!isStaff && <th className="py-2.5 px-3 w-20">Dân tộc</th>}
+                {!isStaff && <th className="py-2.5 px-3">CCCD / SĐT</th>}
                 <th className="py-2.5 px-3">RFID</th>
                 <th className="py-2.5 px-3 hidden 2xl:table-cell">Mã QR</th>
                 <th className="py-2.5 px-3 hidden 2xl:table-cell">Số thẻ</th>
                 <th className="py-2.5 px-3 hidden 2xl:table-cell">Ngày cấp thẻ</th>
-                <th className="py-2.5 px-3 w-16 text-center">Ngày TN</th>
-                <th className="py-2.5 px-3 w-20 text-right">Thao tác</th>
+                {!isStaff && <th className="py-2.5 px-3 w-16 text-center">Ngày TN</th>}
+                <th className="py-2.5 px-3 w-24 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={13} className="py-12 text-center text-slate-400">
+                  <td colSpan={isStaff ? 10 : 13} className="py-12 text-center text-slate-400">
                     Đang tải dữ liệu...
                   </td>
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-12 text-center text-slate-400">
-                    Không tìm thấy sinh viên phù hợp
+                  <td colSpan={isStaff ? 10 : 13} className="py-12 text-center text-slate-400">
+                    {isStaff ? 'Không tìm thấy cán bộ phù hợp' : 'Không tìm thấy sinh viên phù hợp'}
                   </td>
                 </tr>
               ) : (
                 students.map((s, idx) => (
                   <tr key={s.id} className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="py-2.5 px-3 text-center text-slate-400 tabular-nums">{s.stt ?? (page - 1) * 25 + idx + 1}</td>
-                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap">{s.studentNo}</td>
+                    <td className="py-2.5 px-3 text-center text-slate-400 tabular-nums">{(page - 1) * 25 + idx + 1}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <div className="font-mono font-semibold text-slate-900 dark:text-white">{s.studentNo}</div>
+                      {isStaff && s.position && (
+                        <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium truncate max-w-[160px]" title={s.position}>
+                          {s.position}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
                       <div>{s.fullName}</div>
-                      {s.dob && <div className="text-[11px] text-slate-400">{s.dob}</div>}
+                      {!isStaff && s.dob && <div className="text-[11px] text-slate-400">{s.dob}</div>}
                     </td>
                     <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
                       <div className="flex items-center gap-1.5">
-                        {s.cohort && (
+                        {!isStaff && s.cohort && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold text-[10px] shrink-0">
                             {s.cohort}
                           </span>
                         )}
-                        <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate max-w-[190px]" title={s.department || ''}>
-                          {s.department || ''}
+                        <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate max-w-[210px]" title={s.department || ''}>
+                          {s.department || '—'}
                         </span>
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-center text-slate-700 dark:text-slate-300">{s.gender || '—'}</td>
-                    <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
-                      <div className="text-slate-800 dark:text-slate-200">{s.cccd || '—'}</div>
-                      <div className="text-slate-500 dark:text-slate-400">{s.phone || '—'}</div>
-                    </td>
+                    {!isStaff && <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{s.ethnicity || '—'}</td>}
+                    {!isStaff && (
+                      <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
+                        <div className="text-slate-800 dark:text-slate-200">{s.cccd || '—'}</div>
+                        <div className="text-slate-500 dark:text-slate-400">{s.phone || '—'}</div>
+                      </td>
+                    )}
                     <td className="py-2.5 px-3 font-mono whitespace-nowrap">
                       {s.rfid ? (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[11px] font-medium">
@@ -501,9 +588,11 @@ export default function StudentsPage() {
                     <td className="py-2.5 px-3 text-[11px] whitespace-nowrap text-slate-600 dark:text-slate-400 hidden 2xl:table-cell">
                       {s.cardIssuedDate || '—'}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-bold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
-                      {s.totalVolunteerDays}
-                    </td>
+                    {!isStaff && (
+                      <td className="py-2.5 px-3 text-center font-bold text-[#1e3a5f] dark:text-sky-400 tabular-nums">
+                        {s.totalVolunteerDays}
+                      </td>
+                    )}
                     <td className="py-2.5 px-3">
                       <div className="flex items-center justify-end gap-1">
                         {canEditStudents && (
@@ -518,12 +607,23 @@ export default function StudentsPage() {
                           </button>
                         )}
                         <Link
-                          to={`/admin/students/${encodeURIComponent(s.studentNo)}`}
+                          to={isStaff ? `/admin/staff/${encodeURIComponent(s.studentNo)}` : `/admin/students/${encodeURIComponent(s.studentNo)}`}
                           className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                          title="Xem hồ sơ sinh viên"
+                          title={isStaff ? 'Xem hồ sơ cán bộ' : 'Xem hồ sơ sinh viên'}
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
+                        {isStaff && isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePerson(s)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
+                            title="Xóa hồ sơ cán bộ"
+                            aria-label="Xóa hồ sơ cán bộ"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

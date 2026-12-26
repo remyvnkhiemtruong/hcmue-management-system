@@ -106,10 +106,17 @@ export function createApp() {
   app.use('/api/activities/public/my-registrations', publicLookupLimiter);
   app.use('/api/devices/pair', devicePairLimiter);
   app.use('/api/auth', authRoutes);
-  app.get('/api/students/export', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (_req, res) => {
-    const buffer = await ExportService.exportStudents();
+  app.get('/api/students/export', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {
+    const reqType = String(req.query.personType || 'SINH_VIEN').toUpperCase();
+    const isStaff = reqType === 'CAN_BO' || reqType === 'GIANG_VIEN_CBNV';
+    if (isStaff && (req.admin!.isDelegatedStudent || req.admin!.role.toUpperCase() === 'SINH_VIEN')) {
+      res.status(403).json({ success: false, message: 'Không có quyền xuất danh sách cán bộ' });
+      return;
+    }
+    const buffer = await ExportService.exportStudents(isStaff ? 'CAN_BO' : 'SINH_VIEN');
+    const filename = isStaff ? 'danh-sach-can-bo-hcmue.xlsx' : 'danh-sach-sinh-vien-hcmue.xlsx';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', 'attachment; filename="danh-sach-sinh-vien-hcmue.xlsx"');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
   });
   app.use('/api/students', studentsRoutes);
@@ -127,21 +134,23 @@ export function createApp() {
     const fileNames = {
       windows: {
         nfc: 'HCMUE-NFC-Portable.exe',
+        cli: 'HCMUE-DiemDanh-CLI.exe',
       },
       macos: {
         nfc: 'HCMUE-NFC-Portable-macOS.zip',
       },
       linux: {
         nfc: 'HCMUE-NFC-Portable-Ubuntu.tar.gz',
+        cli: 'HCMUE-DiemDanh-CLI-Linux.tar.gz',
       },
       android: 'HCMUE-DiemDanh-Android.apk',
     };
     const releases = resolve(process.env.HCMUE_RELEASE_DIR || '../downloads/releases');
     const allFiles = Object.values(fileNames).flatMap((entry) => typeof entry === 'string' ? [entry] : Object.values(entry));
-    const fallbackVersion = '2.3.0';
+    const fallbackVersion = '2.4.0';
     let version = fallbackVersion;
-    let releaseDate = '2026-12-17';
-    let releaseNotes = 'Phiên bản 2.3.0 — Ứng dụng Điểm danh chuyên dụng tinh gọn trên Windows PC (PyQt6 giao diện sáng) & Android Native (Kotlin Material 3).';
+    let releaseDate = '2026-12-26';
+    let releaseNotes = 'Phiên bản 2.4.0 — Hỗ trợ điểm danh thống nhất Cán bộ & Sinh viên cho cả Buổi điểm danh và Hội nghị trên Windows GUI, Android Native, Windows CLI & Linux CLI.';
     let verifiedReleaseVersion: string | null = null;
 
     const hasReleaseFile = (releaseVersion: string, name: string): boolean => {

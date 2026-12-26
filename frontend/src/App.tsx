@@ -51,6 +51,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import StudentsPage from './pages/StudentsPage';
 import StudentDetailPage from './pages/StudentDetailPage';
+import StaffDetailPage from './pages/StaffDetailPage';
 import RfidHistoryPage from './pages/RfidHistoryPage';
 import AttendanceDetailPage from './pages/AttendanceDetailPage';
 import ActivitiesPage from './pages/ActivitiesPage';
@@ -140,8 +141,10 @@ export default function App() {
         <Route element={<SessionGate />}>
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
-            <Route path="students" element={<StudentsPage />} />
+            <Route path="students" element={<StudentsPage defaultPersonType="SINH_VIEN" />} />
             <Route path="students/:studentNo" element={<StudentDetailPage />} />
+            <Route path="staff" element={<StudentsPage defaultPersonType="CAN_BO" />} />
+            <Route path="staff/:staffCode" element={<StaffDetailPage />} />
             <Route path="tools" element={<ToolsPage />} />
             <Route path="conferences" element={<ConferencesPage />} />
             <Route path="conferences/:id" element={<ConferenceDetailPage />} />

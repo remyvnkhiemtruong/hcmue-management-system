@@ -711,9 +711,9 @@ class AttendanceScreen(private val host: AppHost) : FeatureScreen {
             ).apply { bottomMargin = UiKit.dp(ctx, 10) }
         })
 
-        // Inline MSSV input row
+        // Inline unified MSSV / Staff Code / QR / NFC input row
         val mssvRow = UiKit.hRow(ctx)
-        val mssvInput = UiKit.input(ctx, "Nhập MSSV (VD: 52.01.104.040)...").apply {
+        val mssvInput = UiKit.input(ctx, "Nhập MSSV / Mã CB / QR...").apply {
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_DONE
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -723,9 +723,9 @@ class AttendanceScreen(private val host: AppHost) : FeatureScreen {
         fun submitManualMssv() {
             val v = mssvInput.text.toString().trim()
             if (v.isEmpty()) {
-                host.toast("Vui lòng nhập MSSV")
+                host.toast("Vui lòng nhập MSSV / Mã CB")
             } else {
-                submitScan("student-no", v, selectedRoundId, showToastOnResult = false)
+                submitScan("auto", v, selectedRoundId, showToastOnResult = false)
                 mssvInput.setText("")
             }
         }
@@ -1134,6 +1134,7 @@ class AttendanceScreen(private val host: AppHost) : FeatureScreen {
             .put("requestId", UUID.randomUUID().toString())
         if (!targetRoundId.isNullOrBlank()) payload.put("roundId", targetRoundId)
         when (mode) {
+            "auto" -> payload.put("input", value)
             "nfc" -> payload.put("uid", value)
             "qr" -> payload.put("qr", value)
             else -> payload.put("studentNo", value)
@@ -1161,7 +1162,9 @@ class AttendanceScreen(private val host: AppHost) : FeatureScreen {
                     }
 
                     val student = res.json.optJSONObject("student")
-                    val fullName = student?.optStr("fullName").orEmpty()
+                    val rawFullName = student?.optStr("fullName").orEmpty()
+                    val pType = student?.optStr("personType").orEmpty().uppercase(Locale.ROOT)
+                    val fullName = if (rawFullName.isNotBlank() && (pType == "CAN_BO" || pType == "GIANG_VIEN_CBNV")) "$rawFullName [Cán bộ]" else rawFullName
                     val studentNo = student?.optStr("studentNo").orEmpty()
                     val dept = student?.optStr("department").orEmpty()
                     val stuMeta = listOf(studentNo, dept).filter { it.isNotBlank() }.joinToString(" • ")
@@ -1249,7 +1252,7 @@ class AttendanceScreen(private val host: AppHost) : FeatureScreen {
         if (bindDialogShowing) return
         bindDialogShowing = true
 
-        val input = UiKit.input(ctx, "Nhập MSSV để gán thẻ $uid").apply {
+        val input = UiKit.input(ctx, "Nhập MSSV hoặc Mã CB để gán thẻ $uid").apply {
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_DONE
         }
@@ -1260,7 +1263,7 @@ class AttendanceScreen(private val host: AppHost) : FeatureScreen {
         val inner = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(UiKit.dp(ctx, 18), UiKit.dp(ctx, 8), UiKit.dp(ctx, 18), 0)
-            addView(UiKit.mutedText(ctx, "Thẻ NFC ($uid) chưa gắn với sinh viên nào. Nhập MSSV để gán thẻ vào hồ sơ sinh viên:"))
+            addView(UiKit.mutedText(ctx, "Thẻ NFC ($uid) chưa gắn với hồ sơ nào. Nhập MSSV hoặc Mã cán bộ để gán thẻ:"))
             addView(UiKit.spacer(ctx, 8))
             addView(input)
             addView(errTv)

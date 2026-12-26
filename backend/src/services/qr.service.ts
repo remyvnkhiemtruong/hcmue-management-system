@@ -41,7 +41,7 @@ export async function parseQrContent(
       let part4 = decodeURIComponent(dashParts[4]).replace(/-/g, '+').replace(/_/g, '/');
       while (part4.length % 4 !== 0) part4 += '=';
       const decoded = Buffer.from(part4, 'base64').toString('utf-8').trim();
-      if (decoded && /^[0-9A-Za-z.]{6,20}$/.test(decoded)) {
+      if (decoded && /^[0-9A-Za-z.]{3,24}$/.test(decoded)) {
         return {
           type: 'BASE64_MSSV',
           studentNo: decoded,

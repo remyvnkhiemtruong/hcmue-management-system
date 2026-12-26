@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -33,6 +34,7 @@ from .api import UNAUTHORIZED_ATTENDANCE_MSG, ApiClient, ApiResult, UserSession,
 from .hardware import NfcReaderWorker, retire_thread
 from .icons import svg_icon, svg_label
 from .pages_attendance import AttendancePage
+from .pages_conference import ConferencePage
 from .theme import LoadingBar, apply_light_theme, confirm_dialog, make_badge, make_btn, show_toast
 
 WINDOW_TITLE = "Điểm danh HCMUE — Trường ĐH Sư phạm TP.HCM"
@@ -561,6 +563,11 @@ class MainWindow(QMainWindow):
         self.last_nfc_connected = False
 
         self.attendance_page: Optional[AttendancePage] = None
+        self.conference_page: Optional[ConferencePage] = None
+        self.mode_stack: Optional[QStackedWidget] = None
+        self.btn_mode_att: Optional[QPushButton] = None
+        self.btn_mode_conf: Optional[QPushButton] = None
+        self._conf_loaded_once = False
         self.user_menu: Optional[QMenu] = None
         self._user_menu_btn: Optional[_UserMenuButton] = None
 
@@ -645,6 +652,11 @@ class MainWindow(QMainWindow):
                 self.attendance_page.cleanup()
             except Exception:
                 pass
+        if self.conference_page is not None and not sip.isdeleted(self.conference_page):
+            try:
+                self.conference_page.cleanup()
+            except Exception:
+                pass
         self._stop_nfc_worker()
         if self.user_menu is not None and not sip.isdeleted(self.user_menu):
             try:
@@ -653,6 +665,11 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self.attendance_page = None
+        self.conference_page = None
+        self.mode_stack = None
+        self.btn_mode_att = None
+        self.btn_mode_conf = None
+        self._conf_loaded_once = False
         self.user_menu = None
         self._user_menu_btn = None
         self.nfc_override_cb = None
@@ -782,6 +799,19 @@ class MainWindow(QMainWindow):
         ver_pill.setObjectName("VersionPill")
         tb_lay.addWidget(ver_pill)
 
+        # Mode Switcher: Buổi điểm danh | Hội nghị
+        nav_sep = QFrame()
+        nav_sep.setFixedSize(1, 22)
+        nav_sep.setStyleSheet("background-color: #E2E8F0;")
+        tb_lay.addWidget(nav_sep)
+
+        self.btn_mode_att = make_btn("Buổi điểm danh", "PillBtn", lambda: self._switch_mode(0), icon_name="calendar-check")
+        self.btn_mode_conf = make_btn("Hội nghị", "PillBtn", lambda: self._switch_mode(1), icon_name="users")
+        self.btn_mode_att.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_mode_conf.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        tb_lay.addWidget(self.btn_mode_att)
+        tb_lay.addWidget(self.btn_mode_conf)
+
         tb_lay.addStretch()
 
         # Right: Clean User Menu Button (#UserMenuBtn)
@@ -826,11 +856,18 @@ class MainWindow(QMainWindow):
 
         root_v.addWidget(topbar)
 
-        # Body (100% width & height): AttendancePage directly
+        # Body (100% width & height): Stacked AttendancePage & ConferencePage
+        self.mode_stack = QStackedWidget()
         self.attendance_page = AttendancePage(self.api, self)
         self.attendance_page.on_nfc_status(self.last_nfc_status)
         self.attendance_page.on_nfc_connected(self.last_nfc_connected)
-        root_v.addWidget(self.attendance_page, 1)
+        self.conference_page = ConferencePage(self.api, self)
+        self.conference_page.on_nfc_status(self.last_nfc_status)
+        self.conference_page.on_nfc_connected(self.last_nfc_connected)
+        self.mode_stack.addWidget(self.attendance_page)
+        self.mode_stack.addWidget(self.conference_page)
+        root_v.addWidget(self.mode_stack, 1)
+        self._sync_mode_buttons(0)
 
         self.setCentralWidget(shell)
 
@@ -919,6 +956,25 @@ class MainWindow(QMainWindow):
                 self.attendance_page.refresh()
             show_toast(self, "Đã đổi mật khẩu lần đầu thành công!", "success")
 
+    def _sync_mode_buttons(self, idx: int) -> None:
+        if self.btn_mode_att is not None and not sip.isdeleted(self.btn_mode_att):
+            self.btn_mode_att.setProperty("active", idx == 0)
+            self.btn_mode_att.style().unpolish(self.btn_mode_att)
+            self.btn_mode_att.style().polish(self.btn_mode_att)
+        if self.btn_mode_conf is not None and not sip.isdeleted(self.btn_mode_conf):
+            self.btn_mode_conf.setProperty("active", idx == 1)
+            self.btn_mode_conf.style().unpolish(self.btn_mode_conf)
+            self.btn_mode_conf.style().polish(self.btn_mode_conf)
+
+    def _switch_mode(self, idx: int) -> None:
+        if self.mode_stack is None or sip.isdeleted(self.mode_stack):
+            return
+        self.mode_stack.setCurrentIndex(idx)
+        self._sync_mode_buttons(idx)
+        if idx == 1 and not self._conf_loaded_once and self.conference_page is not None:
+            self._conf_loaded_once = True
+            self.conference_page.refresh()
+
     def set_nfc_override(self, cb: Optional[Callable[[str], None]]) -> None:
         self.nfc_override_cb = cb
 
@@ -930,22 +986,25 @@ class MainWindow(QMainWindow):
             return
         if QApplication.activeModalWidget() is not None:
             return
-        if self.attendance_page is not None and not sip.isdeleted(self.attendance_page) and self.attendance_page.isVisible():
-            self.attendance_page.on_nfc_uid(uid)
+        cur = self.mode_stack.currentWidget() if (self.mode_stack is not None and not sip.isdeleted(self.mode_stack)) else self.attendance_page
+        if cur is not None and not sip.isdeleted(cur) and cur.isVisible() and hasattr(cur, "on_nfc_uid"):
+            cur.on_nfc_uid(uid)  # type: ignore[attr-defined]
 
     def _dispatch_nfc_status(self, msg: str) -> None:
         if self._closing or sip.isdeleted(self):
             return
         self.last_nfc_status = msg
-        if self.attendance_page is not None and not sip.isdeleted(self.attendance_page):
-            self.attendance_page.on_nfc_status(msg)
+        for page in (self.attendance_page, self.conference_page):
+            if page is not None and not sip.isdeleted(page):
+                page.on_nfc_status(msg)
 
     def _dispatch_nfc_connected(self, connected: bool) -> None:
         if self._closing or sip.isdeleted(self):
             return
         self.last_nfc_connected = connected
-        if self.attendance_page is not None and not sip.isdeleted(self.attendance_page):
-            self.attendance_page.on_nfc_connected(connected)
+        for page in (self.attendance_page, self.conference_page):
+            if page is not None and not sip.isdeleted(page):
+                page.on_nfc_connected(connected)
 
     def _do_logout(self) -> None:
         if self._closing or sip.isdeleted(self):

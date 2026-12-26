@@ -26,9 +26,9 @@ interface AppVersionPayload {
   releaseDate?: string;
   releaseNotes?: string;
   downloads?: {
-    windows?: { nfc?: string };
+    windows?: { nfc?: string; cli?: string };
     macos?: { nfc?: string };
-    linux?: { nfc?: string };
+    linux?: { nfc?: string; cli?: string };
     android?: string;
   };
 }
@@ -123,26 +123,26 @@ export default function ToolsPage() {
     );
   }
 
-  const version = versionInfo?.latestVersion || '2.3.0';
+  const version = versionInfo?.latestVersion || '2.4.0';
   const releaseDate = versionInfo?.releaseDate || '';
   const releaseNotes = versionInfo?.releaseNotes || '';
 
   const tools: ToolItem[] = [
     {
       id: 'nfc-portable',
-      name: 'Ứng dụng Điểm danh HCMUE — Máy tính',
+      name: 'Ứng dụng Điểm danh & Hội nghị HCMUE — Máy tính (GUI)',
       platform: `Windows • macOS • Ubuntu (Native • v${version})`,
       icon: Monitor,
       description:
-        'Ứng dụng máy tính native (PyQt6) tinh gọn chuyên dụng cho công tác Điểm danh: quản lý buổi điểm danh 1 lượt & 2 lượt (Đầu ca / Cuối ca), quét thẻ NFC ACR1252U, máy quét QR 2D KAW (COM / USB HID), nhập MSSV thủ công và xuất báo cáo Excel.',
+        'Ứng dụng máy tính native (PyQt6) hỗ trợ thống nhất quét thẻ Sinh viên & Cán bộ cho cả Buổi điểm danh (1 lượt / 2 lượt) và Hội nghị (hiển thị vị trí ghế ngồi, bổ sung đại biểu nhanh, xuất Excel).',
       highlights: [
-        'Giao diện sáng (Light-Mode) native tốc độ cao, không dùng WebView, tập trung tối đa cho màn hình điểm danh',
-        'Kết nối trực tiếp đầu đọc thẻ NFC ACR1252U, máy quét mã QR 2D KAW (cổng COM & USB HID) và gắn thẻ nhanh',
-        'Đầy đủ khóa/mở lượt điểm danh, tra cứu danh sách tổng hợp/nhật ký quét, xuất Excel và tự động cập nhật',
+        'Hỗ trợ song song 2 chế độ: Buổi điểm danh & Hội nghị, nhận diện chung thẻ Sinh viên và Cán bộ',
+        '1 luồng quét duy nhất: đầu đọc NFC ACR1252U, máy quét QR 2D KAW (cổng COM & USB HID) hoặc nhập MSSV / Mã CB',
+        'Hiển thị rõ vị trí ghế ngồi Hội nghị, gắn thẻ NFC nhanh, khóa/mở lượt, xuất Excel và tự động cập nhật',
       ],
       downloads: [
         {
-          label: `Windows v${version} (.exe)`,
+          label: `Windows GUI v${version} (.exe)`,
           osTag: 'WIN',
           fileName: 'HCMUE-NFC-Portable.exe',
           url: toSameOriginDownloadUrl(versionInfo?.downloads?.windows?.nfc, '/downloads/HCMUE-NFC-Portable.exe', version),
@@ -154,7 +154,7 @@ export default function ToolsPage() {
           url: toSameOriginDownloadUrl(versionInfo?.downloads?.macos?.nfc, '/downloads/HCMUE-NFC-Portable-macOS.zip', version),
         },
         {
-          label: `Ubuntu v${version} (.tar.gz)`,
+          label: `Ubuntu GUI v${version} (.tar.gz)`,
           osTag: 'LINUX',
           fileName: 'HCMUE-NFC-Portable-Ubuntu.tar.gz',
           url: toSameOriginDownloadUrl(versionInfo?.downloads?.linux?.nfc, '/downloads/HCMUE-NFC-Portable-Ubuntu.tar.gz', version),
@@ -163,15 +163,15 @@ export default function ToolsPage() {
     },
     {
       id: 'android-apk',
-      name: 'Ứng dụng Điểm danh HCMUE — Android',
+      name: 'Ứng dụng Điểm danh & Hội nghị HCMUE — Android',
       platform: `Android Native (.apk • v${version})`,
       icon: Smartphone,
       description:
-        'Ứng dụng Android native (Kotlin + Material 3) tinh gọn chuyên dụng cho công tác Điểm danh tại hiện trường: quét thẻ NFC trực tiếp trên điện thoại, quét mã QR liên tục bằng CameraX + MLKit, nhập MSSV và xuất chia sẻ Excel.',
+        'Ứng dụng Android native (Kotlin + Material 3) cho cả Buổi điểm danh và Hội nghị: chạm thẻ NFC (Sinh viên & Cán bộ), quét mã QR liên tục bằng CameraX + MLKit (hiện vị trí ghế ngồi ngay trên camera), nhập mã và xuất Excel.',
       highlights: [
-        'Tập trung hoàn toàn vào màn hình Điểm danh (1 lượt & 2 lượt Vào/Ra), khởi động nhanh, hỗ trợ Sáng / Tối',
-        'Đọc thẻ NFC trực tiếp (hỗ trợ chuẩn thẻ SV NfcV/NfcA) và quét QR liên tục bằng CameraX siêu tốc',
-        'Giữ màn hình/kết nối ổn định khi điểm danh dài giờ, khóa/mở lượt, gắn thẻ nhanh và tự cập nhật OTA',
+        'Chuyển nhanh giữa Buổi điểm danh & Hội nghị, hỗ trợ thống nhất thẻ Sinh viên và Cán bộ',
+        'Đọc thẻ NFC trực tiếp (NfcV/NfcA) và quét QR liên tục bằng CameraX siêu tốc kèm hiển thị số ghế',
+        'Giữ màn hình/kết nối ổn định, thêm đại biểu phát sinh 1 chạm, gắn thẻ nhanh và tự cập nhật OTA',
       ],
       downloads: [
         {
@@ -179,6 +179,33 @@ export default function ToolsPage() {
           osTag: 'ANDROID',
           fileName: 'HCMUE-DiemDanh-Android.apk',
           url: toSameOriginDownloadUrl(versionInfo?.downloads?.android, '/downloads/HCMUE-DiemDanh-Android.apk', version),
+        },
+      ],
+    },
+    {
+      id: 'cli-scanner',
+      name: 'Công cụ Điểm danh & Hội nghị HCMUE — Dòng lệnh (CLI)',
+      platform: `Windows CLI • Linux CLI (Native Rust • v${version})`,
+      icon: Terminal,
+      description:
+        'Bản chạy trên cửa sổ dòng lệnh (Terminal/CMD/PowerShell/Bash) siêu nhẹ, khởi động tức thì, không cần giao diện đồ họa. Tích hợp sẵn quét thẻ NFC ACR1252U, máy quét QR cổng COM/Serial, USB HID và bàn phím cho cả Buổi điểm danh & Hội nghị.',
+      highlights: [
+        'File thực thi độc lập siêu nhẹ (~3 MB), không cần cài đặt runtime; bản Linux liên kết tĩnh chạy trên mọi distro (Ubuntu/Debian/Arch/Fedora)',
+        'Chế độ tương tác đầy đủ hoặc chạy trực tiếp qua tham số (--mode, --id, --serial, --no-nfc)',
+        'Hỗ trợ đồng thời thẻ NFC ACR1252U, máy quét QR KAW (COM / /dev/ttyUSB* / USB HID) và nhập MSSV / Mã CB cho cả Sinh viên & Cán bộ',
+      ],
+      downloads: [
+        {
+          label: `Windows CLI v${version} (.exe)`,
+          osTag: 'WIN',
+          fileName: 'HCMUE-DiemDanh-CLI.exe',
+          url: toSameOriginDownloadUrl(versionInfo?.downloads?.windows?.cli, '/downloads/HCMUE-DiemDanh-CLI.exe', version),
+        },
+        {
+          label: `Linux CLI v${version} (.tar.gz)`,
+          osTag: 'LINUX',
+          fileName: 'HCMUE-DiemDanh-CLI-Linux.tar.gz',
+          url: toSameOriginDownloadUrl(versionInfo?.downloads?.linux?.cli, '/downloads/HCMUE-DiemDanh-CLI-Linux.tar.gz', version),
         },
       ],
     },
@@ -284,9 +311,9 @@ export default function ToolsPage() {
 
           <section className="space-y-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Bộ cài đặt chính thức (Desktop &amp; Android)
+              Bộ cài đặt chính thức (Desktop GUI, Android &amp; CLI Windows/Linux)
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {tools.map(renderToolCard)}
             </div>
           </section>
@@ -303,6 +330,9 @@ export default function ToolsPage() {
             </div>
             <div className="pl-6">
               <strong className="text-slate-800 dark:text-slate-200">Ubuntu / Linux:</strong> Giải nén <code>.tar.gz</code>, chạy <code>./install-ubuntu-deps.sh</code> một lần để cài <code>pcscd</code>, sau đó mở tệp chạy.
+            </div>
+            <div className="pl-6">
+              <strong className="text-slate-800 dark:text-slate-200">CLI (Windows &amp; Linux):</strong> Mở Terminal/PowerShell và chạy <code>HCMUE-DiemDanh-CLI.exe</code> (Windows) hoặc giải nén <code>HCMUE-DiemDanh-CLI-Linux.tar.gz</code> rồi chạy <code>./hcmue-diemdanh-cli</code> (Linux; nếu dùng đầu đọc thẻ NFC ACR1252U trên Linux, cài một lần: <code>sudo apt install pcscd libpcsclite1 &amp;&amp; sudo systemctl enable --now pcscd</code>).
             </div>
             <div className="pl-6">
               <strong className="text-slate-800 dark:text-slate-200">Android:</strong> Tải tệp <code>.apk</code> và cấp quyền cài đặt từ trình duyệt khi thiết bị yêu cầu.

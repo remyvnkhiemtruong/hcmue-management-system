@@ -18,6 +18,11 @@ interface AppHost {
         roundName: String,
         onClosed: (Int) -> Unit
     )
+    fun launchConferenceQrScanner(
+        conferenceId: String,
+        conferenceName: String,
+        onClosed: (Int) -> Unit
+    )
     fun runOnUiAlive(block: () -> Unit)
     fun vibrate(success: Boolean)
     fun toast(message: String)

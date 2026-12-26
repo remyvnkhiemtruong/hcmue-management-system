@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, CheckCircle2, AlertTriangle, Link2, ShieldAlert } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
-import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api, ApiError } from '../services/api';
 import { playBeep } from '../utils/format';
 import { toast } from 'sonner';
@@ -13,7 +12,6 @@ export default function ScanKioskPage() {
   const [rounds, setRounds] = useState<any[]>([]);
   const [roundId, setRoundId] = useState('');
   const [input, setInput] = useState('');
-  const [mode, setMode] = useState<'NFC' | 'QR' | 'MANUAL'>('NFC');
   const [result, setResult] = useState<any>(null);
   const [pairCode, setPairCode] = useState('');
   const [needsAuth, setNeedsAuth] = useState(false);
@@ -83,11 +81,18 @@ export default function ScanKioskPage() {
     }
   };
 
-  const handleScan = async (scanMode: 'NFC' | 'QR' | 'MANUAL', val: string) => {
+  const handleScan = async (scanMode: 'AUTO' | 'NFC' | 'QR' | 'MANUAL', val: string) => {
     if (!val.trim()) return;
     try {
-      const endpoint = scanMode === 'NFC' ? '/scan/nfc' : scanMode === 'QR' ? '/scan/qr' : '/scan/student-no';
-      const key = scanMode === 'NFC' ? 'uid' : scanMode === 'QR' ? 'qr' : 'studentNo';
+      const endpoint =
+        scanMode === 'AUTO'
+          ? '/scan/auto'
+          : scanMode === 'NFC'
+          ? '/scan/nfc'
+          : scanMode === 'QR'
+          ? '/scan/qr'
+          : '/scan/student-no';
+      const key = scanMode === 'AUTO' ? 'input' : scanMode === 'NFC' ? 'uid' : scanMode === 'QR' ? 'qr' : 'studentNo';
       const res = await api.post(endpoint, {
         [key]: val.trim(),
         sessionId: sessionId || undefined,
@@ -199,28 +204,10 @@ export default function ScanKioskPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-              {(['NFC', 'QR', 'MANUAL'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMode(m)}
-                  className={`py-2 rounded-lg text-xs font-semibold transition ${
-                    mode === m
-                      ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] dark:text-sky-400 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {m === 'NFC' ? 'NFC/RFID' : m === 'QR' ? 'QR Code' : 'MSSV'}
-                </button>
-              ))}
-            </div>
-
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const effectiveMode = mode !== 'QR' && looksLikeQrPayload(input) ? 'QR' : mode;
-                handleScan(effectiveMode, input);
+                handleScan('AUTO', input);
               }}
               className="flex gap-2"
             >
@@ -228,7 +215,7 @@ export default function ScanKioskPage() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Quét thẻ / QR hoặc nhập MSSV..."
+                placeholder="Quét thẻ NFC, mã QR hoặc nhập MSSV..."
                 autoFocus
                 className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
               />
@@ -241,7 +228,7 @@ export default function ScanKioskPage() {
               sessionId={sessionId}
               roundId={roundId}
               onUid={(uid) => handleScan('NFC', uid)}
-              onQr={(qr) => handleScan('QR', qr)}
+              onQr={(qr) => handleScan('AUTO', qr)}
             />
 
             {result && (

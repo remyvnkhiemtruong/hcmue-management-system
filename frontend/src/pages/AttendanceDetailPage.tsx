@@ -2,9 +2,6 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useOutletContext } from 'react-router-dom';
 import {
   RefreshCw,
-  Nfc,
-  QrCode,
-  Keyboard,
   Volume2,
   VolumeX,
   Download,
@@ -26,7 +23,6 @@ import {
 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
 import type { AdminOutletContext } from '../layouts/AdminLayout';
-import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api } from '../services/api';
 import { getSocket } from '../services/socket';
 import { formatDateTimeVN, playBeep, vnLabel } from '../utils/format';
@@ -86,7 +82,6 @@ export default function AttendanceDetailPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'MISSING_CHECK_OUT'>('ALL');
   const [search, setSearch] = useState('');
 
-  const [tab, setTab] = useState<'NFC' | 'QR' | 'MANUAL'>('NFC');
   const [inputVal, setInputVal] = useState('');
   const [scanning, setScanning] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -205,7 +200,7 @@ export default function AttendanceDetailPage() {
     return rt === 'CHECK_OUT' || r.roundNumber === 2 || String(r.roundName || '').toLowerCase().includes('cuối ca');
   };
 
-  const submitScan = async (mode: 'NFC' | 'QR' | 'MANUAL', value: string, overrideRoundId?: string) => {
+  const submitScan = async (mode: 'AUTO' | 'NFC' | 'QR' | 'MANUAL', value: string, overrideRoundId?: string) => {
     const trimmed = value.trim();
     if (!trimmed) return;
     const targetRound = overrideRoundId || selectedRoundId;
@@ -218,8 +213,15 @@ export default function AttendanceDetailPage() {
 
     setScanning(true);
     try {
-      const endpoint = mode === 'NFC' ? '/scan/nfc' : mode === 'QR' ? '/scan/qr' : '/scan/student-no';
-      const bodyKey = mode === 'NFC' ? 'uid' : mode === 'QR' ? 'qr' : 'studentNo';
+      const endpoint =
+        mode === 'AUTO'
+          ? '/scan/auto'
+          : mode === 'NFC'
+          ? '/scan/nfc'
+          : mode === 'QR'
+          ? '/scan/qr'
+          : '/scan/student-no';
+      const bodyKey = mode === 'AUTO' ? 'input' : mode === 'NFC' ? 'uid' : mode === 'QR' ? 'qr' : 'studentNo';
       const res = await api.post(endpoint, {
         [bodyKey]: trimmed,
         sessionId: id,
@@ -251,8 +253,7 @@ export default function AttendanceDetailPage() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveMode = tab !== 'QR' && looksLikeQrPayload(inputVal) ? 'QR' : tab;
-    submitScan(effectiveMode, inputVal);
+    submitScan('AUTO', inputVal);
   };
 
   const toggleSessionStatus = async () => {
@@ -625,49 +626,13 @@ export default function AttendanceDetailPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 mb-3">
-              {(
-                [
-                  { id: 'NFC', label: 'NFC/RFID', icon: Nfc },
-                  { id: 'QR', label: 'QR Code', icon: QrCode },
-                  { id: 'MANUAL', label: 'MSSV', icon: Keyboard },
-                ] as const
-              ).map((t) => {
-                const Icon = t.icon;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setTab(t.id);
-                      inputRef.current?.focus();
-                    }}
-                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition ${
-                      tab === t.id
-                        ? 'bg-white dark:bg-slate-900 text-[#1e3a5f] dark:text-sky-400 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {t.label}
-                  </button>
-                );
-              })}
-            </div>
-
             <form onSubmit={handleFormSubmit} className="space-y-3">
               <input
                 ref={inputRef}
                 type="text"
                 value={inputVal}
                 onChange={(e) => setInputVal(e.target.value)}
-                placeholder={
-                  tab === 'NFC'
-                    ? 'Đưa thẻ NFC hoặc nhập UID...'
-                    : tab === 'QR'
-                    ? 'Quét QR USB hoặc dán nội dung QR...'
-                    : 'Nhập MSSV...'
-                }
+                placeholder="Quét thẻ NFC, mã QR hoặc nhập MSSV / Mã CB..."
                 autoFocus
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:border-[#1e3a5f] outline-none"
               />
@@ -680,12 +645,12 @@ export default function AttendanceDetailPage() {
               </button>
             </form>
 
-            <div className="mt-3">
+            <div className="mt-3 empty:hidden">
               <NfcHardwareBar
                 sessionId={id}
                 roundId={selectedRoundId}
                 onUid={(uid) => submitScan('NFC', uid)}
-                onQr={(qr) => submitScan('QR', qr)}
+                onQr={(qr) => submitScan('AUTO', qr)}
                 compact
               />
             </div>
@@ -696,7 +661,7 @@ export default function AttendanceDetailPage() {
             <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-3">Kết quả vừa quét</h2>
             {!lastResult ? (
               <div className="py-6 text-center text-xs text-slate-400">
-                Sẵn sàng quét thẻ NFC, đầu đọc ACR1252 hoặc nhập MSSV
+                Sẵn sàng quét thẻ NFC, mã QR hoặc nhập MSSV
               </div>
             ) : !lastResult.success ? (
               <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2.5">
@@ -722,10 +687,17 @@ export default function AttendanceDetailPage() {
                 <div className="space-y-1.5 divide-y divide-slate-100 dark:divide-slate-800">
                   <div className="flex justify-between pt-1">
                     <span className="text-slate-500">Họ và tên</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{lastResult.student?.fullName}</span>
+                    <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                      {lastResult.student?.fullName}
+                      {(lastResult.student?.personType === 'CAN_BO' || lastResult.student?.personType === 'GIANG_VIEN_CBNV') && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">Cán bộ</span>
+                      )}
+                    </span>
                   </div>
                   <div className="flex justify-between pt-1.5">
-                    <span className="text-slate-500">MSSV</span>
+                    <span className="text-slate-500">
+                      {(lastResult.student?.personType === 'CAN_BO' || lastResult.student?.personType === 'GIANG_VIEN_CBNV') ? 'Mã cán bộ' : 'MSSV'}
+                    </span>
                     <span className="font-mono font-semibold">{lastResult.student?.studentNo}</span>
                   </div>
                   <div className="flex justify-between pt-1.5">

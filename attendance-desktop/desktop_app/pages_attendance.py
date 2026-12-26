@@ -135,8 +135,8 @@ class BindRfidModal(QDialog):
         al = QVBoxLayout(alert)
         al.setContentsMargins(12, 10, 12, 10)
         al_lbl = QLabel(
-            f"Thẻ NFC <b>{html.escape(uid)}</b> chưa được liên kết với sinh viên nào.<br>"
-            f"Tra cứu sinh viên theo MSSV để kiểm tra trước khi gán thẻ và điểm danh ngay."
+            f"Thẻ NFC <b>{html.escape(uid)}</b> chưa được liên kết với hồ sơ nào.<br>"
+            f"Tra cứu Sinh viên hoặc Cán bộ theo MSSV / Mã CB để kiểm tra trước khi gán thẻ và điểm danh ngay."
         )
         al_lbl.setTextFormat(Qt.TextFormat.RichText)
         al_lbl.setWordWrap(True)
@@ -146,10 +146,10 @@ class BindRfidModal(QDialog):
 
         srow = QHBoxLayout()
         self.in_mssv = QLineEdit()
-        self.in_mssv.setPlaceholderText("Nhập MSSV (VD: 50.01.104.001)...")
+        self.in_mssv.setPlaceholderText("Nhập MSSV hoặc Mã cán bộ (VD: 50.01.104.001, K182)...")
         self.in_mssv.returnPressed.connect(self._on_enter)
         self.in_mssv.textChanged.connect(self._on_mssv_changed)
-        self.btn_lookup = make_btn("Tra cứu SV", "OutlineBtn", self._lookup_student, icon_name="search")
+        self.btn_lookup = make_btn("Tra cứu", "OutlineBtn", self._lookup_student, icon_name="search")
         srow.addWidget(self.in_mssv, 1)
         srow.addWidget(self.btn_lookup)
         lay.addLayout(srow)
@@ -210,8 +210,8 @@ class BindRfidModal(QDialog):
             return
         mssv = self.in_mssv.text().strip()
         cleaned = re.sub(r"[\s.]", "", mssv)
-        if not mssv or mssv in (".", "..") or mssv.lower() in ("filters", "export") or len(cleaned) < 4:
-            show_toast(self, "MSSV không hợp lệ. Vui lòng nhập đúng mã số sinh viên.", "warning")
+        if not mssv or mssv in (".", "..") or mssv.lower() in ("filters", "export") or len(cleaned) < 2:
+            show_toast(self, "Mã không hợp lệ. Vui lòng nhập đúng MSSV hoặc Mã cán bộ.", "warning")
             return
         self._lookup_seq += 1
         seq = self._lookup_seq
@@ -732,32 +732,18 @@ class AttendancePage(QWidget):
         self.rounds_lay.addLayout(self.rounds_box)
         left_col.addWidget(self.rounds_card)
 
-        # 3. Scan Input & Hardware Card
+        # 3. Scan Input & Hardware Card (Unified single input for NFC, QR, MSSV & Staff Code)
         scard, slay = make_card(11)
         slay.setSpacing(8)
-        st = QLabel("Quét điểm danh")
+        st = QLabel("Quét điểm danh (Chung SV & Cán bộ)")
         st.setObjectName("SectionTitle")
         slay.addWidget(st)
 
-        self.mode_tabs = QTabWidget()
-        self.in_nfc = QLineEdit()
-        self.in_nfc.setPlaceholderText("Chạm thẻ ACR1252 hoặc nhập UID...")
-        self.in_nfc.returnPressed.connect(lambda: self._submit_input("nfc", self.in_nfc))
-        self.in_qr = QLineEdit()
-        self.in_qr.setPlaceholderText("Quét mã QR (USB HID / KAW COM)...")
-        self.in_qr.returnPressed.connect(lambda: self._submit_input("qr", self.in_qr))
-        self.in_mssv = QLineEdit()
-        self.in_mssv.setPlaceholderText("Nhập MSSV (VD: 50.01.104.001)...")
-        self.in_mssv.returnPressed.connect(lambda: self._submit_input("student-no", self.in_mssv))
-
-        for widget, title in [(self.in_nfc, "NFC / RFID"), (self.in_qr, "Mã QR"), (self.in_mssv, "MSSV")]:
-            w = QWidget()
-            wl = QVBoxLayout(w)
-            wl.setContentsMargins(0, 6, 0, 2)
-            wl.addWidget(widget)
-            self.mode_tabs.addTab(w, title)
-        self.mode_tabs.currentChanged.connect(self._on_mode_tab_changed)
-        slay.addWidget(self.mode_tabs)
+        self.in_unified = QLineEdit()
+        self.in_unified.setPlaceholderText("Quét thẻ NFC, mã QR hoặc nhập MSSV / Mã CB...")
+        self.in_unified.setMinimumHeight(38)
+        self.in_unified.returnPressed.connect(self._submit_active_tab)
+        slay.addWidget(self.in_unified)
 
         self.btn_submit_scan = make_btn("Xác nhận điểm danh", "PrimaryBtn", self._submit_active_tab, icon_name="check-circle")
         self.btn_submit_scan.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1089,11 +1075,7 @@ class AttendancePage(QWidget):
         return st in ("SINGLE_ROUND", "FREE") or len(rounds) <= 1
 
     def _active_input(self) -> QLineEdit:
-        idx = self.mode_tabs.currentIndex()
-        return self.in_nfc if idx == 0 else (self.in_qr if idx == 1 else self.in_mssv)
-
-    def _on_mode_tab_changed(self, _idx: int) -> None:
-        QTimer.singleShot(0, self._active_input().setFocus)
+        return self.in_unified
 
     def _toggle_sound(self) -> None:
         self.sound_enabled = not self.sound_enabled
@@ -1485,14 +1467,10 @@ class AttendancePage(QWidget):
             self._submit_scan(mode, raw, clear_field=field)
 
     def _submit_active_tab(self) -> None:
-        idx = self.mode_tabs.currentIndex()
-        if idx == 0:
-            self._submit_input("nfc", self.in_nfc)
-        elif idx == 1:
-            self._submit_input("qr", self.in_qr)
-        else:
-            self._submit_input("student-no", self.in_mssv)
-        QTimer.singleShot(0, self._active_input().setFocus)
+        raw = self.in_unified.text().strip()
+        if raw:
+            self._submit_scan("auto", raw, clear_field=self.in_unified)
+        QTimer.singleShot(0, self.in_unified.setFocus)
 
     def _submit_scan(
         self,
@@ -1529,7 +1507,9 @@ class AttendancePage(QWidget):
         }
         if target_round:
             payload["roundId"] = target_round
-        if mode == "nfc":
+        if mode == "auto":
+            payload["input"] = value
+        elif mode == "nfc":
             payload["uid"] = value
         elif mode == "qr":
             payload["qr"] = value
@@ -1555,6 +1535,9 @@ class AttendancePage(QWidget):
             display_msg = att_msg or res.message
 
             stu_name = str(stu.get("fullName") or "").strip()
+            stu_type = str(stu.get("personType") or "").upper()
+            if stu_name and stu_type in ("CAN_BO", "GIANG_VIEN_CBNV"):
+                stu_name = f"{stu_name} [Cán bộ]"
             stu_no = str(stu.get("studentNo") or "").strip()
             stu_dept = str(stu.get("department") or "").strip()
             meta_parts = [p for p in (stu_no, stu_dept, now_str, f"#{scan_num}") if p]

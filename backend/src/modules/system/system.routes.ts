@@ -32,6 +32,8 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
   const [
     totalStudents,
     studentsWithRfid,
+    totalStaff,
+    staffWithRfid,
     rfidRegisteredToday,
     rfidReplacedToday,
     totalScans,
@@ -43,14 +45,18 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
     openRegActivities,
     inProgressActivities,
     pendingApprovals,
+    totalConferences,
+    openConferences,
     onlineDevices,
     recentRfidUpdates,
     recentSessions,
     rfidByDepartmentRaw,
     rfidByCohortRaw,
   ] = await Promise.all([
-    prisma.student.count(),
-    prisma.student.count({ where: { rfid: { not: null } } }),
+    prisma.student.count({ where: { personType: 'SINH_VIEN' } }),
+    prisma.student.count({ where: { personType: 'SINH_VIEN', rfid: { not: null } } }),
+    prisma.student.count({ where: { personType: { in: ['CAN_BO', 'GIANG_VIEN_CBNV'] } } }),
+    prisma.student.count({ where: { personType: { in: ['CAN_BO', 'GIANG_VIEN_CBNV'] }, rfid: { not: null } } }),
     prisma.rfidUpdateLog.count({ where: { updateType: 'AUTO_REGISTER', createdAt: { gte: startOfToday } } }),
     prisma.rfidUpdateLog.count({ where: { updateType: 'AUTO_REPLACE', createdAt: { gte: startOfToday } } }),
     prisma.scanLog.count(),
@@ -62,6 +68,8 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
     prisma.activity.count({ where: { status: 'REGISTRATION_OPEN' } }),
     prisma.activity.count({ where: { status: 'IN_PROGRESS' } }),
     prisma.activityApproval.count({ where: { status: 'PENDING' } }),
+    prisma.conference.count({ where: { status: { not: 'ARCHIVED' } } }),
+    prisma.conference.count({ where: { status: 'OPEN' } }),
     prisma.device.count({ where: { isActive: true, lastSeen: { gte: fiveMinsAgo } } }),
     prisma.rfidUpdateLog.findMany({
       take: 8,
@@ -77,7 +85,7 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
     prisma.$queryRaw<Array<{ department: string | null; total: bigint; with_rfid: bigint }>>`
       SELECT department, COUNT(*) AS total, COUNT(rfid) AS with_rfid
       FROM students
-      WHERE department IS NOT NULL
+      WHERE person_type = 'SINH_VIEN' AND department IS NOT NULL
       GROUP BY department
       ORDER BY total DESC
       LIMIT 10
@@ -85,7 +93,7 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
     prisma.$queryRaw<Array<{ cohort: string | null; total: bigint; with_rfid: bigint }>>`
       SELECT cohort, COUNT(*) AS total, COUNT(rfid) AS with_rfid
       FROM students
-      WHERE cohort IS NOT NULL
+      WHERE person_type = 'SINH_VIEN' AND cohort IS NOT NULL
       GROUP BY cohort
       ORDER BY cohort DESC
       LIMIT 8
@@ -98,6 +106,8 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
       totalStudents,
       studentsWithRfid,
       studentsWithoutRfid: totalStudents - studentsWithRfid,
+      totalStaff,
+      staffWithRfid,
       rfidRegisteredToday,
       rfidReplacedToday,
       totalScans,
@@ -109,6 +119,8 @@ router.get('/dashboard/stats', requireAdmin, requireSuperAdmin, async (req, res)
       openRegActivities,
       inProgressActivities,
       pendingApprovals,
+      totalConferences,
+      openConferences,
       onlineDevices,
     },
     charts: {

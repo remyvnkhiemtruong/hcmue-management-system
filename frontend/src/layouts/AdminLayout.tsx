@@ -24,6 +24,7 @@ import {
   Download,
   Loader2,
   Presentation,
+  Briefcase,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { disconnectSocket } from '../services/socket';
@@ -65,6 +66,12 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'CÁN BỘ',
+    items: [
+      { label: 'Danh sách cán bộ', path: '/admin/staff', icon: Briefcase, superAdminOnly: true },
+    ],
+  },
+  {
     label: 'ĐIỂM DANH',
     items: [
       { label: 'Buổi điểm danh', path: '#sessions', icon: CalendarCheck, action: 'OPEN_SESSION_MODAL', requiredPerms: ['canManageAttendance'] },
@@ -98,7 +105,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const SUPER_ONLY_PATHS = ['/admin/devices', '/admin/logs', '/admin/accounts', '/admin/settings', '/admin/import'];
+const SUPER_ONLY_PATHS = ['/admin/staff', '/admin/devices', '/admin/logs', '/admin/accounts', '/admin/settings', '/admin/import'];
 
 const PERM_GUARDS: Array<{ prefix: string; perms: string[] }> = [
   { prefix: '/admin/students', perms: ['canManageAttendance', 'canManageVolunteer'] },

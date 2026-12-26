@@ -5,9 +5,9 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSessionSecret, studentSelfPermissions, STUDENT_PERMISSION_KEYS, requireAccount, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
+import { getSessionSecret, isStaffPersonType, studentSelfPermissions, STAFF_PERSON_TYPES, STUDENT_PERMISSION_KEYS, requireAccount, requireAdmin, requireSuperAdmin, SESSION_COOKIE_NAME, signAdminToken } from '../../middleware/auth.middleware';
 import { recordAuditLog } from '../../services/audit.service';
-import { normalizeStudentNo } from '../../utils/normalize';
+import { normalizeStudentNo, normalizeVietnamese } from '../../utils/normalize';
 import { parsePagination } from '../../utils/pagination';
 
 const router = Router();
@@ -88,38 +88,44 @@ router.post('/login', async (req, res) => {
     return;
   }
 
-  // 2. Fallback: Check all Students (username = MSSV, default password = username)
+  // 2. Fallback: Check all Students & Staff (username = MSSV / Mã CB / staffUsername, default password = username)
   const normMssv = normalizeStudentNo(trimmedUser);
-  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
+  let student = await prisma.student.findUnique({ where: { studentNoNormalized: normMssv } });
+  if (!student) {
+    const lowerUser = trimmedUser.toLowerCase();
+    const byStaffUsername = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM students
+      WHERE person_type IN ('CAN_BO', 'GIANG_VIEN_CBNV')
+        AND LOWER(permissions->>'staffUsername') = ${lowerUser}
+      LIMIT 1
+    `;
+    if (byStaffUsername.length > 0) {
+      student = await prisma.student.findUnique({ where: { id: byStaffUsername[0].id } });
+    }
+  }
   if (student) {
-    if ((student.permissions as Record<string, boolean> | null)?.isLocked) {
-      res.status(403).json({ success: false, message: 'Tài khoản sinh viên đang bị khóa. Vui lòng liên hệ quản trị viên.' });
+    const rawPerms = (student.permissions as Record<string, unknown> | null) || {};
+    if (rawPerms.isLocked === true) {
+      res.status(403).json({ success: false, message: 'Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.' });
       return;
     }
     const rawPw = password.trim();
+    const staffAccount = isStaffPersonType(student.personType);
+    const staffUname =
+      staffAccount && typeof rawPerms.staffUsername === 'string' ? rawPerms.staffUsername.trim().toLowerCase() : '';
     const valid = student.passwordHash
       ? await bcrypt.compare(rawPw, student.passwordHash)
-      : rawPw === student.studentNoNormalized || rawPw === student.studentNo;
+      : rawPw === student.studentNoNormalized ||
+        rawPw === student.studentNo ||
+        (Boolean(staffUname) && rawPw.toLowerCase() === staffUname);
 
     if (!valid) {
       res.status(401).json({ success: false, message: 'Tên đăng nhập hoặc mật khẩu không đúng' });
       return;
     }
 
-    const token = jwt.sign(
-      { sub: student.id, studentNo: student.studentNo, role: 'STUDENT' },
-      getSessionSecret(),
-      { algorithm: 'HS256', expiresIn: '24h' }
-    );
-    const delegatedToken = signAdminToken({ id: student.id, username: student.studentNo, role: 'DELEGATED_STUDENT' });
+    const delegatedToken = signAdminToken({ id: student.id, username: staffUname || student.studentNo, role: 'DELEGATED_STUDENT' });
     res.cookie(SESSION_COOKIE_NAME, delegatedToken, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000,
-      path: '/',
-    });
-    res.cookie(STUDENT_COOKIE_NAME, token, {
       httpOnly: true,
       secure: isProd,
       sameSite: 'lax',
@@ -128,6 +134,49 @@ router.post('/login', async (req, res) => {
     });
 
     const safeStPerms = studentSelfPermissions(student.permissions);
+
+    if (staffAccount) {
+      res.clearCookie(STUDENT_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/' });
+      const redirectTo =
+        safeStPerms.canManageAttendance
+          ? '/admin/conferences'
+          : safeStPerms.canManageVolunteer || safeStPerms.canCreateActivity
+          ? '/admin/activities'
+          : safeStPerms.canBookRoom
+          ? '/admin/rooms'
+          : '/admin/tools';
+      res.json({
+        success: true,
+        accountType: 'STAFF',
+        role: 'CAN_BO',
+        redirectTo,
+        admin: {
+          id: student.id,
+          username: staffUname || student.studentNo,
+          role: 'CAN_BO',
+          permissions: safeStPerms,
+          department: student.department,
+          position: student.position,
+          fullName: student.fullName,
+          mustChangePassword: !student.passwordHash,
+        },
+      });
+      return;
+    }
+
+    const token = jwt.sign(
+      { sub: student.id, studentNo: student.studentNo, role: 'STUDENT' },
+      getSessionSecret(),
+      { algorithm: 'HS256', expiresIn: '24h' }
+    );
+    res.cookie(STUDENT_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'lax',
+      maxAge: 24 * 60 * 60 * 1000,
+      path: '/',
+    });
+
     const redirectTo = safeStPerms.canManageVolunteer || safeStPerms.canCreateActivity ? '/admin/activities' : '/admin/portal';
     res.json({
       success: true,
@@ -185,7 +234,7 @@ const updateStudentProfileSchema = z.object({
 });
 
 router.patch('/profile', requireAccount, async (req, res) => {
-  if (req.admin!.isDelegatedStudent) {
+  if (req.admin!.isDelegatedStudent || req.admin!.isStudentTableAccount) {
     const parsedStudent = updateStudentProfileSchema.safeParse(req.body);
     if (!parsedStudent.success) {
       res.status(400).json({ success: false, message: parsedStudent.error.errors[0]?.message || 'Số điện thoại không hợp lệ' });
@@ -199,21 +248,25 @@ router.patch('/profile', requireAccount, async (req, res) => {
       },
       select: {
         id: true,
+        personType: true,
         studentNo: true,
         studentNoNormalized: true,
         fullName: true,
         position: true,
         department: true,
+        email: true,
         phone: true,
         permissions: true,
         passwordHash: true,
       },
     });
     const safeProfilePerms = studentSelfPermissions(updatedStudent.permissions);
+    const isStaff = isStaffPersonType(updatedStudent.personType);
+    const rawPerms = (updatedStudent.permissions as Record<string, unknown> | null) || {};
     await recordAuditLog({
       adminId: req.admin!.id,
       action: 'STUDENT_PROFILE_UPDATE',
-      targetType: 'STUDENT',
+      targetType: isStaff ? 'STAFF' : 'STUDENT',
       targetId: updatedStudent.id,
       newValue: { phone: updatedStudent.phone },
     });
@@ -222,17 +275,18 @@ router.patch('/profile', requireAccount, async (req, res) => {
       message: 'Đã cập nhật thông tin tài khoản',
       admin: {
         id: updatedStudent.id,
-        username: updatedStudent.studentNo,
-        role: 'SINH_VIEN',
+        username: isStaff && typeof rawPerms.staffUsername === 'string' && rawPerms.staffUsername ? rawPerms.staffUsername : updatedStudent.studentNo,
+        role: isStaff ? 'CAN_BO' : 'SINH_VIEN',
         permissions: safeProfilePerms,
         fullName: updatedStudent.fullName,
         staffCode: updatedStudent.studentNo,
         position: updatedStudent.position,
         department: updatedStudent.department,
-        email: `${updatedStudent.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
+        email: isStaff ? updatedStudent.email || null : updatedStudent.email || `${updatedStudent.studentNoNormalized.toLowerCase()}@student.hcmue.edu.vn`,
         phone: updatedStudent.phone,
         mustChangePassword: !updatedStudent.passwordHash,
-        isDelegatedStudent: true,
+        isDelegatedStudent: !isStaff,
+        isStudentTableAccount: true,
       },
     });
     return;
@@ -288,10 +342,10 @@ router.post('/change-password', requireAccount, async (req, res) => {
     return;
   }
 
-  if (req.admin!.isDelegatedStudent) {
+  if (req.admin!.isDelegatedStudent || req.admin!.isStudentTableAccount) {
     const student = await prisma.student.findUnique({ where: { id: req.admin!.id } });
     if (!student) {
-      res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+      res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' });
       return;
     }
     const curPw = parsed.data.currentPassword.trim();
@@ -300,15 +354,23 @@ router.post('/change-password', requireAccount, async (req, res) => {
       res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 8 ký tự' });
       return;
     }
+    const staffUname = String((student.permissions as Record<string, unknown> | null)?.staffUsername || '').toLowerCase();
     const valid = student.passwordHash
       ? await bcrypt.compare(curPw, student.passwordHash)
-      : curPw === student.studentNoNormalized || curPw === student.studentNo;
+      : curPw === student.studentNoNormalized ||
+        curPw === student.studentNo ||
+        (Boolean(staffUname) && curPw.toLowerCase() === staffUname);
     if (!valid) {
       res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng' });
       return;
     }
-    if (newPw === curPw || newPw === student.studentNo || newPw === student.studentNoNormalized) {
-      res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại và MSSV' });
+    if (
+      newPw === curPw ||
+      newPw === student.studentNo ||
+      newPw === student.studentNoNormalized ||
+      (Boolean(staffUname) && newPw.toLowerCase() === staffUname)
+    ) {
+      res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại và tên đăng nhập' });
       return;
     }
     const newHash = await bcrypt.hash(newPw, 12);
@@ -515,14 +577,31 @@ router.delete('/admins/:id', requireAdmin, requireSuperAdmin, async (req, res) =
 router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, { page: 1, limit: 25, maxLimit: 100 });
   const search = String(req.query.search || '').trim();
-  const personType = 'SINH_VIEN';
+  const reqType = String(req.query.personType || 'SINH_VIEN').toUpperCase();
+  const isStaff = reqType === 'CAN_BO' || reqType === 'GIANG_VIEN_CBNV';
 
-  const where: any = { personType };
+  const where: any = isStaff
+    ? { personType: { in: [...STAFF_PERSON_TYPES] } }
+    : { personType: 'SINH_VIEN' };
   if (search) {
+    const normName = normalizeVietnamese(search);
+    const normCode = normalizeStudentNo(search);
+    const staffUnameMatches = isStaff
+      ? await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM students
+          WHERE person_type IN ('CAN_BO', 'GIANG_VIEN_CBNV')
+            AND LOWER(COALESCE(permissions->>'staffUsername', '')) LIKE ${`%${search.toLowerCase()}%`}
+          LIMIT 200
+        `
+      : [];
     where.OR = [
       { studentNo: { contains: search, mode: 'insensitive' as const } },
+      ...(normCode ? [{ studentNoNormalized: { contains: normCode } }] : []),
       { fullName: { contains: search, mode: 'insensitive' as const } },
+      ...(normName ? [{ fullNameNormalized: { contains: normName } }] : []),
       { department: { contains: search, mode: 'insensitive' as const } },
+      { position: { contains: search, mode: 'insensitive' as const } },
+      ...(staffUnameMatches.length > 0 ? [{ id: { in: staffUnameMatches.map((r) => r.id) } }] : []),
     ];
   }
 
@@ -535,6 +614,7 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
       orderBy: [{ stt: 'asc' }, { studentNo: 'asc' }],
       select: {
         id: true,
+        personType: true,
         studentNo: true,
         fullName: true,
         department: true,
@@ -553,7 +633,8 @@ router.get('/student-accounts', requireAdmin, requireSuperAdmin, async (req, res
       const perms = (s.permissions as Record<string, unknown> | null) || {};
       return {
         id: s.id,
-        username: s.studentNo,
+        personType: s.personType,
+        username: isStaff && typeof perms.staffUsername === 'string' && perms.staffUsername ? perms.staffUsername : s.studentNo,
         staffCode: s.studentNo,
         fullName: s.fullName,
         department: s.department,
@@ -573,12 +654,12 @@ router.patch('/student-accounts/:id/permissions', requireAdmin, requireSuperAdmi
   const id = String(req.params.id);
   const existing = await prisma.student.findUnique({ where: { id }, select: { permissions: true } });
   if (!existing) {
-    res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sinh viên' });
+    res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' });
     return;
   }
   const input = z.record(z.enum(STUDENT_PERMISSION_KEYS), z.boolean()).safeParse(req.body?.permissions);
   if (!input.success) {
-    res.status(400).json({ success: false, message: 'Có quyền không hợp lệ cho tài khoản sinh viên' });
+    res.status(400).json({ success: false, message: 'Có quyền không hợp lệ' });
     return;
   }
   const existingPerms = (
@@ -586,6 +667,9 @@ router.patch('/student-accounts/:id/permissions', requireAdmin, requireSuperAdmi
   ) as Record<string, Prisma.InputJsonValue>;
   const mergedPermissions: Record<string, Prisma.InputJsonValue> = {
     ...(existingPerms.isLocked === true ? { isLocked: true } : {}),
+    ...(typeof existingPerms.staffUsername === 'string' && existingPerms.staffUsername
+      ? { staffUsername: existingPerms.staffUsername }
+      : {}),
     ...studentSelfPermissions(input.data),
   };
   const updated = await prisma.student.update({

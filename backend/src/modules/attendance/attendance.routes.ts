@@ -256,7 +256,7 @@ router.get('/sessions/:id/records', requireScopedAccountOrDevice, requirePermiss
       take: limit,
       orderBy: { attendanceTime: 'desc' },
       include: {
-        student: { select: { id: true, studentNo: true, fullName: true, department: true, cohort: true } },
+        student: { select: { id: true, studentNo: true, fullName: true, personType: true, position: true, department: true, cohort: true } },
         round: { select: { id: true, roundNumber: true, roundName: true } },
       },
     }),
@@ -306,7 +306,7 @@ router.get('/sessions/:id/summary', requireScopedAccountOrDevice, requirePermiss
     where: { sessionId, status: { not: 'CANCELLED' } },
     orderBy: { attendanceTime: 'asc' },
     include: {
-      student: { select: { id: true, studentNo: true, fullName: true, department: true, cohort: true } },
+      student: { select: { id: true, studentNo: true, fullName: true, personType: true, position: true, department: true, cohort: true } },
       round: { select: { id: true, roundNumber: true, roundName: true, roundType: true } },
     },
   });
@@ -339,6 +339,8 @@ router.get('/sessions/:id/summary', requireScopedAccountOrDevice, requirePermiss
       studentId: string;
       studentNo: string;
       fullName: string;
+      personType: string;
+      position: string | null;
       department: string | null;
       cohort: string | null;
       checkInRecordId: string | null;
@@ -359,6 +361,8 @@ router.get('/sessions/:id/summary', requireScopedAccountOrDevice, requirePermiss
         studentId: rec.studentId,
         studentNo: rec.student.studentNo,
         fullName: rec.student.fullName,
+        personType: rec.student.personType,
+        position: rec.student.position,
         department: rec.student.department,
         cohort: rec.student.cohort,
         checkInRecordId: null,

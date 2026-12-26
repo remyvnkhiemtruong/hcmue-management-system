@@ -11,7 +11,6 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import NfcHardwareBar from '../components/NfcHardwareBar';
-import { looksLikeQrPayload } from '../services/nfcHardware';
 import { api, ApiError } from '../services/api';
 import { playBeep, formatDateTimeVN } from '../utils/format';
 import { toast } from 'sonner';
@@ -25,7 +24,6 @@ export default function MobileScanPage() {
   const [forbiddenMessage, setForbiddenMessage] = useState<string | null>(null);
   const [pairCode, setPairCode] = useState('');
 
-  const [mode, setMode] = useState<'NFC' | 'QR' | 'MANUAL'>('MANUAL');
   const [manualInput, setManualInput] = useState('');
   const [soundOn, setSoundOn] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -94,7 +92,7 @@ export default function MobileScanPage() {
     }
   };
 
-  const submitScan = async (scanMode: 'NFC' | 'QR' | 'MANUAL', val: string) => {
+  const submitScan = async (scanMode: 'AUTO' | 'NFC' | 'QR' | 'MANUAL', val: string) => {
     const trimmed = val.trim();
     if (!trimmed) return;
     const now = Date.now();
@@ -103,8 +101,15 @@ export default function MobileScanPage() {
 
     setScanning(true);
     try {
-      const endpoint = scanMode === 'NFC' ? '/scan/nfc' : scanMode === 'QR' ? '/scan/qr' : '/scan/student-no';
-      const key = scanMode === 'NFC' ? 'uid' : scanMode === 'QR' ? 'qr' : 'studentNo';
+      const endpoint =
+        scanMode === 'AUTO'
+          ? '/scan/auto'
+          : scanMode === 'NFC'
+          ? '/scan/nfc'
+          : scanMode === 'QR'
+          ? '/scan/qr'
+          : '/scan/student-no';
+      const key = scanMode === 'AUTO' ? 'input' : scanMode === 'NFC' ? 'uid' : scanMode === 'QR' ? 'qr' : 'studentNo';
       const res = await api.post(endpoint, {
         [key]: trimmed,
         sessionId: sessionId || undefined,
@@ -230,32 +235,22 @@ export default function MobileScanPage() {
               sessionId={sessionId}
               roundId={roundId}
               onUid={(uid) => submitScan('NFC', uid)}
-              onQr={(qr) => submitScan('QR', qr)}
+              onQr={(qr) => submitScan('AUTO', qr)}
             />
 
-            {/* Quick Manual Input */}
+            {/* Unified Single Input (NFC / QR / MSSV) */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const effectiveMode = mode !== 'QR' && looksLikeQrPayload(manualInput) ? 'QR' : mode;
-                submitScan(effectiveMode, manualInput);
+                submitScan('AUTO', manualInput);
               }}
               className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 shadow-xs border border-slate-200 dark:border-slate-800 flex gap-2"
             >
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value as any)}
-                className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-bold"
-              >
-                <option value="MANUAL">MSSV</option>
-                <option value="NFC">UID</option>
-                <option value="QR">QR</option>
-              </select>
               <input
                 type="text"
                 value={manualInput}
                 onChange={(e) => setManualInput(e.target.value)}
-                placeholder="Nhập MSSV / UID..."
+                placeholder="Quét thẻ NFC, mã QR hoặc nhập MSSV..."
                 className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
               />
               <button

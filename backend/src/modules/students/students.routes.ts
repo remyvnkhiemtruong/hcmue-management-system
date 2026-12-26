@@ -4,7 +4,16 @@ import path from 'path';
 import { Prisma, RfidUpdateType } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../utils/prisma';
-import { getSignedInStudent, requireAdmin, requirePermission, SESSION_COOKIE_NAME, verifyAdminToken } from '../../middleware/auth.middleware';
+import {
+  getSignedInStudent,
+  isStaffPersonType,
+  requireAdmin,
+  requirePermission,
+  requireSuperAdmin,
+  SESSION_COOKIE_NAME,
+  STAFF_PERSON_TYPES,
+  verifyAdminToken,
+} from '../../middleware/auth.middleware';
 import {
   isValidRfidUid,
   normalizeRfidUid,
@@ -43,9 +52,9 @@ router.get('/photo/:studentNo', async (req, res) => {
 
   const student = await prisma.student.findUnique({
     where: { studentNoNormalized: normalized },
-    select: { cardNumber: true, studentNoNormalized: true },
+    select: { personType: true, cardNumber: true, studentNoNormalized: true },
   });
-  if (!student) {
+  if (!student || isStaffPersonType(student.personType)) {
     res.status(404).end();
     return;
   }
@@ -73,11 +82,19 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
   const search = String(req.query.search || '').trim();
   const department = String(req.query.department || '').trim();
   const cohort = String(req.query.cohort || '').trim();
+  const position = String(req.query.position || '').trim();
   const gender = String(req.query.gender || '').trim();
   const ethnicity = String(req.query.ethnicity || '').trim();
   const hasRfid = String(req.query.hasRfid || '').trim();
+  const reqPersonType = String(req.query.personType || 'SINH_VIEN').trim().toUpperCase();
+  const isStaffQuery = reqPersonType === 'CAN_BO' || reqPersonType === 'GIANG_VIEN_CBNV' || reqPersonType === 'STAFF';
   const sortBy = String(req.query.sortBy || 'stt');
   const sortOrder = String(req.query.sortOrder || 'asc') === 'desc' ? 'desc' : 'asc';
+
+  if (isStaffQuery && (req.admin!.isDelegatedStudent || req.admin!.role.toUpperCase() === 'SINH_VIEN')) {
+    res.status(403).json({ success: false, message: 'Không có quyền xem danh sách cán bộ' });
+    return;
+  }
 
   const where: Prisma.StudentWhereInput = {};
   if (search) {
@@ -88,18 +105,26 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
       { studentNo: { contains: search, mode: 'insensitive' } },
       ...(normMssv ? [{ studentNoNormalized: { contains: normMssv } }] : []),
       ...(normName ? [{ fullNameNormalized: { contains: normName } }] : []),
-      { cccd: { contains: search, mode: 'insensitive' } },
-      { phone: { contains: search, mode: 'insensitive' } },
+      { department: { contains: search, mode: 'insensitive' } },
+      { position: { contains: search, mode: 'insensitive' } },
+      ...(!isStaffQuery
+        ? [
+            { email: { contains: search, mode: 'insensitive' as const } },
+            { cccd: { contains: search, mode: 'insensitive' as const } },
+            { phone: { contains: search, mode: 'insensitive' as const } },
+          ]
+        : []),
       ...(normRfid ? [{ rfid: { contains: normRfid } }] : []),
     ];
   }
   if (department) where.department = department;
-  if (cohort) where.cohort = cohort;
+  if (cohort && !isStaffQuery) where.cohort = cohort;
+  if (position) where.position = position;
   if (gender) where.gender = gender;
   if (ethnicity) where.ethnicity = ethnicity;
   if (hasRfid === 'true') where.rfid = { not: null };
   if (hasRfid === 'false') where.rfid = null;
-  where.personType = 'SINH_VIEN';
+  where.personType = isStaffQuery ? { in: [...STAFF_PERSON_TYPES] } : 'SINH_VIEN';
 
   const allowedSort: Record<string, Prisma.StudentOrderByWithRelationInput> = {
     stt: { stt: sortOrder },
@@ -107,6 +132,7 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
     fullName: { fullName: sortOrder },
     department: { department: sortOrder },
     cohort: { cohort: sortOrder },
+    position: { position: sortOrder },
     rfidUpdatedAt: { rfidUpdatedAt: sortOrder },
   };
 
@@ -116,7 +142,7 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
       where,
       skip,
       take: limit,
-      orderBy: allowedSort[sortBy] || { stt: 'asc' },
+      orderBy: [allowedSort[sortBy] || { stt: 'asc' }, { studentNo: 'asc' }],
       include: {
         volunteerRecords: {
           where: { status: 'APPROVED' },
@@ -128,18 +154,25 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
 
   const data = students.map((s) => {
     const totalVolunteerDays = s.volunteerRecords.reduce((acc, r) => acc + Number(r.volunteerDays), 0);
+    const staffRow = isStaffPersonType(s.personType);
     return {
       id: s.id,
       stt: s.stt,
+      personType: s.personType,
       studentNo: s.studentNo,
       fullName: s.fullName,
       department: s.department,
+      position: s.position,
       cohort: s.cohort,
-      dob: s.dob,
+      dob: staffRow ? null : s.dob,
       gender: s.gender,
       ethnicity: s.ethnicity,
-      cccd: s.cccd,
-      phone: s.phone,
+      cccd: staffRow ? null : s.cccd,
+      email: staffRow ? null : s.email,
+      phone: staffRow ? null : s.phone,
+      birthplace: s.birthplace,
+      address: s.address,
+      serviceRegistration: s.serviceRegistration,
       rfid: s.rfid,
       qrBarcode: s.qrBarcode,
       cardNumber: s.cardNumber,
@@ -157,7 +190,8 @@ router.get('/', requireAdmin, requirePermission('canManageAttendance', 'canManag
 });
 
 const createStudentSchema = z.object({
-  studentNo: z.string().min(2, 'Vui lòng nhập MSSV').max(40),
+  personType: z.enum(['SINH_VIEN', 'CAN_BO', 'GIANG_VIEN_CBNV']).optional(),
+  studentNo: z.string().min(2, 'Vui lòng nhập MSSV / Mã cán bộ').max(40),
   fullName: z.string().min(1, 'Vui lòng nhập họ và tên').max(150),
   department: z.string().nullable().optional(),
   position: z.string().nullable().optional(),
@@ -166,7 +200,11 @@ const createStudentSchema = z.object({
   gender: z.string().nullable().optional(),
   ethnicity: z.string().nullable().optional(),
   cccd: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
+  birthplace: z.string().nullable().optional(),
+  address: z.string().nullable().optional(),
+  serviceRegistration: z.string().nullable().optional(),
   rfid: z.string().nullable().optional(),
 });
 
@@ -178,6 +216,12 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
   }
 
   const d = parsed.data;
+  const targetPersonType = d.personType && isStaffPersonType(d.personType) ? 'CAN_BO' : 'SINH_VIEN';
+  if (targetPersonType === 'CAN_BO' && (req.admin!.isDelegatedStudent || req.admin!.role.toUpperCase() === 'SINH_VIEN')) {
+    res.status(403).json({ success: false, message: 'Không có quyền thêm hồ sơ cán bộ' });
+    return;
+  }
+
   const studentNo = d.studentNo.trim();
   const normMssv = normalizeStudentNo(studentNo);
 
@@ -201,7 +245,8 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
     }
   }
 
-  const dobParsed = parseDobToVN(d.dob);
+  const isTargetStaff = targetPersonType === 'CAN_BO';
+  const dobParsed = isTargetStaff ? { ok: true as const, value: null } : parseDobToVN(d.dob);
   if (!dobParsed.ok) {
     res.status(400).json({ success: false, message: 'Ngày sinh không hợp lệ (định dạng chuẩn dd/MM/yyyy)' });
     return;
@@ -209,17 +254,23 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
 
   const created = await prisma.student.create({
     data: {
+      personType: targetPersonType,
       studentNo,
       studentNoNormalized: normMssv,
-      fullName: d.fullName.trim(),
+      fullName: d.fullName.trim().normalize('NFC'),
       fullNameNormalized: normalizeVietnamese(d.fullName),
       department: d.department?.trim() || null,
-      cohort: d.cohort?.trim() || null,
-      dob: dobParsed.value,
+      position: d.position?.trim() || null,
+      cohort: isTargetStaff ? null : d.cohort?.trim() || null,
+      dob: isTargetStaff ? null : dobParsed.value,
       gender: d.gender?.trim() || null,
       ethnicity: d.ethnicity?.trim() || null,
-      cccd: d.cccd?.trim() || null,
-      phone: d.phone?.trim() || null,
+      cccd: isTargetStaff ? null : d.cccd?.trim() || null,
+      email: isTargetStaff ? null : d.email?.trim() || null,
+      phone: isTargetStaff ? null : d.phone?.trim() || null,
+      birthplace: d.birthplace?.trim() || null,
+      address: d.address?.trim() || null,
+      serviceRegistration: d.serviceRegistration?.trim() || null,
       rfid,
       ...(rfid ? { rfidUpdatedAt: new Date() } : {}),
     },
@@ -233,10 +284,17 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
 
   await recordAuditLog({
     adminId: req.admin!.id,
-    action: 'STUDENT_CREATE',
-    targetType: 'STUDENT',
+    action: targetPersonType === 'CAN_BO' ? 'STAFF_CREATE' : 'STUDENT_CREATE',
+    targetType: targetPersonType === 'CAN_BO' ? 'STAFF' : 'STUDENT',
     targetId: created.id,
-    newValue: { studentNo: created.studentNo, fullName: created.fullName, department: created.department, cohort: created.cohort },
+    newValue: {
+      personType: created.personType,
+      studentNo: created.studentNo,
+      fullName: created.fullName,
+      department: created.department,
+      position: created.position,
+      cohort: created.cohort,
+    },
   });
 
   const { passwordHash: _passwordHash, ...safeCreated } = created;
@@ -244,8 +302,16 @@ router.post('/', requireAdmin, requirePermission('canManageAttendance'), async (
 });
 
 router.get('/filters', requireAdmin, requirePermission('canManageVolunteer', 'canManageAttendance'), async (req, res) => {
-  const baseWhere = { personType: 'SINH_VIEN' as const };
-  const [departments, cohorts, genders, ethnicities] = await Promise.all([
+  const reqType = String(req.query.personType || 'SINH_VIEN').trim().toUpperCase();
+  const isStaffQuery = reqType === 'CAN_BO' || reqType === 'GIANG_VIEN_CBNV' || reqType === 'STAFF';
+  if (isStaffQuery && (req.admin!.isDelegatedStudent || req.admin!.role.toUpperCase() === 'SINH_VIEN')) {
+    res.status(403).json({ success: false, message: 'Không có quyền xem danh mục cán bộ' });
+    return;
+  }
+  const baseWhere: Prisma.StudentWhereInput = isStaffQuery
+    ? { personType: { in: [...STAFF_PERSON_TYPES] } }
+    : { personType: 'SINH_VIEN' };
+  const [departments, cohorts, positions, genders, ethnicities] = await Promise.all([
     prisma.student.findMany({
       where: { ...baseWhere, department: { not: null } },
       distinct: ['department'],
@@ -257,6 +323,12 @@ router.get('/filters', requireAdmin, requirePermission('canManageVolunteer', 'ca
       distinct: ['cohort'],
       select: { cohort: true },
       orderBy: { cohort: 'asc' },
+    }),
+    prisma.student.findMany({
+      where: { ...baseWhere, position: { not: null } },
+      distinct: ['position'],
+      select: { position: true },
+      orderBy: { position: 'asc' },
     }),
     prisma.student.findMany({
       where: { ...baseWhere, gender: { not: null } },
@@ -275,6 +347,7 @@ router.get('/filters', requireAdmin, requirePermission('canManageVolunteer', 'ca
     success: true,
     departments: departments.map((d) => d.department).filter(Boolean),
     cohorts: cohorts.map((c) => c.cohort).filter(Boolean),
+    positions: positions.map((p) => p.position).filter(Boolean),
     genders: genders.map((g) => g.gender).filter(Boolean),
     ethnicities: ethnicities.map((e) => e.ethnicity).filter(Boolean),
   });
@@ -291,13 +364,19 @@ router.get('/:studentNo', requireAdmin, requirePermission('canManageAttendance',
           attendanceRecords: true,
           registrations: true,
           volunteerRecords: true,
+          conferenceParticipants: true,
         },
       },
     },
   });
 
   if (!student) {
-    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ' });
+    return;
+  }
+
+  if (isStaffPersonType(student.personType) && (req.admin!.isDelegatedStudent || req.admin!.role.toUpperCase() === 'SINH_VIEN')) {
+    res.status(403).json({ success: false, message: 'Không có quyền xem hồ sơ cán bộ' });
     return;
   }
 
@@ -312,10 +391,12 @@ router.get('/:studentNo', requireAdmin, requirePermission('canManageAttendance',
   ]);
 
   const { passwordHash: _passwordHash, ...safeStudent } = student;
+  const staffRow = isStaffPersonType(student.personType);
   res.json({
     success: true,
     data: {
       ...safeStudent,
+      ...(staffRow ? { dob: null, cccd: null, phone: null, email: null } : {}),
       totalVolunteerDays: Number(volunteerSum._sum.volunteerDays || 0),
       pendingApprovals,
     },
@@ -331,7 +412,11 @@ const updateStudentSchema = z.object({
   gender: z.string().nullable().optional(),
   ethnicity: z.string().nullable().optional(),
   cccd: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
+  birthplace: z.string().nullable().optional(),
+  address: z.string().nullable().optional(),
+  serviceRegistration: z.string().nullable().optional(),
   qrBarcode: z.string().nullable().optional(),
 });
 
@@ -342,8 +427,20 @@ router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance
     return;
   }
 
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ' });
+    return;
+  }
+  const staffRow = isStaffPersonType(student.personType);
+  if (staffRow && (req.admin!.isDelegatedStudent || req.admin!.role.toUpperCase() === 'SINH_VIEN')) {
+    res.status(403).json({ success: false, message: 'Không có quyền chỉnh sửa hồ sơ cán bộ' });
+    return;
+  }
+
   let normalizedDob: string | null | undefined = undefined;
-  if (parsed.data.dob !== undefined) {
+  if (!staffRow && parsed.data.dob !== undefined) {
     const dobParsed = parseDobToVN(parsed.data.dob);
     if (!dobParsed.ok) {
       res.status(400).json({ success: false, message: 'Ngày sinh không hợp lệ (định dạng chuẩn dd/MM/yyyy)' });
@@ -352,41 +449,57 @@ router.patch('/:studentNo', requireAdmin, requirePermission('canManageAttendance
     normalizedDob = dobParsed.value;
   }
 
-  const normalized = normalizeStudentNo(String(req.params.studentNo));
-  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
-  if (!student) {
-    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
-    return;
-  }
-
   const updated = await prisma.student.update({
     where: { id: student.id },
     data: {
       ...(parsed.data.fullName
-        ? { fullName: parsed.data.fullName.trim(), fullNameNormalized: normalizeVietnamese(parsed.data.fullName) }
+        ? { fullName: parsed.data.fullName.trim().normalize('NFC'), fullNameNormalized: normalizeVietnamese(parsed.data.fullName) }
         : {}),
       ...(parsed.data.department !== undefined ? { department: parsed.data.department?.trim() || null } : {}),
       ...(parsed.data.position !== undefined ? { position: parsed.data.position?.trim() || null } : {}),
-      ...(parsed.data.cohort !== undefined ? { cohort: parsed.data.cohort } : {}),
-      ...(normalizedDob !== undefined ? { dob: normalizedDob } : {}),
+      ...(parsed.data.cohort !== undefined ? { cohort: staffRow ? null : parsed.data.cohort } : {}),
+      ...(staffRow ? { dob: null, cccd: null, email: null, phone: null } : {}),
+      ...(!staffRow && normalizedDob !== undefined ? { dob: normalizedDob } : {}),
       ...(parsed.data.gender !== undefined ? { gender: parsed.data.gender?.trim() || null } : {}),
       ...(parsed.data.ethnicity !== undefined ? { ethnicity: parsed.data.ethnicity?.trim() || null } : {}),
-      ...(parsed.data.cccd !== undefined ? { cccd: parsed.data.cccd?.trim() || null } : {}),
-      ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone?.trim() || null } : {}),
+      ...(!staffRow && parsed.data.cccd !== undefined ? { cccd: parsed.data.cccd?.trim() || null } : {}),
+      ...(!staffRow && parsed.data.email !== undefined ? { email: parsed.data.email?.trim() || null } : {}),
+      ...(!staffRow && parsed.data.phone !== undefined ? { phone: parsed.data.phone?.trim() || null } : {}),
+      ...(parsed.data.birthplace !== undefined ? { birthplace: parsed.data.birthplace?.trim() || null } : {}),
+      ...(parsed.data.address !== undefined ? { address: parsed.data.address?.trim() || null } : {}),
+      ...(parsed.data.serviceRegistration !== undefined ? { serviceRegistration: parsed.data.serviceRegistration?.trim() || null } : {}),
     },
   });
 
   await recordAuditLog({
     adminId: req.admin!.id,
-    action: 'STUDENT_UPDATE',
-    targetType: 'STUDENT',
+    action: isStaffPersonType(student.personType) ? 'STAFF_UPDATE' : 'STUDENT_UPDATE',
+    targetType: isStaffPersonType(student.personType) ? 'STAFF' : 'STUDENT',
     targetId: student.id,
-    oldValue: { fullName: student.fullName, department: student.department, cohort: student.cohort },
+    oldValue: { fullName: student.fullName, department: student.department, position: student.position, cohort: student.cohort },
     newValue: parsed.data,
   });
 
   const { passwordHash: _passwordHash, ...safeUpdated } = updated;
   res.json({ success: true, data: safeUpdated });
+});
+
+router.delete('/:studentNo', requireAdmin, requireSuperAdmin, async (req, res) => {
+  const normalized = normalizeStudentNo(String(req.params.studentNo));
+  const student = await prisma.student.findUnique({ where: { studentNoNormalized: normalized } });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ' });
+    return;
+  }
+  await prisma.student.delete({ where: { id: student.id } });
+  await recordAuditLog({
+    adminId: req.admin!.id,
+    action: isStaffPersonType(student.personType) ? 'STAFF_DELETE' : 'STUDENT_DELETE',
+    targetType: isStaffPersonType(student.personType) ? 'STAFF' : 'STUDENT',
+    targetId: student.id,
+    oldValue: { studentNo: student.studentNo, fullName: student.fullName, personType: student.personType },
+  });
+  res.json({ success: true, message: 'Đã xóa hồ sơ' });
 });
 
 router.patch('/:studentNo/rfid', requireAdmin, requirePermission('canManageAttendance'), async (req, res) => {
@@ -540,7 +653,7 @@ router.get('/:studentNo/rfid-history', requireAdmin, requirePermission('canManag
     where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
   });
   if (!student) {
-    res.status(404).json({ success: false, message: 'Không tìm thấy sinh viên' });
+    res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ' });
     return;
   }
   const logs = await prisma.rfidUpdateLog.findMany({
@@ -552,6 +665,24 @@ router.get('/:studentNo/rfid-history', requireAdmin, requirePermission('canManag
     orderBy: { createdAt: 'desc' },
   });
   res.json({ success: true, data: logs });
+});
+
+router.get('/:studentNo/conferences', requireAdmin, requirePermission('canManageAttendance', 'canManageVolunteer'), async (req, res) => {
+  const student = await prisma.student.findUnique({
+    where: { studentNoNormalized: normalizeStudentNo(String(req.params.studentNo)) },
+  });
+  if (!student) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy hồ sơ' });
+    return;
+  }
+  const records = await prisma.conferenceParticipant.findMany({
+    where: { studentId: student.id },
+    include: {
+      conference: { select: { id: true, code: true, name: true, eventDate: true, location: true, status: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.json({ success: true, data: records });
 });
 
 export default router;

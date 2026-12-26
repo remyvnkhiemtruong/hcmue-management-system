@@ -20,38 +20,122 @@ function styleHeaderRow(ws: ExcelJS.Worksheet, rowNumber: number) {
 }
 
 export class ExportService {
-  static async exportStudents(): Promise<Buffer> {
+  static async exportStudents(personType: 'SINH_VIEN' | 'CAN_BO' = 'SINH_VIEN'): Promise<Buffer> {
+    const isStaff = personType === 'CAN_BO';
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Danh sách sinh viên');
+    const ws = wb.addWorksheet(isStaff ? 'Danh sách cán bộ' : 'Danh sách sinh viên');
 
-    ws.addRow(['HCMUE MANAGEMENT SYSTEM - DANH SÁCH SINH VIÊN']);
+    ws.addRow([
+      isStaff
+        ? 'HCMUE MANAGEMENT SYSTEM - DANH SÁCH CÁN BỘ / GIẢNG VIÊN'
+        : 'HCMUE MANAGEMENT SYSTEM - DANH SÁCH SINH VIÊN',
+    ]);
     ws.addRow([`Thời gian xuất: ${formatDateTimeVN(new Date())}`]);
     ws.addRow([]);
+
+    if (isStaff) {
+      ws.columns = [
+        { key: 'stt', width: 8 },
+        { key: 'studentNo', width: 14 },
+        { key: 'fullName', width: 28 },
+        { key: 'department', width: 32 },
+        { key: 'position', width: 22 },
+        { key: 'gender', width: 10 },
+        { key: 'rfid', width: 20 },
+        { key: 'cardNumber', width: 22 },
+        { key: 'cardIssuedDate', width: 14 },
+      ];
+      ws.addRow([
+        'STT',
+        'Mã cán bộ',
+        'Họ và tên',
+        'Đơn vị / Phòng ban',
+        'Chức danh',
+        'Giới tính',
+        'RFID',
+        'Số thẻ',
+        'Ngày cấp thẻ',
+      ]);
+      styleHeaderRow(ws, 4);
+
+      const staffList = await prisma.student.findMany({
+        where: { personType: { in: ['CAN_BO', 'GIANG_VIEN_CBNV'] } },
+        orderBy: [{ stt: 'asc' }, { studentNo: 'asc' }],
+      });
+      staffList.forEach((s, idx) => {
+        const row = ws.addRow([
+          idx + 1,
+          sanitizeSpreadsheetCell(s.studentNo),
+          sanitizeSpreadsheetCell(s.fullName),
+          sanitizeSpreadsheetCell(s.department),
+          sanitizeSpreadsheetCell(s.position),
+          sanitizeSpreadsheetCell(s.gender),
+          sanitizeSpreadsheetCell(s.rfid),
+          sanitizeSpreadsheetCell(s.cardNumber),
+          sanitizeSpreadsheetCell(s.cardIssuedDate),
+        ]);
+        for (const c of [2, 7, 8, 9]) row.getCell(c).numFmt = '@';
+      });
+      return Buffer.from(await wb.xlsx.writeBuffer());
+    }
 
     ws.columns = [
       { key: 'stt', width: 8 },
       { key: 'studentNo', width: 18 },
       { key: 'fullName', width: 28 },
-      { key: 'department', width: 26 },
-      { key: 'rfid', width: 20 },
+      { key: 'department', width: 28 },
       { key: 'cohort', width: 10 },
+      { key: 'dob', width: 13 },
+      { key: 'gender', width: 10 },
+      { key: 'ethnicity', width: 14 },
+      { key: 'cccd', width: 16 },
+      { key: 'email', width: 32 },
+      { key: 'phone', width: 15 },
+      { key: 'rfid', width: 20 },
+      { key: 'cardNumber', width: 22 },
+      { key: 'cardIssuedDate', width: 14 },
     ];
 
-    ws.addRow(['STT', 'MSSV', 'Họ và tên', 'Đơn vị', 'RFID', 'Khóa']);
+    ws.addRow([
+      'STT',
+      'MSSV',
+      'Họ và tên',
+      'Khoa / Đơn vị',
+      'Khóa',
+      'Ngày sinh',
+      'Giới tính',
+      'Dân tộc',
+      'Số CCCD',
+      'Email',
+      'Số điện thoại',
+      'RFID',
+      'Số thẻ',
+      'Ngày cấp thẻ',
+    ]);
     styleHeaderRow(ws, 4);
 
-    const students = await prisma.student.findMany({ orderBy: [{ stt: 'asc' }, { studentNo: 'asc' }] });
+    const students = await prisma.student.findMany({
+      where: { personType: 'SINH_VIEN' },
+      orderBy: [{ stt: 'asc' }, { studentNo: 'asc' }],
+    });
     students.forEach((s, idx) => {
       const row = ws.addRow([
         s.stt ?? idx + 1,
         sanitizeSpreadsheetCell(s.studentNo),
         sanitizeSpreadsheetCell(s.fullName),
         sanitizeSpreadsheetCell(s.department),
-        sanitizeSpreadsheetCell(s.rfid),
         sanitizeSpreadsheetCell(s.cohort),
+        sanitizeSpreadsheetCell(s.dob),
+        sanitizeSpreadsheetCell(s.gender),
+        sanitizeSpreadsheetCell(s.ethnicity),
+        sanitizeSpreadsheetCell(s.cccd),
+        sanitizeSpreadsheetCell(s.email),
+        sanitizeSpreadsheetCell(s.phone),
+        sanitizeSpreadsheetCell(s.rfid),
+        sanitizeSpreadsheetCell(s.cardNumber),
+        sanitizeSpreadsheetCell(s.cardIssuedDate),
       ]);
-      row.getCell(2).numFmt = '@';
-      row.getCell(5).numFmt = '@';
+      for (const c of [2, 6, 9, 11, 12, 13, 14]) row.getCell(c).numFmt = '@';
     });
 
     return Buffer.from(await wb.xlsx.writeBuffer());

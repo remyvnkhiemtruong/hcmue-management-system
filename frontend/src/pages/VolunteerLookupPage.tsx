@@ -154,7 +154,7 @@ export default function VolunteerLookupPage() {
             </button>
           </form>
 
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 empty:hidden">
             <NfcHardwareBar onUid={(uid) => doLookup({ uid })} compact />
           </div>
         </div>

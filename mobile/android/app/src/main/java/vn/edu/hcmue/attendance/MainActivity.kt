@@ -81,6 +81,9 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
 
     private var contentContainer: FrameLayout? = null
     private var currentScreen: FeatureScreen? = null
+    private var modeAttBtn: Button? = null
+    private var modeConfBtn: Button? = null
+    private var currentMode: String = "ATTENDANCE"
     private val activeDialogs = mutableListOf<AlertDialog>()
     private var activePopup: PopupMenu? = null
 
@@ -434,6 +437,30 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         }
     }
 
+    override fun launchConferenceQrScanner(
+        conferenceId: String,
+        conferenceName: String,
+        onClosed: (Int) -> Unit
+    ) {
+        if (qrLaunchInFlight) return
+        qrLaunchInFlight = true
+        ensureCameraAndRun {
+            continuousQrClosedCallback = onClosed
+            val intent = Intent(this, QrScannerActivity::class.java).apply {
+                putExtra("conferenceId", conferenceId)
+                putExtra("sessionName", conferenceName)
+                putExtra("roundName", "Hội nghị (SV & Cán bộ)")
+            }
+            try {
+                continuousQrLauncher.launch(intent)
+            } catch (_: Exception) {
+                qrLaunchInFlight = false
+                continuousQrClosedCallback = null
+                toast("Không thể mở Camera quét mã QR")
+            }
+        }
+    }
+
     override fun vibrate(success: Boolean) {
         try {
             val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -755,15 +782,34 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         ViewCompat.requestApplyInsets(scroll)
     }
 
-    private fun mountAttendanceScreen() {
+    private fun updateModeTabsUi() {
+        val isAtt = currentMode == "ATTENDANCE"
+        modeAttBtn?.let {
+            it.background = UiKit.roundedBg(if (isAtt) UiKit.PRIMARY_FILL else UiKit.SURFACE, 10, this, if (isAtt) UiKit.PRIMARY_FILL else UiKit.SLATE_200, 1)
+            it.setTextColor(if (isAtt) UiKit.WHITE else UiKit.SLATE_700)
+        }
+        modeConfBtn?.let {
+            it.background = UiKit.roundedBg(if (!isAtt) UiKit.PRIMARY_FILL else UiKit.SURFACE, 10, this, if (!isAtt) UiKit.PRIMARY_FILL else UiKit.SLATE_200, 1)
+            it.setTextColor(if (!isAtt) UiKit.WHITE else UiKit.SLATE_700)
+        }
+    }
+
+    private fun mountActiveMode(mode: String = api.lastAppMode) {
         val container = contentContainer ?: return
+        currentMode = if (mode == "CONFERENCE") "CONFERENCE" else "ATTENDANCE"
+        api.lastAppMode = currentMode
+        updateModeTabsUi()
         currentScreen?.onDestroy()
         currentScreen = null
         setNfcHandler(null)
         container.removeAllViews()
-        val screen = AttendanceScreen(this)
+        val screen: FeatureScreen = if (currentMode == "CONFERENCE") ConferenceScreen(this) else AttendanceScreen(this)
         currentScreen = screen
         container.addView(screen.buildView())
+    }
+
+    private fun mountAttendanceScreen() {
+        mountActiveMode(api.lastAppMode)
     }
 
     private fun buildMainShell() {
@@ -855,6 +901,42 @@ class MainActivity : AppCompatActivity(), AppHost, NfcAdapter.ReaderCallback {
         }
         topBar.addView(overflowBtn)
         root.addView(topBar)
+
+        // Compact Mode Bar: Buổi điểm danh | Hội nghị
+        val modeBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(UiKit.SURFACE)
+            val px = UiKit.dp(this@MainActivity, 14)
+            val py = UiKit.dp(this@MainActivity, 8)
+            setPadding(px, py, px, py)
+        }
+        val btnAtt = UiKit.outlineBtn(this, "Buổi điểm danh") {
+            if (currentMode != "ATTENDANCE" && api.session?.mustChangePassword != true) {
+                mountActiveMode("ATTENDANCE")
+            }
+        }.apply {
+            minHeight = UiKit.dp(this@MainActivity, 40)
+            minimumHeight = UiKit.dp(this@MainActivity, 40)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = UiKit.dp(this@MainActivity, 8)
+            }
+        }
+        val btnConf = UiKit.outlineBtn(this, "Hội nghị") {
+            if (currentMode != "CONFERENCE" && api.session?.mustChangePassword != true) {
+                mountActiveMode("CONFERENCE")
+            }
+        }.apply {
+            minHeight = UiKit.dp(this@MainActivity, 40)
+            minimumHeight = UiKit.dp(this@MainActivity, 40)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        modeAttBtn = btnAtt
+        modeConfBtn = btnConf
+        modeBar.addView(btnAtt)
+        modeBar.addView(btnConf)
+        currentMode = api.lastAppMode
+        updateModeTabsUi()
+        root.addView(modeBar)
 
         val container = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(

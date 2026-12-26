@@ -484,6 +484,7 @@ object UiKit {
         return when (code.trim().uppercase(Locale.ROOT)) {
             // Session & Round Status
             "OPEN" -> "Đang mở"
+            "DRAFT" -> "Bản nháp"
             "PAUSED" -> "Tạm dừng"
             "CLOSED" -> "Đã kết thúc"
             "ARCHIVED" -> "Đã lưu trữ"

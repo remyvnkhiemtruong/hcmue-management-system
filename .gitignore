@@ -50,6 +50,9 @@ venv/
 # Rust
 rust-desktop/target/
 rust-desktop/installer/dist/
+attendance-cli/target/
+attendance-cli/dist/
+*.apk
 
 # OS & IDE
 .DS_Store

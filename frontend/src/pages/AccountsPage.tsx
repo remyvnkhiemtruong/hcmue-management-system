@@ -98,12 +98,13 @@ const HCMUE_ROLES: Array<{ value: string; label: string; units: string[] }> = [
 const ROLE_LABEL_MAP = Object.fromEntries(HCMUE_ROLES.map((r) => [r.value, r.label]));
 
 export default function AccountsPage() {
-  const [accountTab, setAccountTab] = useState<'STAFF' | 'STUDENTS'>('STAFF');
+  const [accountTab, setAccountTab] = useState<'STAFF' | 'CAN_BO' | 'STUDENTS'>('STAFF');
   const [admins, setAdmins] = useState<any[]>([]);
   const [loadingAdmins, setLoadingAdmins] = useState(true);
   const [studentAccounts, setStudentAccounts] = useState<any[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [studentPage, setStudentPage] = useState(1);
+  const [canBoTotal, setCanBoTotal] = useState(0);
   const [studentTotal, setStudentTotal] = useState(0);
   const [studentTotalPages, setStudentTotalPages] = useState(1);
   const [studentSearch, setStudentSearch] = useState('');
@@ -142,21 +143,30 @@ export default function AccountsPage() {
     }
   };
 
-  const loadStudentAccounts = async (targetPage = studentPage, targetSearch = appliedStudentSearch) => {
+  const loadStudentAccounts = async (
+    targetPage = studentPage,
+    targetSearch = appliedStudentSearch,
+    targetTab: 'CAN_BO' | 'STUDENTS' = accountTab === 'CAN_BO' ? 'CAN_BO' : 'STUDENTS'
+  ) => {
     setLoadingStudents(true);
     try {
+      const targetType = targetTab === 'CAN_BO' ? 'CAN_BO' : 'SINH_VIEN';
       const qs = new URLSearchParams({
         page: String(targetPage),
         limit: '25',
-        personType: 'SINH_VIEN',
+        personType: targetType,
         ...(targetSearch.trim() ? { search: targetSearch.trim() } : {}),
       });
       const res = await api.get(`/auth/student-accounts?${qs}`);
       setStudentAccounts(res.data || []);
-      setStudentTotal(res.pagination?.total || 0);
+      if (targetTab === 'CAN_BO') {
+        setCanBoTotal(res.pagination?.total || 0);
+      } else {
+        setStudentTotal(res.pagination?.total || 0);
+      }
       setStudentTotalPages(res.pagination?.totalPages || 1);
     } catch (err: any) {
-      toast.error(err?.message || 'Không thể tải danh sách tài khoản sinh viên');
+      toast.error(err?.message || (targetTab === 'CAN_BO' ? 'Không thể tải danh sách tài khoản cán bộ' : 'Không thể tải danh sách tài khoản sinh viên'));
     } finally {
       setLoadingStudents(false);
     }
@@ -165,14 +175,18 @@ export default function AccountsPage() {
   useEffect(() => {
     load();
     api
+      .get('/auth/student-accounts?page=1&limit=1&personType=CAN_BO')
+      .then((r) => setCanBoTotal(r.pagination?.total || 0))
+      .catch(() => {});
+    api
       .get('/auth/student-accounts?page=1&limit=1&personType=SINH_VIEN')
       .then((r) => setStudentTotal(r.pagination?.total || 0))
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (accountTab === 'STUDENTS') {
-      loadStudentAccounts(studentPage, appliedStudentSearch);
+    if (accountTab === 'STUDENTS' || accountTab === 'CAN_BO') {
+      loadStudentAccounts(studentPage, appliedStudentSearch, accountTab);
     }
   }, [studentPage, appliedStudentSearch, accountTab]);
 
@@ -380,6 +394,22 @@ export default function AccountsPage() {
         <button
           type="button"
           onClick={() => {
+            setAccountTab('CAN_BO');
+            setStudentPage(1);
+            setStudentSearch('');
+            setAppliedStudentSearch('');
+          }}
+          className={`pb-2.5 text-xs font-semibold border-b-2 -mb-px transition ${
+            accountTab === 'CAN_BO'
+              ? 'border-[#1e3a5f] dark:border-sky-400 text-[#1e3a5f] dark:text-sky-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Tài khoản Cán bộ ({canBoTotal.toLocaleString('vi-VN')})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
             setAccountTab('STUDENTS');
             setStudentPage(1);
             setStudentSearch('');
@@ -497,7 +527,7 @@ export default function AccountsPage() {
               <input
                 value={studentSearch}
                 onChange={(e) => setStudentSearch(e.target.value)}
-                placeholder="Tìm tài khoản sinh viên theo MSSV, Họ tên, Đơn vị..."
+                placeholder={accountTab === 'CAN_BO' ? 'Tìm tài khoản cán bộ theo tên đăng nhập, Mã CB, Họ tên, Đơn vị...' : 'Tìm tài khoản sinh viên theo MSSV, Họ tên, Đơn vị...'}
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs outline-none focus:border-[#1e3a5f] dark:focus:border-sky-400"
               />
             </div>
@@ -511,10 +541,10 @@ export default function AccountsPage() {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
-                    <th className="py-2.5 px-4">Tài khoản (MSSV)</th>
+                    <th className="py-2.5 px-4">{accountTab === 'CAN_BO' ? 'Tài khoản / Mã CB' : 'Tài khoản (MSSV)'}</th>
                     <th className="py-2.5 px-4">Họ và tên</th>
                     <th className="py-2.5 px-4">Đơn vị</th>
-                    <th className="py-2.5 px-4">Khóa</th>
+                    <th className="py-2.5 px-4">{accountTab === 'CAN_BO' ? 'Chức danh' : 'Khóa'}</th>
                     <th className="py-2.5 px-4">Trạng thái</th>
                     <th className="py-2.5 px-4 text-right">Thao tác</th>
                   </tr>
@@ -523,22 +553,27 @@ export default function AccountsPage() {
                   {loadingStudents ? (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400">
-                        Đang tải danh sách tài khoản sinh viên...
+                        Đang tải danh sách tài khoản...
                       </td>
                     </tr>
                   ) : studentAccounts.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400">
-                        Không tìm thấy tài khoản sinh viên phù hợp
+                        Không tìm thấy tài khoản phù hợp
                       </td>
                     </tr>
                   ) : (
                     studentAccounts.map((s) => (
                       <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                        <td className="py-2.5 px-4 font-mono font-semibold text-slate-900 dark:text-slate-100">{s.username}</td>
+                        <td className="py-2.5 px-4 font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          <div>{s.username}</div>
+                          {accountTab === 'CAN_BO' && s.staffCode && s.staffCode !== s.username && (
+                            <div className="text-[10px] font-normal text-slate-400">Mã CB: {s.staffCode}</div>
+                          )}
+                        </td>
                         <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100">{s.fullName}</td>
                         <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400">{s.department || '—'}</td>
-                        <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{s.cohort || '—'}</td>
+                        <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">{accountTab === 'CAN_BO' ? (s.position || '—') : (s.cohort || '—')}</td>
                         <td className="py-2.5 px-4">
                           {s.isLocked ? (
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
@@ -558,7 +593,7 @@ export default function AccountsPage() {
                         </td>
                         <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
                           <Link
-                            to={`/admin/students/${encodeURIComponent(s.username)}`}
+                            to={accountTab === 'CAN_BO' ? `/admin/staff/${encodeURIComponent(s.staffCode || s.username)}` : `/admin/students/${encodeURIComponent(s.username)}`}
                             className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#1e3a5f] dark:hover:text-sky-400 hover:underline font-medium"
                           >
                             Xem hồ sơ
@@ -579,12 +614,13 @@ export default function AccountsPage() {
                             disabled={busyId === s.id}
                             onClick={async () => {
                               const nextLocked = !s.isLocked;
-                              if (!window.confirm(nextLocked ? `Khóa tài khoản sinh viên ${s.username}?` : `Mở khóa tài khoản sinh viên ${s.username}?`)) return;
+                              const label = accountTab === 'CAN_BO' ? 'cán bộ' : 'sinh viên';
+                              if (!window.confirm(nextLocked ? `Khóa tài khoản ${label} ${s.username}?` : `Mở khóa tài khoản ${label} ${s.username}?`)) return;
                               setBusyId(s.id);
                               try {
                                 await api.patch(`/auth/student-accounts/${s.id}/lock`, { isLocked: nextLocked });
                                 toast.success(nextLocked ? `Đã khóa tài khoản ${s.username}` : `Đã mở khóa tài khoản ${s.username}`);
-                                await loadStudentAccounts(studentPage, appliedStudentSearch);
+                                await loadStudentAccounts(studentPage, appliedStudentSearch, accountTab === 'CAN_BO' ? 'CAN_BO' : 'STUDENTS');
                               } catch (err: any) {
                                 toast.error(err?.message || 'Không thể cập nhật trạng thái tài khoản');
                               } finally {
@@ -601,12 +637,13 @@ export default function AccountsPage() {
                             type="button"
                             disabled={busyId === s.id}
                             onClick={async () => {
-                              if (!window.confirm(`Đặt lại mật khẩu tài khoản ${s.username} về MSSV mặc định?`)) return;
+                              const defaultHint = accountTab === 'CAN_BO' ? 'tên đăng nhập / Mã CB mặc định' : 'MSSV mặc định';
+                              if (!window.confirm(`Đặt lại mật khẩu tài khoản ${s.username} về ${defaultHint}?`)) return;
                               setBusyId(s.id);
                               try {
                                 await api.post(`/auth/student-accounts/${s.id}/reset-password`);
-                                toast.success(`Đã đặt lại mật khẩu ${s.username} về MSSV`);
-                                await loadStudentAccounts(studentPage, appliedStudentSearch);
+                                toast.success(`Đã đặt lại mật khẩu ${s.username} về mặc định`);
+                                await loadStudentAccounts(studentPage, appliedStudentSearch, accountTab === 'CAN_BO' ? 'CAN_BO' : 'STUDENTS');
                               } catch (err: any) {
                                 toast.error(err?.message || 'Không thể đặt lại mật khẩu');
                               } finally {
@@ -654,7 +691,7 @@ export default function AccountsPage() {
           <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-xl text-xs">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Cấp quyền tài khoản sinh viên
+                Cấp quyền tài khoản {accountTab === 'CAN_BO' ? 'cán bộ' : 'sinh viên'}
               </h3>
               <p className="text-slate-500 dark:text-slate-400 mt-0.5">
                 {editingStudent.fullName} ({editingStudent.username}) — {editingStudent.isActivated ? 'Đã kích hoạt' : 'Chưa kích hoạt'}

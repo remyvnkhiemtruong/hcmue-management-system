@@ -7,6 +7,7 @@ hidden_imports = [
     'desktop_app.icons',
     'desktop_app.main_window',
     'desktop_app.pages_attendance',
+    'desktop_app.pages_conference',
     'desktop_app.theme',
     'auto_updater',
     'certifi',
