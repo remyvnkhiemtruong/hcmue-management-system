@@ -227,7 +227,7 @@ export default function ConferenceBadgePrintModal({
 <body>
   <div class="toolbar">
     <div><strong>${escapeHtml(conference.name)}</strong> — ${targetList.length} ${layoutMode === 'BADGE' ? 'thẻ đại biểu' : 'phiếu chỗ ngồi'}</div>
-    <button onclick="window.print()">In ngay (${targetList.length})</button>
+    <button id="hcmue-print-btn" type="button">In ngay (${targetList.length})</button>
   </div>
   <div class="${layoutMode === 'BADGE' ? 'grid-badge' : 'grid-seat'}">
     ${cardsHtml}
@@ -235,6 +235,7 @@ export default function ConferenceBadgePrintModal({
 </body>
 </html>`);
       win.document.close();
+      win.document.getElementById('hcmue-print-btn')?.addEventListener('click', () => win.print());
       setTimeout(() => win.print(), 300);
     } finally {
       setPrinting(false);
