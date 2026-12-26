@@ -48,6 +48,7 @@ struct CliArgs {
     baud: u32,
     no_nfc: bool,
     no_beep: bool,
+    check_health: bool,
 }
 
 impl Default for CliArgs {
@@ -63,6 +64,7 @@ impl Default for CliArgs {
             baud: 115200,
             no_nfc: false,
             no_beep: false,
+            check_health: false,
         }
     }
 }
@@ -170,6 +172,7 @@ fn parse_args() -> Option<CliArgs> {
             }
             "--no-nfc" => args.no_nfc = true,
             "--no-beep" => args.no_beep = true,
+            "--check" => args.check_health = true,
             other => {
                 eprintln!("{YELLOW}⚠ Bỏ qua tham số không nhận diện: {}{RESET}", other);
             }
@@ -670,6 +673,16 @@ fn main() {
     };
 
     let mut client = ApiClient::new(args.server.clone());
+    if args.check_health {
+        let r = client.get("/health");
+        if r.ok {
+            println!("{GREEN}✓ Kết nối HTTPS OK tới {} — {}{RESET}", client.server_url, r.body);
+            return;
+        } else {
+            eprintln!("{RED}✗ Không thể kết nối tới {}: {}{RESET}", client.server_url, r.message);
+            std::process::exit(1);
+        }
+    }
     let Some(user) = ensure_login(&mut client, &args) else {
         return;
     };

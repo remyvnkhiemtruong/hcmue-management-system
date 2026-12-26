@@ -9,7 +9,7 @@ name = "hcmue-diemdanh-cli"
 path = "src/main.rs"
 
 [dependencies]
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "json"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-rustcrypto = "0.0.2-alpha"
 serde = { version = "1", features = ["derive"] }

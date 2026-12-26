@@ -22,6 +22,7 @@ struct StoredState {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct UserSession {
     pub username: String,
     pub full_name: String,
@@ -32,6 +33,7 @@ pub struct UserSession {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct ApiResponse {
     pub ok: bool,
     pub status: u16,
