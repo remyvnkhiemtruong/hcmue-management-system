@@ -145,6 +145,15 @@ router.post('/:id/import', requireConferenceManager, upload.single('file'), asyn
   }
 });
 
+router.get('/:id/live', requireConferenceScanner, async (req: Request, res: Response) => {
+  const board = await ConferenceService.liveBoard(String(req.params.id));
+  if (!board) {
+    res.status(404).json({ success: false, message: 'Không tìm thấy Hội nghị' });
+    return;
+  }
+  res.json({ success: true, data: board });
+});
+
 router.get('/:id', requireConferenceScanner, async (req: Request, res: Response) => {
   const conference = await ConferenceService.get(String(req.params.id));
   if (!conference) {

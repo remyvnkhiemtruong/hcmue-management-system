@@ -9,6 +9,7 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  Radio,
   ScanLine,
   Search,
   UserCheck,
@@ -276,6 +277,15 @@ export default function ConferenceScanPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            to={`/admin/conferences/${id}/live`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-2 text-xs font-semibold text-white transition"
+            title="Mở Màn hình Live trình chiếu (tab mới)"
+          >
+            <Radio className="h-3.5 w-3.5" /> Màn hình Live
+          </Link>
           <button
             type="button"
             onClick={() => setSoundEnabled((s) => !s)}

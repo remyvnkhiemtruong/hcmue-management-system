@@ -43,7 +43,6 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
 
       if (adminToken) {
         const payload = verifyAdminToken(adminToken);
-        // Never allow DELEGATED_STUDENT or any non-ADMIN JWT to authenticate as ADMIN
         if (payload && payload.role === 'ADMIN') {
           const admin = await prisma.admin.findUnique({
             where: { id: payload.sub },
@@ -68,6 +67,21 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             socket.data.adminId = admin.id;
             socket.data.isSuperAdmin = isSuperAdmin;
             socket.data.canManageAttendance = canManageAttendance;
+            return next();
+          }
+        } else if (payload && payload.role === 'DELEGATED_STUDENT') {
+          const person = await prisma.student.findUnique({
+            where: { id: payload.sub },
+            select: { id: true, permissions: true },
+          });
+          const perms = (
+            person?.permissions && typeof person.permissions === 'object' ? person.permissions : {}
+          ) as Record<string, unknown>;
+          if (person && perms.isLocked !== true && perms.canManageAttendance === true) {
+            socket.data.role = 'ATTENDANCE_OPERATOR';
+            socket.data.adminId = person.id;
+            socket.data.isSuperAdmin = false;
+            socket.data.canManageAttendance = true;
             return next();
           }
         }
@@ -112,7 +126,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     socket.on('join:session', (sessionId: string) => {
       const canJoinSession =
         socket.data.role === 'DEVICE' ||
-        (socket.data.role === 'ADMIN' && Boolean(socket.data.isSuperAdmin || socket.data.canManageAttendance));
+        Boolean(socket.data.isSuperAdmin || socket.data.canManageAttendance);
       if (!canJoinSession) return;
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length < 64) {
         socket.join(`session:${sessionId}`);
@@ -122,6 +136,22 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     socket.on('leave:session', (sessionId: string) => {
       if (typeof sessionId === 'string') {
         socket.leave(`session:${sessionId}`);
+      }
+    });
+
+    socket.on('join:conference', (conferenceId: string) => {
+      const canJoin =
+        socket.data.role === 'DEVICE' ||
+        Boolean(socket.data.isSuperAdmin || socket.data.canManageAttendance);
+      if (!canJoin) return;
+      if (typeof conferenceId === 'string' && conferenceId.length > 0 && conferenceId.length < 64) {
+        socket.join(`conference:${conferenceId}`);
+      }
+    });
+
+    socket.on('leave:conference', (conferenceId: string) => {
+      if (typeof conferenceId === 'string') {
+        socket.leave(`conference:${conferenceId}`);
       }
     });
 
@@ -149,5 +179,10 @@ export function emitToAdmin(event: string, payload: unknown): void {
 
 export function emitToSession(sessionId: string, event: string, payload: unknown): void {
   io?.to(`session:${sessionId}`).emit(event, payload);
+  io?.to('admin').emit(event, payload);
+}
+
+export function emitToConference(conferenceId: string, event: string, payload: unknown): void {
+  io?.to(`conference:${conferenceId}`).emit(event, payload);
   io?.to('admin').emit(event, payload);
 }

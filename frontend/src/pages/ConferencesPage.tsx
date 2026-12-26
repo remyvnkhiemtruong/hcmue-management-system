@@ -14,6 +14,7 @@ import {
   Users,
   CheckCircle2,
   Presentation,
+  Radio,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -377,6 +378,15 @@ export default function ConferencesPage() {
                       title="Màn hình quét điểm danh"
                     >
                       <ScanLine className="h-3.5 w-3.5" /> Quét
+                    </Link>
+                    <Link
+                      to={`/admin/conferences/${item.id}/live`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1.5 text-xs font-semibold text-white transition"
+                      title="Mở màn hình Live trình chiếu tình hình check-in"
+                    >
+                      <Radio className="h-3.5 w-3.5" /> Live
                     </Link>
                     <Link
                       to={`/admin/conferences/${item.id}/seats`}

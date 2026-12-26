@@ -75,6 +75,7 @@ import ConferencesPage from './pages/ConferencesPage';
 import ConferenceDetailPage from './pages/ConferenceDetailPage';
 import ConferenceScanPage from './pages/ConferenceScanPage';
 import ConferenceSeatsPage from './pages/ConferenceSeatsPage';
+import ConferenceLiveBoardPage from './pages/ConferenceLiveBoardPage';
 
 import { api } from './services/api';
 import { useVolunteerLookupEnabled } from './hooks/useVolunteerLookupEnabled';
@@ -139,6 +140,7 @@ export default function App() {
         </Route>
 
         <Route element={<SessionGate />}>
+          <Route path="/admin/conferences/:id/live" element={<ConferenceLiveBoardPage />} />
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="students" element={<StudentsPage defaultPersonType="SINH_VIEN" />} />

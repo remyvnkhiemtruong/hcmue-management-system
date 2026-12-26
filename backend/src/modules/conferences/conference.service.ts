@@ -16,7 +16,7 @@ import { VinaIdService } from '../../services/vinaid.service';
 import { parseQrContent } from '../../services/qr.service';
 import { SettingsService } from '../../services/settings.service';
 import { recordAuditLog } from '../../services/audit.service';
-import { emitToAdmin } from '../../sockets/socket.service';
+import { emitToAdmin, emitToConference } from '../../sockets/socket.service';
 import { isStaffPersonType, STAFF_PERSON_TYPES } from '../../middleware/auth.middleware';
 
 export interface ConferenceImportSummary {
@@ -454,7 +454,7 @@ export class ConferenceService {
         status: updated.status,
       },
     });
-    emitToAdmin('conference:updated', { conferenceId: id, status: updated.status });
+    emitToConference(id, 'conference:updated', { conferenceId: id, status: updated.status });
     return updated;
   }
 
@@ -467,7 +467,8 @@ export class ConferenceService {
       targetId: id,
       newValue: { status },
     });
-    emitToAdmin(
+    emitToConference(
+      id,
       status === 'OPEN' ? 'conference:opened' : status === 'CLOSED' ? 'conference:closed' : 'conference:updated',
       { conferenceId: id, status }
     );
@@ -499,7 +500,7 @@ export class ConferenceService {
         targetId: id,
         oldValue: deleted,
       });
-      emitToAdmin('conference:deleted', { conferenceId: id });
+      emitToConference(id, 'conference:deleted', { conferenceId: id });
     }
     return deleted;
   }
@@ -1093,10 +1094,25 @@ export class ConferenceService {
         targetId: participantId,
         newValue: { source, conferenceId: id },
       });
-      emitToAdmin('conference:participant_checked_in', {
+      const p = (result as any).participant;
+      emitToConference(id, 'conference:participant_checked_in', {
         conferenceId: id,
         participantId,
         checkedInAt: result.checkedInAt,
+        source,
+        participant: p
+          ? {
+              id: p.id,
+              personId: p.student?.id || p.studentId,
+              personCode: p.employeeCodeSnapshot || p.student?.studentNo || '',
+              fullName: p.fullNameSnapshot || p.student?.fullName || '',
+              department: p.departmentSnapshot || p.student?.department || null,
+              position: p.positionSnapshot || p.student?.position || null,
+              cohort: p.student?.cohort || null,
+              personType: p.student?.personType || 'SINH_VIEN',
+              seatCode: p.seatCode || null,
+            }
+          : null,
       });
     }
     return result;
@@ -1118,7 +1134,7 @@ export class ConferenceService {
       oldValue: { seatCode: participant.seatCode },
       newValue: { seatCode: updated.seatCode },
     });
-    emitToAdmin('conference:seats_updated', { conferenceId: id, participantId, seatCode: updated.seatCode });
+    emitToConference(id, 'conference:seats_updated', { conferenceId: id, participantId, seatCode: updated.seatCode });
     return updated;
   }
 
@@ -1141,7 +1157,7 @@ export class ConferenceService {
         targetId: id,
         newValue: { swapped: result },
       });
-      emitToAdmin('conference:seats_updated', { conferenceId: id });
+      emitToConference(id, 'conference:seats_updated', { conferenceId: id });
     }
     return result;
   }
@@ -1174,7 +1190,7 @@ export class ConferenceService {
       targetId: id,
       newValue: { count: updatedCount },
     });
-    emitToAdmin('conference:seats_updated', { conferenceId: id, bulkCount: updatedCount });
+    emitToConference(id, 'conference:seats_updated', { conferenceId: id, bulkCount: updatedCount });
     return { updatedCount };
   }
 
@@ -1201,9 +1217,197 @@ export class ConferenceService {
         targetType: 'ConferenceParticipant',
         targetId: participantId,
       });
-      emitToAdmin('conference:participant_checkin_cancelled', { conferenceId: id, participantId });
+      emitToConference(id, 'conference:participant_checkin_cancelled', { conferenceId: id, participantId });
     }
     return result;
+  }
+
+  static async liveBoard(id: string) {
+    const conference = await prisma.conference.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        description: true,
+        eventDate: true,
+        location: true,
+        status: true,
+      },
+    });
+    if (!conference) return null;
+
+    const [participants, recentEvents] = await Promise.all([
+      prisma.conferenceParticipant.findMany({
+        where: { conferenceId: id },
+        select: {
+          id: true,
+          employeeCodeSnapshot: true,
+          fullNameSnapshot: true,
+          departmentSnapshot: true,
+          positionSnapshot: true,
+          seatCode: true,
+          checkedInAt: true,
+          student: {
+            select: {
+              id: true,
+              studentNo: true,
+              fullName: true,
+              department: true,
+              position: true,
+              cohort: true,
+              personType: true,
+            },
+          },
+        },
+      }),
+      prisma.conferenceAttendanceEvent.findMany({
+        where: { conferenceId: id, action: 'CHECK_IN' },
+        orderBy: { createdAt: 'desc' },
+        take: 150,
+        select: { participantId: true, source: true, createdAt: true },
+      }),
+    ]);
+
+    const latestSourceByPid = new Map<string, string>();
+    for (const ev of recentEvents) {
+      if (!latestSourceByPid.has(ev.participantId)) {
+        latestSourceByPid.set(ev.participantId, ev.source);
+      }
+    }
+
+    let checkedIn = 0;
+    let staffTotal = 0;
+    let staffCheckedIn = 0;
+    let studentTotal = 0;
+    let studentCheckedIn = 0;
+    let assignedSeats = 0;
+    let seatedCheckedIn = 0;
+
+    const deptMap = new Map<
+      string,
+      { department: string; total: number; checkedIn: number; staffTotal: number; staffCheckedIn: number; studentTotal: number; studentCheckedIn: number }
+    >();
+    const timelineMap = new Map<string, { label: string; sortKey: number; count: number }>();
+
+    const formatted = participants.map((p) => {
+      const staff = isStaffPersonType(p.student.personType);
+      const checked = Boolean(p.checkedInAt);
+      const dept = (p.departmentSnapshot || p.student.department || 'Chưa phân đơn vị').trim() || 'Chưa phân đơn vị';
+      const seat = p.seatCode?.trim() || null;
+
+      if (checked) checkedIn++;
+      if (staff) {
+        staffTotal++;
+        if (checked) staffCheckedIn++;
+      } else {
+        studentTotal++;
+        if (checked) studentCheckedIn++;
+      }
+      if (seat) {
+        assignedSeats++;
+        if (checked) seatedCheckedIn++;
+      }
+
+      const dEntry = deptMap.get(dept) || {
+        department: dept,
+        total: 0,
+        checkedIn: 0,
+        staffTotal: 0,
+        staffCheckedIn: 0,
+        studentTotal: 0,
+        studentCheckedIn: 0,
+      };
+      dEntry.total++;
+      if (checked) dEntry.checkedIn++;
+      if (staff) {
+        dEntry.staffTotal++;
+        if (checked) dEntry.staffCheckedIn++;
+      } else {
+        dEntry.studentTotal++;
+        if (checked) dEntry.studentCheckedIn++;
+      }
+      deptMap.set(dept, dEntry);
+
+      if (p.checkedInAt) {
+        // Bucket into 5-minute intervals in Asia/Ho_Chi_Minh (+7)
+        const vnMs = p.checkedInAt.getTime() + 7 * 60 * 60 * 1000;
+        const bucketMs = Math.floor(vnMs / (5 * 60 * 1000)) * (5 * 60 * 1000);
+        const dt = new Date(bucketMs);
+        const hh = String(dt.getUTCHours()).padStart(2, '0');
+        const mm = String(dt.getUTCMinutes()).padStart(2, '0');
+        const label = `${hh}:${mm}`;
+        const key = String(bucketMs);
+        const b = timelineMap.get(key) || { label, sortKey: bucketMs, count: 0 };
+        b.count++;
+        timelineMap.set(key, b);
+      }
+
+      return {
+        id: p.id,
+        personId: p.student.id,
+        personCode: p.employeeCodeSnapshot || p.student.studentNo,
+        fullName: p.fullNameSnapshot || p.student.fullName,
+        department: dept,
+        position: p.positionSnapshot || p.student.position || null,
+        cohort: p.student.cohort || null,
+        personType: p.student.personType,
+        seatCode: seat,
+        checkedInAt: p.checkedInAt ? p.checkedInAt.toISOString() : null,
+        source: latestSourceByPid.get(p.id) || 'MANUAL',
+      };
+    });
+
+    const recentCheckIns = formatted
+      .filter((x) => x.checkedInAt !== null)
+      .sort((a, b) => new Date(b.checkedInAt!).getTime() - new Date(a.checkedInAt!).getTime())
+      .slice(0, 30);
+
+    const departments = Array.from(deptMap.values())
+      .map((d) => ({
+        ...d,
+        percent: d.total > 0 ? Math.round((d.checkedIn / d.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.checkedIn - a.checkedIn || b.percent - a.percent || a.department.localeCompare(b.department, 'vi'));
+
+    const timeline = Array.from(timelineMap.values())
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .slice(-18)
+      .map(({ label, count }) => ({ label, count }));
+
+    const seats = formatted
+      .filter((x) => Boolean(x.seatCode))
+      .map((x) => ({
+        id: x.id,
+        seatCode: x.seatCode!,
+        fullName: x.fullName,
+        personCode: x.personCode,
+        department: x.department,
+        personType: x.personType,
+        checkedInAt: x.checkedInAt,
+      }));
+
+    const total = participants.length;
+    return {
+      conference,
+      serverTime: new Date().toISOString(),
+      stats: {
+        total,
+        checkedIn,
+        pending: Math.max(0, total - checkedIn),
+        percent: total > 0 ? Number(((checkedIn / total) * 100).toFixed(1)) : 0,
+        staffTotal,
+        staffCheckedIn,
+        studentTotal,
+        studentCheckedIn,
+        assignedSeats,
+        seatedCheckedIn,
+      },
+      recentCheckIns,
+      departments,
+      timeline,
+      seats,
+    };
   }
 
   static async listEvents(id: string, limit = 100) {
